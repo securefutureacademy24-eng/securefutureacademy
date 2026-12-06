@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "SFA Owner Companion",
+    "slug": "sfa-owner-companion",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {"package":"com.securefutureacademy.owner","permissions":["android.permission.SEND_SMS"]},
+    "extra": {"eas":{"projectId":"84ba8ea0-6d2e-4994-a93c-8e3be41ea35b"}}
+  }
+}
