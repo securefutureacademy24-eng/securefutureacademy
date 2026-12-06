@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "SFA Owner Companion",
-    "slug": "sfa-owner-companion",
+    "slug": "abdullah",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -9,3 +9,4 @@
     "extra": {"eas":{"projectId":"84ba8ea0-6d2e-4994-a93c-8e3be41ea35b"}}
   }
 }
+
