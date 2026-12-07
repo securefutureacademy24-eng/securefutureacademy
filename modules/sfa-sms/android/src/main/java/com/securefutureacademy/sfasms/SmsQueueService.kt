@@ -78,15 +78,11 @@ class SmsQueueService : Service() {
     val job = response.optJSONObject("job") ?: return
     val id = job.optString("id")
     if (id.isBlank()) return
-    val status: String
-    val detail: String
-    try {
+    val (status, detail) = try {
       sendSms(this, job.getString("recipient"), job.getString("message"))
-      status = "sent"
-      detail = ""
+      "sent" to ""
     } catch (error: Exception) {
-      status = "failed"
-      detail = (error.message ?: "SIM send failed").take(100)
+      "failed" to (error.message ?: "SIM send failed").take(100)
     }
     request("POST", "/portal/api/device/result", token,
       JSONObject().put("id", id).put("status", status).put("detail", detail))
