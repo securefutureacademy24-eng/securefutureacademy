@@ -1,26 +1,41 @@
-# SFA Owner SMS Companion
+# SFA Owner Companion
 
-Android companion for the Secure Future Academy attendance portal. Uses the phone's selected SIM for individual SMS sends. WhatsApp automatic sending remains in the portal provider; this app only opens WhatsApp drafts.
+Android companion for the Secure Future Academy attendance portal. It pairs through a one-time 8-digit code, receives individual SMS jobs from the portal, and sends them through the phone's default SIM after the owner turns SMS on. The 8-digit field is a pairing code, not a telephone-number field. Student and guardian numbers are entered on the portal and must use international format, for example `+923001234567`.
 
-## Current status
+WhatsApp automatic messages remain a separate provider feature in the portal. The companion app only opens WhatsApp draft chats.
 
-Expo project scaffold is configured to the project ID supplied by the owner. The visible app is a setup screen only. The portal pairing/queue API, native `SmsManager` module, secure credential storage, APK build, and physical-device SMS test are not complete. It currently sends nothing; do not treat it as a working client.
+## What is implemented
 
-## Intended flow
+- Single-use, ten-minute pairing codes and revocable device tokens.
+- SMS queue and one-at-a-time job claims through the portal.
+- Android SMS permission prompt and explicit owner opt-in before SIM sends.
+- Device token encrypted using Android Keystore.
+- WhatsApp draft deep links from the portal.
 
-1. Owner signs into the portal and creates a short-lived pairing code.
-2. Android app redeems that code once and stores a revocable device credential in Android Keystore-backed storage.
-3. App polls the portal for one SMS job, shows its recipient and text, then sends only after owner enables SIM sending.
-4. App reports sent/failed status; portal prevents duplicate delivery and logs each message.
-5. WhatsApp drafts open the chosen chat. No WhatsApp auto-send is done by this app.
+The app polls while open, so it must remain open and online to process queued SMS. Current Android builds are not produced in this workspace because the EAS service is unreachable here; use the cloud build steps below from a networked PC.
 
-## Cloud build route
+## Deploy the portal update
 
-No Android Studio, JDK, or Android SDK is needed on the PC for EAS cloud builds. Node.js/npm and an Expo account are still needed to submit builds, or use an online Codespace with Node.js. After the native SMS module and portal API are completed:
+1. In the Cloudflare Worker editor for `sfa-attendance-test`, replace the Worker source with `outputs/sfa-attendance-portal-worker.mjs` and deploy it.
+2. Keep the existing D1 binding named `DB` and the worker secrets already configured.
+3. In Worker settings, add `SFA_SMS_PROVIDER=sim` and `SFA_SMS_SEND=live` only when ready to allow SIM SMS. Leave attendance SMS toggles off until a test device is paired.
+4. Open the portal's **Messages** page and click **Pair owner Android phone**. Enter the displayed 8 digits in the app. The code expires after ten minutes and is accepted once.
 
-1. `npm install`
-2. `npx eas-cli@latest login`
-3. `npx eas-cli@latest build --profile preview --platform android`
-4. Install the generated APK on the academy's Android phone.
+## Build and install the Android app
 
-Use an Android 8+ phone and test only to the owner's own number first. Carrier limits and charges still apply. The phone app uses SIM SMS and WhatsApp drafts only; official automatic WhatsApp stays in the portal.
+From `D:\SFA Attendance\work\android-sim-app` in PowerShell:
+
+```powershell
+npm install
+npx eas-cli@latest login
+npx eas-cli@latest build --profile preview --platform android
+```
+
+Download the resulting APK from the EAS build page, install it on the owner's Android phone, pair it, and enable SIM SMS. First test with one attendance message to a number controlled by the owner. Carrier charges apply.
+
+## Pairing troubleshooting
+
+- **Can't enter more than eight digits:** expected in the pairing box; paste only the short-lived code shown on the website. Do not enter the owner's phone number there.
+- **Not paired with the site:** first deploy the updated Worker source above. An older deployment does not contain the phone-pairing API. Then generate a fresh code and retry.
+- **Phone numbers:** enter them on the student/teacher profile in the portal, in international format with `+` and country code.
+- If EAS reports the Expo project slug mismatch, keep `slug: "abdullah"` with project ID `84ba8ea0-6d2e-4994-a93c-8e3be41ea35b`; those values must stay linked.
