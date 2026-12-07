@@ -12,7 +12,7 @@ WhatsApp automatic messages remain a separate provider feature in the portal. Th
 - Device token encrypted using Android Keystore.
 - WhatsApp draft deep links from the portal.
 
-The app polls while open, so it must remain open and online to process queued SMS. Current Android builds are not produced in this workspace because the EAS service is unreachable here; use the cloud build steps below from a networked PC.
+When enabled, the Android foreground service polls the portal in the background and shows an ongoing notification. The phone must remain online. Android may stop long-running background services, so the owner should check the notification and portal delivery log during the school day. Current Android builds are not produced in this workspace because the EAS service is unreachable here; use the cloud build steps below from a networked PC.
 
 ## Deploy the portal update
 
