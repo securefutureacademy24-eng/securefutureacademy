@@ -1,1 +1,1 @@
-{"name":"sfa-sms","version":"1.0.0","main":"index.js","types":"index.d.ts"}
+{"name":"sfa-sms","version":"1.0.0","main":"index.js","types":"index.d.ts","peerDependencies":{"expo-modules-core":"*"}}
