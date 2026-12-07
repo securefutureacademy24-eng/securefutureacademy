@@ -18,7 +18,7 @@ When enabled, the Android foreground service polls the portal in the background 
 
 1. The Worker `sfa-attendance-test` is deployed with D1 binding `DB`; its latest deployment includes the phone pairing API.
 2. Production variable `SFA_SMS_PROVIDER=sim` is configured. `SFA_SMS_SEND` is intentionally not `live`, and the portal SMS channel must remain off until the owner phone is paired and a controlled test is completed.
-3. Install the latest owner companion APK from the EAS build page: https://expo.dev/artifacts/eas/VIhuCdGBfWpPk3CFGHQN54Ie-pfcFSZWFaEabEyGmZ0.apk
+3. Install the latest owner companion APK from the EAS build page: https://expo.dev/artifacts/eas/cs8Vv1wjxbqlLLBhhBzNhV3tP-c3nuf9eGcqrsnWDTE.apk
 4. Open the portal's **Messages** page and click **Pair owner Android phone**. Enter the displayed 8 digits in the app. The code expires after ten minutes and is accepted once.
 5. Grant SMS and notification permissions and turn on the app's SIM SMS service. Keep the phone online and confirm its ongoing notification is present.
 6. Send a single test message only to a phone number controlled by the owner. After verifying delivery in the phone and portal log, set `SFA_SMS_SEND=live` in Worker settings and enable the intended SMS channel in the portal. Carrier charges apply.
@@ -33,7 +33,7 @@ npx eas-cli@latest login
 npx eas-cli@latest build --profile preview --platform android
 ```
 
-The EAS build page for the current APK is https://expo.dev/accounts/abdullah42s-team/projects/abdullah/builds/8c38be2b-859c-47d3-892f-14fe3a1865b6. Install the APK on the owner's Android phone and follow the pairing steps above.
+The EAS build page for the current APK is https://expo.dev/accounts/abdullah42s-team/projects/abdullah/builds/a0d2ef26-adc8-4c29-b656-359bfddd54e6. The APK is version 1.0.1 (Android build 2). Install it on the owner's phone and follow the pairing steps above.
 
 ## Pairing troubleshooting
 
