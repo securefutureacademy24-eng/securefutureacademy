@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "SFA Owner Companion",
+    "slug": "abdullah",
+    "version": "1.0.6",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {"package":"com.securefutureacademy.owner","versionCode":7,"permissions":["android.permission.SEND_SMS","android.permission.READ_PHONE_STATE"]},
+    "extra": {"eas":{"projectId":"84ba8ea0-6d2e-4994-a93c-8e3be41ea35b"}}
+  }
+}
+

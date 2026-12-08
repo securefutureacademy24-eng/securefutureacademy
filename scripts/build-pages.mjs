@@ -1,0 +1,35 @@
+import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
+
+const source = await fs.readFile(new URL("../site/index.html", import.meta.url), "utf8");
+const scripts = [...source.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
+if (!scripts.length) throw new Error("Portal HTML has no inline script to secure.");
+
+const scriptHashes = scripts.map(({ 1: body }) => {
+  const normalized = body.replace(/\r\n?/g, "\n");
+  return `'sha256-${createHash("sha256").update(normalized).digest("base64")}'`;
+}).join(" ");
+const csp = `default-src 'none'; script-src ${scriptHashes}; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+
+const output = new URL("../dist/", import.meta.url);
+await fs.rm(output, { recursive: true, force: true });
+await fs.mkdir(output, { recursive: true });
+await fs.writeFile(new URL("index.html", output), source);
+await fs.writeFile(new URL("_headers", output), `/*\n  Content-Security-Policy: ${csp}\n  Cache-Control: no-store\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n`);
+await fs.writeFile(new URL("_worker.js", output), `export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/portal" || url.pathname === "/portal/") {
+      return env.ASSETS.fetch(new Request(new URL("/", url), request));
+    }
+    if (url.pathname === "/portal/api" || url.pathname.startsWith("/portal/api/")) {
+      if (!env.SFA_BACKEND) {
+        return Response.json({ error: "The attendance service is not connected yet." }, { status: 503 });
+      }
+      return env.SFA_BACKEND.fetch(request);
+    }
+    return env.ASSETS.fetch(request);
+  }
+};
+`);
+console.log("Built Pages assets and API proxy in dist/.");
