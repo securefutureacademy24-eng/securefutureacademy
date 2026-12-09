@@ -114,6 +114,7 @@
     .spacer{height:.25rem}
     .site-footer{max-width:75rem;margin:auto;padding:1.15rem clamp(1rem,4vw,2rem) 1.8rem;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;color:var(--muted);font-size:.84rem}
     .report-tools{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
+    .owner-list-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.65rem;align-items:end}
     .report-preview-list{display:grid;gap:1rem;justify-items:center}
     .academic-report-sheet{position:relative;isolation:isolate;overflow:hidden;width:min(100%,820px);min-height:1120px;padding:34px 38px 88px;background:#fff;border:1px solid #d6dfeb;box-shadow:0 8px 28px #16365d16;color:#172840}
     .academic-report-sheet:before{content:"SECURE FUTURE ACADEMY  ·  OFFICIAL ACADEMIC RECORD";position:absolute;z-index:-1;left:8%;top:47%;width:84%;text-align:center;color:#153b830c;font-weight:800;font-size:30px;letter-spacing:.08em;transform:rotate(-32deg)}
@@ -1197,12 +1198,36 @@
         const students=settings.students;
         const testClassNames=["Pre 9th","9th","10th","11th","12th","Extra"];
         const testStudents=students.filter(student=>testClassNames.includes(student.className));
-        const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Test-session subject enrollment"),make("p",{class:"muted"},"Only Extra and Pre 9th through 12th students can be enrolled in test subjects. A student appears in a test only for subjects assigned to that student."),table(["Student","Class","Assigned subjects","Actions"],testStudents.map(student=>[
-          student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings))
-        ]),"No test-session students found."));
-        const studentAccounts=make("div",{class:"card stack"},make("h2",{},"Student portal accounts"),make("p",{class:"muted"},"Create or manage sign-ins for active students in every class. Each student account can view only that student's own marks, reports, and class learning materials."),table(["Student","Class","Student login","Actions"],students.map(student=>[
-          student.name,student.className,student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student))
-        ]),"No students found."));
+        const eligibleClassFilter=dropdown("class",[["","All eligible classes"],...testClassNames.map(name=>[name,name])]);
+        const enrollmentSearch=textInput("search","",{type:"search",placeholder:"Search student or subject", "aria-label":"Search test-session students"});
+        const enrollmentCount=make("p",{class:"muted"});
+        const enrollmentRows=make("div");
+        const renderEnrollments=()=>{
+          const term=enrollmentSearch.value.trim().toLocaleLowerCase();
+          const filtered=testStudents.filter(student=>(!eligibleClassFilter.value||student.className===eligibleClassFilter.value)&&(!term||student.name.toLocaleLowerCase().includes(term)||student.className.toLocaleLowerCase().includes(term)||(student.subjectIds||[]).some(id=>subjectName(id).toLocaleLowerCase().includes(term))));
+          enrollmentCount.textContent="Showing "+filtered.length+" of "+testStudents.length+" test-session students.";
+          enrollmentRows.replaceChildren(table(["Student","Class","Assigned subjects","Actions"],filtered.map(student=>[
+            student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings))
+          ]),"No test-session students match these filters."));
+        };
+        eligibleClassFilter.addEventListener("change",renderEnrollments);enrollmentSearch.addEventListener("input",renderEnrollments);
+        const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Test-session subject enrollment"),make("p",{class:"muted"},"Only Extra and Pre 9th through 12th students can be enrolled in test subjects. A student appears in a test only for subjects assigned to that student."),make("div",{class:"owner-list-filters"},field("Filter class",eligibleClassFilter),field("Search students or subjects",enrollmentSearch)),enrollmentCount,enrollmentRows);
+        renderEnrollments();
+        const accountClassFilter=dropdown("class",[["","All classes"],...academyClasses.map(name=>[name,name])]);
+        const accountSearch=textInput("search","",{type:"search",placeholder:"Search student or username","aria-label":"Search student accounts"});
+        const accountCount=make("p",{class:"muted"});
+        const accountRows=make("div");
+        const renderAccounts=()=>{
+          const term=accountSearch.value.trim().toLocaleLowerCase();
+          const filtered=students.filter(student=>(!accountClassFilter.value||student.className===accountClassFilter.value)&&(!term||student.name.toLocaleLowerCase().includes(term)||student.className.toLocaleLowerCase().includes(term)||student.login?.username.toLocaleLowerCase().includes(term)));
+          accountCount.textContent="Showing "+filtered.length+" of "+students.length+" active students.";
+          accountRows.replaceChildren(table(["Student","Class","Student login","Actions"],filtered.map(student=>[
+            student.name,student.className,student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student))
+          ]),"No students match these filters."));
+        };
+        accountClassFilter.addEventListener("change",renderAccounts);accountSearch.addEventListener("input",renderAccounts);
+        const studentAccounts=make("div",{class:"card stack"},make("h2",{},"Student portal accounts"),make("p",{class:"muted"},"Create or manage sign-ins for active students in every class. Each student account can view only that student's own marks, reports, and class learning materials."),make("div",{class:"owner-list-filters"},field("Filter class",accountClassFilter),field("Search students or usernames",accountSearch)),accountCount,accountRows);
+        renderAccounts();
         const passForm=make("form",{class:"toolbar card"},make("div",{class:"stack"},make("h2",{},"Test pass threshold"),make("p",{class:"muted"},"Student dashboards count a result as passed when its percentage is at or above this threshold; lower results count as poor."),field("Passing percentage",textInput("value",String(settings.passPercent||50),{type:"number",min:"1",max:"100",step:"0.1",required:true})),make("button",{type:"submit",class:"button primary"},"Save threshold")));
         passForm.addEventListener("submit",async event=>{event.preventDefault();try{const result=await request("/owner","PUT",{action:"passPercent",value:Number(new FormData(passForm).get("value"))});showNote(status,"Student pass threshold set to "+result.passPercent+"%.","success");}catch(error){showNote(status,error.message,"error");}});
         const dayStats=academyClasses.map(className=>[className,state.roster.students.filter(student=>student.active&&student.class_name===className).length]);

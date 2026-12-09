@@ -9,6 +9,8 @@ import { handlePortalLearning } from "../worker/src/portal/portal-learning.mjs";
 const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
 assert.match(portalHtml,/testStudents=students\.filter\(student=>testClassNames\.includes\(student\.className\)\)/,"test subject enrollment is limited to approved test-session classes");
 assert.match(portalHtml,/studentAccounts=.*?students\.map\(student=>/s,"the owner has a separate student-account list covering every class");
+assert.match(portalHtml,/aria-label":"Search student accounts"/,"owner can search student accounts by name or username");
+assert.match(portalHtml,/aria-label":"Search test-session students"/,"owner can search test enrollment by student or subject");
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
