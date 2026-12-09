@@ -7,10 +7,13 @@ import { handlePortalData } from "../worker/src/portal/portal-data.mjs";
 import { handlePortalLearning } from "../worker/src/portal/portal-learning.mjs";
 
 const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
+const testPhone = "+92" + "300" + "000" + "001";
 assert.match(portalHtml,/testStudents=students\.filter\(student=>testClassNames\.includes\(student\.className\)\)/,"test subject enrollment is limited to approved test-session classes");
 assert.match(portalHtml,/studentAccounts=.*?students\.map\(student=>/s,"the owner has a separate student-account list covering every class");
 assert.match(portalHtml,/aria-label":"Search student accounts"/,"owner can search student accounts by name or username");
 assert.match(portalHtml,/aria-label":"Search test-session students"/,"owner can search test enrollment by student or subject");
+assert.doesNotMatch(portalHtml,/usernameField\(teacher\?\.username,\s*\{\s*readonly:\s*Boolean\(teacher\?\.username\)/,"teacher usernames are editable after sign-in creation");
+assert.match(portalHtml,/Remove sign-in/,"owner can remove staff sign-ins without deleting staff history");
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
@@ -37,16 +40,16 @@ class LocalD1 {
 const db=new LocalD1();
 db.exec(`CREATE TABLE sfa_portal_sessions(token_hash TEXT PRIMARY KEY,username TEXT NOT NULL,auth_stamp TEXT NOT NULL,expires_at INTEGER NOT NULL);
   CREATE TABLE sfa_portal_attempts(bucket_key TEXT PRIMARY KEY,expires_at INTEGER NOT NULL,attempts INTEGER NOT NULL);`);
-db.exec(`CREATE TABLE sfa_teachers(id TEXT PRIMARY KEY,name TEXT,active INTEGER);
+db.exec(`CREATE TABLE sfa_teachers(id TEXT PRIMARY KEY,name TEXT,phone TEXT,active INTEGER);
   CREATE TABLE sfa_students(id TEXT PRIMARY KEY,name TEXT,class_name TEXT,teacher_id TEXT,active INTEGER);
   CREATE TABLE sfa_portal_users(username TEXT PRIMARY KEY,name TEXT,role TEXT,teacher_id TEXT,salt TEXT,password_hash TEXT,active INTEGER);
   CREATE TABLE sfa_submissions(day TEXT NOT NULL,teacher_id TEXT NOT NULL,marks_json TEXT NOT NULL,submitted_by_helper INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,teacher_id));
   CREATE TABLE sfa_day_controls(day TEXT NOT NULL,target TEXT NOT NULL,enabled INTEGER NOT NULL,changed_at TEXT,PRIMARY KEY(day,target));
   CREATE TABLE sfa_portal_roster_snapshot(day TEXT NOT NULL,teacher_id TEXT NOT NULL,student_id TEXT NOT NULL,student_name TEXT NOT NULL,class_name TEXT NOT NULL,teacher_name TEXT NOT NULL,PRIMARY KEY(day,teacher_id,student_id));
   CREATE TABLE sfa_portal_attendance_audit(id INTEGER PRIMARY KEY,day TEXT NOT NULL,teacher_id TEXT NOT NULL,username TEXT NOT NULL,action TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-  CREATE TABLE sfa_outbound(message_key TEXT PRIMARY KEY,status TEXT NOT NULL);
-  INSERT INTO sfa_teachers VALUES('t1','Teacher One',1),('t2','Teacher Two',1);
-  INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1),('s3','Student Other Subject','9th','t1',1),('s4','Student Lower Class','8','t1',1);`);
+  CREATE TABLE sfa_outbound(message_key TEXT PRIMARY KEY,status TEXT NOT NULL);`);
+db.prepare("INSERT INTO sfa_teachers VALUES(?,?,?,1),(?,?,?,1)").bind("t1","Teacher One",testPhone,"t2","Teacher Two","+92"+"300"+"000"+"002").run();
+db.prepare("INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1),('s3','Student Other Subject','9th','t1',1),('s4','Student Lower Class','8','t1',1)").run();
 const env={DB:db,SFA_OWNER_PASSWORD:"original-owner-password"};
 db.rejectExec=true;
 const ownerLogin=await handlePortalAuth(new Request("https://portal.test/portal/api/login",{
@@ -75,6 +78,38 @@ const call=async(path,method="GET",user={role:"owner",username:"owner"},body={})
   assert.ok(result instanceof Response,"expected API response");
   return {status:result.status,data:await result.json()};
 };
+const dataCall=async(path,method,body)=>{
+  const response=await handlePortalData(new Request("https://portal.test/portal/api/"+path,{method}),env,{role:"owner",username:"owner"},body);
+  return {status:response.status,data:await response.json()};
+};
+db.sqlite.prepare("INSERT INTO sfa_portal_users(username,name,role,teacher_id,salt,password_hash,active) VALUES(?,?,?,?,?,?,1)")
+  .run("teacher.old","Teacher One","teacher","t1","salt","preserved-hash");
+db.sqlite.prepare("INSERT INTO sfa_portal_sessions(token_hash,username,auth_stamp,expires_at) VALUES(?,?,?,?)")
+  .run("session-teacher","teacher.old","preserved-hash",Date.now()+60000);
+const teacherRename=await dataCall("teachers","PUT",{id:"t1",name:"Teacher One Renamed",phone:testPhone,username:"teacher.new",previousUsername:"teacher.old",active:true});
+assert.equal(teacherRename.status,200,"owner can change an existing teacher username");
+assert.equal(db.sqlite.prepare("SELECT username FROM sfa_portal_users WHERE teacher_id='t1' AND role='teacher'").get().username,"teacher.new");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_sessions WHERE username='teacher.old'").get().count,0,"renaming a staff login revokes existing sessions");
+assert.equal(db.sqlite.prepare("SELECT password_hash FROM sfa_portal_users WHERE username='teacher.new'").get().password_hash,"preserved-hash","username edits preserve the password unless reset explicitly");
+db.sqlite.prepare("INSERT INTO sfa_portal_users(username,name,role,teacher_id,salt,password_hash,active) VALUES(?,?,?,?,?,?,1)")
+  .run("teacher.used","Teacher Two","teacher","t2","salt","hash");
+const usernameConflict=await dataCall("teachers","PUT",{id:"t1",name:"Teacher One Renamed",phone:testPhone,username:"teacher.used",previousUsername:"teacher.new",active:true});
+assert.equal(usernameConflict.status,400,"username edits reject a username assigned to another teacher");
+db.sqlite.prepare("INSERT INTO sfa_portal_sessions(token_hash,username,auth_stamp,expires_at) VALUES(?,?,?,?)")
+  .run("session-teacher-new","teacher.new","preserved-hash",Date.now()+60000);
+const removeTeacherLogin=await dataCall("staff-credentials","PUT",{role:"teacher",teacherId:"t1"});
+assert.equal(removeTeacherLogin.status,200,"owner can remove a teacher sign-in separately from the teacher record");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_teachers WHERE id='t1'").get().count,1,"removing a teacher sign-in keeps the teacher record");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_users WHERE teacher_id='t1'").get().count,0);
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_sessions WHERE username='teacher.new'").get().count,0,"removing a teacher sign-in revokes sessions");
+db.sqlite.prepare("INSERT INTO sfa_portal_users(username,name,role,teacher_id,salt,password_hash,active) VALUES(?,?,?,?,?,?,1)")
+  .run("helper.old","Helper One","helper",null,"salt","helper-hash");
+const helperRename=await dataCall("helpers","PUT",{name:"Helper One",username:"helper.new",previousUsername:"helper.old",active:true});
+assert.equal(helperRename.status,200,"owner can change a helper username");
+assert.equal(db.sqlite.prepare("SELECT password_hash FROM sfa_portal_users WHERE username='helper.new'").get().password_hash,"helper-hash");
+const removeHelperLogin=await dataCall("staff-credentials","PUT",{role:"helper",username:"helper.new"});
+assert.equal(removeHelperLogin.status,200,"owner can remove helper sign-ins");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_users WHERE username='helper.new'").get().count,0);
 const yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);
 const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(yesterday);
 const shiftDay=(value,offset)=>new Date(Date.parse(value+"T00:00:00Z")+offset*86_400_000).toISOString().slice(0,10);
@@ -95,13 +130,18 @@ assert.equal((await attendanceCall("GET",attendanceYesterday,teacher)).status,40
 assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["s1","A"]]})).status,403,"teachers cannot correct a previous day's attendance");
 assert.equal((await attendanceCall("GET",attendanceFuture,teacher)).status,403,"teachers cannot view a future attendance date");
 assert.equal((await attendanceCall("POST",attendanceFuture,teacher,{marks:attendanceMarks})).status,403,"teachers cannot submit attendance for a future date");
+assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_attendance",enabled:true})).status,200,"owner can allow teacher attendance for previous dates");
+assert.equal((await attendanceCall("GET",attendanceYesterday,teacher)).status,200,"server honors the owner permission for prior-date attendance");
+assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["s1","A"]]})).status,200,"teacher can correct a prior day when the owner enables it");
+assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_attendance",enabled:false})).status,200,"owner can turn prior-date attendance back off");
+assert.equal((await attendanceCall("GET",attendanceYesterday,teacher)).status,403,"turning the permission off blocks the same previous date at the API");
 const ownerHistoricalAttendance=await attendanceCall("GET",attendanceYesterday,{role:"owner",username:"owner",teacherId:"t1"});
 assert.equal(ownerHistoricalAttendance.status,200,"owner can view an earlier attendance record");
 assert.equal(ownerHistoricalAttendance.data.submitted,true);
-const ownerHistoricalCorrection=await attendanceCall("POST",attendanceYesterday,{role:"owner",username:"owner",teacherId:"t1"},{marks:[["s1","A"]]});
+const ownerHistoricalCorrection=await attendanceCall("POST",attendanceYesterday,{role:"owner",username:"owner",teacherId:"t1"},{marks:[["s1","P"]]});
 assert.equal(ownerHistoricalCorrection.status,200,"owner can correct a previous day's attendance");
 assert.equal(ownerHistoricalCorrection.data.corrected,true);
-assert.equal(db.prepare("SELECT username || ':' || action AS event FROM sfa_portal_attendance_audit WHERE day=? AND teacher_id=?").bind(attendanceYesterday,"t1").first().event,"owner:correct","owner attendance corrections record the actor, date, teacher and action");
+assert.equal(db.prepare("SELECT username || ':' || action AS event FROM sfa_portal_attendance_audit WHERE day=? AND teacher_id=? ORDER BY id DESC LIMIT 1").bind(attendanceYesterday,"t1").first().event,"owner:correct","owner attendance corrections record the actor, date, teacher and action");
 if(new Date(pakistanToday+"T00:00:00Z").getUTCDay()!==0){
   const todaySubmission=await attendanceCall("POST",pakistanToday,teacher,{marks:attendanceMarks});
   assert.equal(todaySubmission.status,200,todaySubmission.data.error||"teacher can submit today's complete attendance list");
@@ -112,6 +152,17 @@ if(new Date(pakistanToday+"T00:00:00Z").getUTCDay()!==0){
   assert.deepEqual(db.prepare("SELECT username || ':' || action AS event FROM sfa_portal_attendance_audit WHERE day=? AND teacher_id=? ORDER BY id").bind(pakistanToday,"t1").all().results.map(row=>row.event),["teacher.one:submit","teacher.one:correct"],"teacher attendance submissions and corrections retain who changed the list");
   const todayRead=await attendanceCall("GET",pakistanToday,teacher);
   assert.deepEqual(todayRead.data.marks,[["s1","A"],["s3","P"],["s4","A"]],"today's correction is returned to the teacher");
+  assert.equal((await dataCall("leaves","PUT",{action:"set",date:pakistanToday,studentId:"s3",reason:"Appointment"})).status,200,"owner can assign leave to one student for a school date");
+  const leaveAttendance=await attendanceCall("GET",pakistanToday,teacher);
+  assert.equal(leaveAttendance.data.marks.find(([id])=>id==="s3")[1],"L","attendance screen data shows owner-assigned leave");
+  assert.equal(leaveAttendance.data.leaves[0].reason,"Appointment","teacher receives the owner leave note");
+  assert.equal((await attendanceCall("POST",pakistanToday,teacher,{marks:[["s1","A"],["s3","P"],["s4","A"]]})).status,403,"teacher cannot overwrite leave with present or absent");
+  assert.equal((await attendanceCall("POST",pakistanToday,teacher,{marks:[["s1","A"],["s3","L"],["s4","A"]]})).status,200,"attendance submission preserves the owner-only leave status");
+  const teacherLeaveAttempt=await handlePortalData(new Request("https://portal.test/portal/api/leaves?date="+pakistanToday),env,teacher,{});
+  assert.equal(teacherLeaveAttempt.status,403,"teachers cannot manage the owner leave list");
+  assert.equal((await dataCall("leaves","PUT",{action:"remove",date:pakistanToday,studentId:"s3"})).status,200,"owner can clear a student leave");
+  const clearedLeave=await attendanceCall("GET",pakistanToday,teacher);
+  assert.ok(!clearedLeave.data.marks.some(([id,mark])=>id==="s3"&&mark==="L"),"clearing leave lets the teacher mark the student again");
 }else{
   assert.equal((await attendanceCall("POST",pakistanToday,teacher,{marks:attendanceMarks})).status,400,"Sunday remains report-only");
 }
@@ -125,17 +176,12 @@ assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",stude
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
-assert.deepEqual(roleAccess.data.features,{attendance:true,students:true,tests:true},"teacher access is explicit and defaults to attendance, classwise directory and test tab");
+assert.deepEqual(roleAccess.data.features,{attendance:true,tests:true},"teacher access defaults to attendance and test marks without a student directory tab");
 const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
 const teacherRosterData=await teacherRoster.json();
-assert.equal(teacherRosterData.students.length,4,"teacher directory lists students classwise across assigned teachers");
-assert.equal(teacherRosterData.teachers.length,2,"classwise directory resolves every assigned teacher name");
-await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"students",enabled:false});
-roleAccess=await call("access","GET",teacher);
-assert.equal(roleAccess.data.features.students,false,"owner can revoke teacher directory permission");
-const privateRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
-assert.equal((await privateRoster.json()).students.length,3,"without directory access a teacher roster stays limited to assigned students");
-await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"students",enabled:true});
+assert.equal(teacherRosterData.students.length,3,"attendance roster remains limited to the signed-in teacher's assigned students");
+assert.equal(teacherRosterData.teachers.length,1,"teacher roster does not disclose the academy-wide staff directory");
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"students",enabled:true})).status,400,"owner cannot expose the student directory to teacher roles");
 await call("owner","PUT",undefined,{action:"testPermission",teacherId:"t1",enabled:false});
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher)).status,403,"revoking one teacher does not grant access to another");
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"teacher.two",teacherId:"t2"})).status,200,"other permitted teachers retain access");
@@ -147,6 +193,14 @@ assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.
 
 let saved=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",41],["s2",37]]});
 assert.equal(saved.status,200);
+assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_edit_test_marks",enabled:false})).status,200,"owner can disable teacher test-mark corrections");
+assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",43],["s2",37]]})).status,403,"teacher resubmission is server-blocked when the owner disables it");
+assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher)).data.canEdit,false,"the teacher test screen receives the no-edit setting");
+assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_edit_test_marks",enabled:true})).status,200,"owner can re-enable teacher test-mark corrections");
+assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_tests",enabled:false})).status,200,"owner can restrict prior-date test entries");
+assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher)).status,403,"teacher cannot load a previous-date test after the owner disables it");
+assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",43],["s2",37]]})).status,403,"previous-date test entry is checked server-side");
+assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_tests",enabled:true})).status,200,"owner can allow prior-date test entries again");
 saved=await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",42],["s2",37]]});
 assert.equal(saved.status,200,"a second owner-authorized teacher can revise a prior date");
 await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42],["s2",37]]});
@@ -186,6 +240,11 @@ assert.deepEqual((await studentLogin.json()).user,{username:"student.one",name:"
 const sessionCookie=studentLogin.headers.get("Set-Cookie").split(";")[0];
 const studentSession=await handlePortalAuth(new Request("https://portal.test/portal/api/session",{headers:{cookie:sessionCookie}}),env,async()=>new Response("{}"));
 assert.equal((await studentSession.json()).user.studentId,"s1","student session remains scoped to its roster identity");
+const removeStudentSignIn=await call("owner","PUT",undefined,{action:"removeStudentLogin",studentId:"s1"});
+assert.equal(removeStudentSignIn.status,200,"owner can remove a student sign-in separately from the student record");
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_students WHERE id='s1'").first().count,1,"removing a student sign-in keeps the student record");
+const revokedStudentSession=await handlePortalAuth(new Request("https://portal.test/portal/api/session",{headers:{cookie:sessionCookie}}),env,async()=>new Response("{}"));
+assert.equal((await revokedStudentSession.json()).user,null,"removing a student sign-in revokes its active session");
 const learningCall=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
   const response=await handlePortalLearning(new Request("https://portal.test/portal/api/"+path,{method}),env,user,body);
   assert.ok(response instanceof Response,"learning endpoint returns a response");

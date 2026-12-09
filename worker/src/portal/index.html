@@ -25,12 +25,25 @@
     .brand img{width:3rem;height:3rem;object-fit:cover;border:2px solid #d5ad43;border-radius:50%;background:#e9ffff;box-shadow:0 2px 12px #071b3c55;flex:none}
     .brand-copy{display:grid;line-height:1.25}.brand-copy small{font-size:.74rem;font-weight:450;letter-spacing:.04em;color:#d8e5f7;margin-top:.18rem}
     .identity{font-size:.9rem;display:flex;align-items:center;justify-content:flex-end;gap:.75rem;flex-wrap:wrap}
-    .identity span{color:#d8e8e6}
+    #identity-name{color:#d8e8e6}
+    #identity-actions{display:flex;align-items:center;gap:.5rem}
     .identity button{background:transparent;color:#fff;border-color:#809592;white-space:nowrap}
     .nav-wrap{background:#fff;border-bottom:1px solid var(--line);box-shadow:0 3px 12px #16365d08}
     .nav{margin:auto;max-width:75rem;display:flex;gap:.24rem;overflow:auto;padding:0 clamp(.65rem,4vw,2rem)}
     .nav button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:.94rem;padding:.8rem .8rem .65rem;white-space:nowrap}
     .nav button[aria-current="page"]{color:var(--accent-dark);border-bottom-color:var(--gold);background:var(--accent-soft);font-weight:700}
+    body.portal-shell{display:grid;grid-template-columns:16rem minmax(0,1fr);grid-template-rows:auto 1fr auto;min-height:100vh}
+    body.portal-shell .top{grid-column:1/-1;grid-row:1}
+    body.portal-shell .nav-wrap{grid-column:1;grid-row:2/4;align-self:stretch;background:#fff;border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0;transition:width .2s ease}
+    body.portal-shell .nav{display:grid;gap:.22rem;padding:1rem .7rem;max-width:none;overflow:auto}
+    body.portal-shell .nav button{text-align:left;border:0;border-radius:8px;padding:.7rem .8rem;white-space:normal}
+    body.portal-shell .nav button[aria-current="page"]{box-shadow:inset 3px 0 var(--gold)}
+    body.portal-shell .workspace{grid-column:2;grid-row:2;max-width:none;width:100%;margin:0;min-width:0}
+    body.portal-shell .site-footer{grid-column:2;grid-row:3;max-width:none;margin:0}
+    body.portal-shell.sidebar-collapsed{grid-template-columns:4.7rem minmax(0,1fr)}
+    body.portal-shell.sidebar-collapsed .nav button{font-size:0;text-align:center;padding:.68rem .25rem;white-space:nowrap}
+    body.portal-shell.sidebar-collapsed .nav button::after{content:attr(data-short);font-size:.82rem;font-weight:750}
+    .sidebar-toggle{background:#fff;color:var(--accent-dark);border-color:#9bb0c7;min-width:2.5rem}
     .workspace{max-width:75rem;margin:auto;padding:clamp(1.15rem,4vw,2.6rem) clamp(1rem,4vw,2rem) 3rem}
     .page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;margin-bottom:1.45rem;flex-wrap:wrap}
     .page-head p{color:var(--muted);margin-top:.35rem}
@@ -147,20 +160,34 @@
       .academic-report-sheet{padding:24px 18px 90px}
       .top-inner{align-items:flex-start}
       .identity{gap:.35rem}
-      .identity span{display:none}
+      #identity-name{display:none}
       .fields{grid-template-columns:1fr}
       .toolbar{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}
       .toolbar .field{width:100%;max-width:none}
       .class-head,.student-row{padding-inline:.6rem}
       .marks span{min-width:3.7rem;font-size:.80rem;padding-inline:.32rem}
     }
+    @media(max-width:52rem){
+      body.portal-shell{display:block}
+      body.portal-shell .top{position:relative;z-index:32}
+      body.portal-shell .top-inner{align-items:center}
+      body.portal-shell .nav-wrap{position:fixed;z-index:31;top:0;left:0;bottom:0;width:min(19rem,84vw);height:100dvh;padding-top:5.7rem;border:0;border-right:1px solid var(--line);box-shadow:12px 0 35px #091b3140;transform:translateX(-105%);transition:transform .22s ease}
+      body.portal-shell.sidebar-open .nav-wrap{transform:translateX(0)}
+      body.portal-shell .nav{padding:1rem .7rem;grid-template-columns:1fr}
+      body.portal-shell .nav button{font-size:.95rem;text-align:left;padding:.7rem .8rem}
+      body.portal-shell .workspace{width:100%;padding:1.2rem max(1rem,env(safe-area-inset-left)) 2.5rem}
+      body.portal-shell .site-footer{width:100%;padding:1rem max(1rem,env(safe-area-inset-left)) calc(1rem + env(safe-area-inset-bottom))}
+      body.sidebar-open::after{content:"";position:fixed;z-index:30;inset:0;background:#071b32a8}
+      body.portal-shell .sidebar-toggle{position:relative;z-index:33}
+    }
+    @media(prefers-reduced-motion:reduce){body.portal-shell .nav-wrap{transition:none}}
   </style>
 </head>
 <body>
   <header class="top">
     <div class="top-inner">
       <div class="brand"><img src="{{ACADEMY_LOGO}}" alt="Secure Future Academy emblem"><span class="brand-copy">Secure Future Academy<small>Hadi Town, Defence Road · Sialkot</small></span></div>
-      <div id="identity" class="identity"></div>
+      <div class="identity"><button id="sidebar-toggle" class="button sidebar-toggle" type="button" hidden aria-expanded="false" aria-controls="navigation">Menu</button><span id="identity-name"></span><span id="identity-actions"></span></div>
     </div>
   </header>
   <div id="navigation" class="nav-wrap" hidden></div>
@@ -170,7 +197,9 @@
   <noscript><p class="workspace">Enable JavaScript to use the attendance portal.</p></noscript>
   <script type="module">
     const main = document.querySelector("#main");
-    const identity = document.querySelector("#identity");
+    const identity = document.querySelector("#identity-name");
+    const identityActions = document.querySelector("#identity-actions");
+    const sidebarToggle = document.querySelector("#sidebar-toggle");
     const navigation = document.querySelector("#navigation");
     const dialogRoot = document.querySelector("#dialog-root");
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -184,7 +213,23 @@
       ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
-    const state = { user: null, view: "attendance", access: {}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
+    const state = { user: null, view: "attendance", access: {}, policies:{}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
+    let sidebarCollapsed=localStorage.getItem("sfa-sidebar-collapsed")==="1";
+    function syncSidebar(){
+      const mobile=matchMedia("(max-width:52rem)").matches;
+      document.body.classList.toggle("portal-shell",Boolean(state.user));
+      document.body.classList.toggle("sidebar-collapsed",Boolean(state.user)&&!mobile&&sidebarCollapsed);
+      document.body.classList.toggle("sidebar-open",Boolean(state.user)&&mobile&&document.body.classList.contains("sidebar-open"));
+      sidebarToggle.hidden=!state.user;
+      sidebarToggle.textContent=mobile?(document.body.classList.contains("sidebar-open")?"Close":"Menu"):(sidebarCollapsed?"Expand menu":"Collapse menu");
+      sidebarToggle.setAttribute("aria-expanded",String(mobile?document.body.classList.contains("sidebar-open"):!sidebarCollapsed));
+    }
+    sidebarToggle.addEventListener("click",()=>{
+      if(matchMedia("(max-width:52rem)").matches)document.body.classList.toggle("sidebar-open");
+      else{sidebarCollapsed=!sidebarCollapsed;localStorage.setItem("sfa-sidebar-collapsed",sidebarCollapsed?"1":"0");}
+      syncSidebar();
+    });
+    matchMedia("(max-width:52rem)").addEventListener("change",syncSidebar);
     const isOwner = () => state.user?.role === "owner";
 
     function make(tag, props = {}, ...children) {
@@ -350,6 +395,7 @@
     async function refreshAccess() {
       const data=await request("/access");
       state.access=data.features||{};
+      state.policies=data.policies||{};
     }
 
     function showLogin(initialError = "") {
@@ -358,6 +404,9 @@
       navigation.hidden = true;
       navigation.replaceChildren();
       identity.replaceChildren();
+      identityActions.replaceChildren();
+      document.body.classList.remove("sidebar-open", "portal-shell");
+      sidebarToggle.hidden = true;
       const status = note();
       if (initialError) showNote(status, initialError, "error");
       const submit = make("button", { type: "submit", class: "button primary" }, "Sign in");
@@ -394,15 +443,18 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","students","tests"]:helper?["attendance"]:student?["results","learning","conversation"]:[];
+      const roleViews=teacher?["attendance","tests"]:helper?["attendance"]:student?["results","learning","conversation"]:[];
       const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
       navigation.hidden = !isOwner() && !availableNav.length;
       navigation.replaceChildren(make("nav", { class: "nav", "aria-label": "Attendance portal" },
-        availableNav.map(([id, label]) => button(label, "", () => navigate(id), { "aria-current": state.view === id ? "page" : null }))));
-      identity.replaceChildren(
-        make("span", {}, state.user.name + " · " + (roles[state.user.role] || "")),
+        availableNav.map(([id, label]) => button(label, "", () => {
+          document.body.classList.remove("sidebar-open");
+          navigate(id);
+        }, { "aria-current": state.view === id ? "page" : null, "data-short": label.slice(0, 1) }))));
+      identity.textContent = state.user.name + " · " + (roles[state.user.role] || "");
+      identityActions.replaceChildren(
         button("Sign out", "small", async event => {
           event.currentTarget.disabled = true;
           try { await request("/logout", "POST", {}); }
@@ -413,6 +465,7 @@
             showLogin();
           }
         }));
+      syncSidebar();
       if(!availableNav.length){
         main.replaceChildren(header("No portal sections available","The owner has not enabled any section for this account. Contact the academy owner."));
         main.focus({preventScroll:true});return;
@@ -428,7 +481,7 @@
       const visibleTeachers = teachersFor();
       const chosenTeacher = state.user.teacherId || state.teacherId || visibleTeachers[0]?.id || "";
       const teacherSelect = dropdown("teacherId", teacherOptions(false, null), chosenTeacher, { "aria-label": "Teacher" });
-      const teacherIsLimitedToToday = state.user.role === "teacher";
+      const teacherIsLimitedToToday = state.user.role === "teacher" && !state.policies.teacher_previous_attendance;
       const dateInput = textInput("date", teacherIsLimitedToToday ? today() : state.date, {
         type: "date", min: teacherIsLimitedToToday ? today() : undefined, max: today(),
         disabled: teacherIsLimitedToToday, required: true
@@ -439,7 +492,8 @@
       const counters = make("span", { class: "absence-count", "aria-live": "polite" });
       const saveArea = make("div", { class: "attendance-save", hidden: true }, counters, submit);
       const toolbar = make("div", { class: "toolbar card" }, field("Attendance date", dateInput,
-        teacherIsLimitedToToday ? "Teachers can submit and correct today's attendance only." :
+        teacherIsLimitedToToday ? "The owner allows attendance for today only." :
+          state.user.role === "teacher" ? "The owner allows attendance for past school dates." :
           "Missed a school day? Select its past date and submit that attendance list."));
       if (state.user.role !== "teacher") toolbar.append(field("Teacher", teacherSelect));
       else toolbar.append(make("p", { class: "muted" }, teacherName(chosenTeacher)));
@@ -455,7 +509,8 @@
 
       function count() {
         const absent = [...selection.values()].filter(value => value === "A").length;
-        counters.textContent = selection.size + " of " + roster.length + " marked · " + absent + " absent";
+        const leave = [...selection.values()].filter(value => value === "L").length;
+        counters.textContent = selection.size + " of " + roster.length + " marked · " + absent + " absent · " + leave + " on leave";
         submit.disabled = selection.size !== roster.length || roster.length === 0 ||
           (alreadySubmitted && !isOwner() && state.user.role !== "teacher");
       }
@@ -481,7 +536,7 @@
           roster = byName(prior.submitted && Array.isArray(prior.students) ? prior.students
             : state.roster.students.filter(student => student.active && student.teacher_id === showingTeacher));
           const ids = new Set(roster.map(student => student.id));
-          selection = new Map((prior.marks || []).filter(([id, mark]) => ids.has(id) && (mark === "P" || mark === "A")));
+          selection = new Map((prior.marks || []).filter(([id, mark]) => ids.has(id) && (mark === "P" || mark === "A" || mark === "L")));
           alreadySubmitted = Boolean(prior.submitted);
           if (!roster.length) {
             groups.replaceChildren(make("div", { class: "card empty" }, "No active students are assigned to this teacher."));
@@ -493,6 +548,11 @@
           for (const className of classes) {
             const students = roster.filter(student => student.class_name === className);
             const rows = students.map(student => {
+              if(selection.get(student.id)==="L"){
+                const leave=prior.leaves?.find(item=>item.studentId===student.id);
+                return make("div",{class:"student-row"},make("span",{class:"student-name"},student.name),
+                  make("div",{class:"marks"},pill("Leave","good"),leave?.reason&&make("small",{class:"subtext"},leave.reason)));
+              }
               const markButtons = [["P", "Present"], ["A", "Absent"]].map(([mark, label]) =>
                 make("label", {}, make("input", {
                   type: "radio", name: "mark-" + student.id, value: mark, checked: selection.get(student.id) === mark,
@@ -594,13 +654,23 @@
       modal(teacher ? "Edit teacher" : "Add teacher", [
         field("Full name", textInput("name", teacher?.name, { required: true })),
         phoneField("WhatsApp number", "phone", teacher?.phone),
-        usernameField(teacher?.username, { readonly: Boolean(teacher?.username) }), passwordField(),
+        usernameField(teacher?.username), passwordField(),
         tickbox("Active teacher", "active", teacher ? Boolean(teacher.active) : true, "Uncheck to deactivate and keep past attendance.")
       ], form => request("/teachers", "PUT", {
         ...optional("id", teacher?.id), name: value(form, "name"), phone: value(form, "phone"),
         active: form.has("active"), ...optional("username", value(form, "username")),
+        ...optional("previousUsername", teacher?.username),
         ...optional("password", form.get("password"))
       }));
+    }
+
+    async function removeStaffSignIn(role, record) {
+      const name=role==="teacher"?record.name:record.name;
+      if(!window.confirm(`Remove the sign-in for ${name}? The profile, attendance history and marks will remain. You can create a new sign-in later.`))return;
+      try{
+        await request("/staff-credentials","PUT",{role,teacherId:record.id,username:record.username});
+        await refreshRoster();navigate(role==="teacher"?"teachers":"helpers");
+      }catch(error){window.alert(error.message||"The sign-in could not be removed.");}
     }
 
     function renderTeachers() {
@@ -609,7 +679,9 @@
         table(["Name", "WhatsApp", "Username", "Active students", "Status", "Actions"], list.map(teacher => [
           teacher.name, teacher.phone || "—", teacher.username || "No sign-in",
           state.roster.students.filter(student => student.active && student.teacher_id === teacher.id).length,
-          activePill(teacher.active), button("Edit", "small", () => editTeacher(teacher), { "aria-label": "Edit " + teacher.name })
+          activePill(teacher.active), make("div",{class:"actions"},
+            button("Edit", "small", () => editTeacher(teacher), { "aria-label": "Edit " + teacher.name }),
+            teacher.username?button("Remove sign-in","small danger",()=>removeStaffSignIn("teacher",teacher)):null)
         ]), "No teacher profiles yet."));
     }
 
@@ -678,11 +750,12 @@
     function editHelper(helper) {
       modal(helper ? "Edit helper" : "Add helper", [
         field("Full name", textInput("name", helper?.name, { required: true })),
-        usernameField(helper?.username, { required: true, readonly: Boolean(helper) }),
+        usernameField(helper?.username, { required: true }),
         passwordField(), tickbox("Active helper", "active", helper ? Boolean(helper.active) : true)
       ], form => request("/helpers", "PUT", {
         username: value(form, "username"), name: value(form, "name"),
-        active: form.has("active"), ...optional("password", form.get("password"))
+        active: form.has("active"), ...optional("previousUsername", helper?.username),
+        ...optional("password", form.get("password"))
       }));
     }
 
@@ -690,7 +763,8 @@
       main.replaceChildren(header("Helpers", "Helpers can submit attendance for any active teacher.", button("Add helper", "primary", () => editHelper())),
         table(["Name", "Username", "Status", "Actions"], byName(state.roster.helpers).map(helper => [
           helper.name, helper.username, activePill(helper.active),
-          button("Edit", "small", () => editHelper(helper), { "aria-label": "Edit " + helper.name })
+          make("div",{class:"actions"},button("Edit", "small", () => editHelper(helper), { "aria-label": "Edit " + helper.name }),
+            button("Remove sign-in","small danger",()=>removeStaffSignIn("helper",helper)))
         ]), "No helper sign-ins yet."));
     }
 
@@ -718,7 +792,7 @@
       const attendanceExport=isOwner()?button("Download attendance CSV","",()=>downloadCsv(
         "Secure-Future-Academy-attendance-"+loadedRange.from+"-to-"+loadedRange.to+".csv",
         ["Date","Student","Class","Teacher","Attendance"],
-        reportRows.map(row=>[row.date,row.studentName,row.className,row.teacherName,row.mark==="A"?"Absent":"Present"])),{disabled:true}):null;
+        reportRows.map(row=>[row.date,row.studentName,row.className,row.teacherName,row.mark==="A"?"Absent":row.mark==="L"?"Leave":"Present"])),{disabled:true}):null;
       main.replaceChildren(header("Reports", "Filter recorded attendance and see which lists are missing.",
         isOwner() ? button("Test results", "primary", renderTestReports) : null,attendanceExport),
         make("div", { class: "stack" }, form, status, results));
@@ -740,8 +814,9 @@
           if(attendanceExport)attendanceExport.disabled=!rows.length;
           const missing = data.missing || [];
           const absenceCount = rows.filter(row => row.mark === "A").length;
+          const leaveCount = rows.filter(row => row.mark === "L").length;
           const metrics = make("div", { class: "metrics" }, [
-            ["Attendance marks", rows.length], ["Absent", absenceCount], ["Present", rows.filter(row => row.mark === "P").length],
+            ["Attendance marks", rows.length], ["Absent", absenceCount], ["Present", rows.filter(row => row.mark === "P").length], ["On leave",leaveCount],
             ["Missing lists", missing.length]
           ].map(([label, number]) => make("div", { class: "metric" }, make("strong", {}, number), make("span", {}, label))));
           const missingDetail = missing.length ? make("details", { class: "card" },
@@ -749,19 +824,20 @@
               missing.map(item => make("li", {}, displayDate(item.date) + " · " + item.teacherName)))) : null;
           const totals = new Map();
           for (const row of rows) {
-            const total = totals.get(row.studentId) || { name: row.studentName, present: 0, absent: 0 };
+            const total = totals.get(row.studentId) || { name: row.studentName, present: 0, absent: 0, leave:0 };
             if (row.mark === "A") total.absent++;
             if (row.mark === "P") total.present++;
+            if (row.mark === "L") total.leave++;
             totals.set(row.studentId, total);
           }
           const summary = totals.size ? make("details", { class: "card" },
             make("summary", {}, "Totals by student"), make("div", { class: "spacer" }),
-            table(["Student", "Present", "Absent"], byName(totals.values()).map(total =>
-              [total.name, total.present, total.absent]), "")) : null;
+            table(["Student", "Present", "Absent", "Leave"], byName(totals.values()).map(total =>
+              [total.name, total.present, total.absent, total.leave]), "")) : null;
           results.replaceChildren(metrics, ...(missingDetail ? [missingDetail] : []), ...(summary ? [summary] : []),
             table(["Date", "Student", "Class", "Teacher", "Attendance"], rows.map(row =>
               [displayDate(row.date), row.studentName, row.className, row.teacherName,
-                row.mark === "A" ? pill("Absent", "bad") : pill("Present", "good")]),
+                row.mark === "A" ? pill("Absent", "bad") : row.mark === "L" ? pill("Leave","good") : pill("Present", "good")]),
             "No attendance matches these filters."));
           showNote(status, "");
         } catch (error) {
@@ -1163,16 +1239,28 @@
           await request("/owner","PUT",{action:"subject",id:subject.id,name:subject.name,active:!subject.active});navigate("owner");
         }))]),"No subjects created yet.")));
         subjectForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/owner","PUT",{action:"subject",name:subjectInput.value});navigate("owner");}catch(error){showNote(status,error.message,"error");}});
-        const teacherPermissionRows=teachersFor(true).map(teacher=>[teacher.name,activePill(teacher.active),tickbox("Can enter and edit test marks","enabled",permissions.has(teacher.id),"Required in addition to the Teacher test-mark checkbox below. Previous dates are allowed."),button("Save approval","small",async event=>{
+        const teacherPermissionRows=teachersFor(true).map(teacher=>[teacher.name,activePill(teacher.active),tickbox("Can enter and edit test marks","enabled",permissions.has(teacher.id),"Required in addition to the Teacher test-mark checkbox and date/edit rules below."),button("Save approval","small",async event=>{
           const checkbox=event.currentTarget.closest("tr").querySelector("input[type=checkbox]");
           event.currentTarget.disabled=true;
           try{await request("/owner","PUT",{action:"testPermission",teacherId:teacher.id,enabled:checkbox.checked});showNote(status,"Updated test-mark approval for "+teacher.name,"success");}
           catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
         })]);
         const permissionTable=make("div",{class:"card stack"},make("h2",{},"Per-teacher test-mark approvals"),make("p",{class:"muted"},"A teacher can enter marks only when the Teacher test-mark permission is enabled and this individual approval is checked."),table(["Teacher","Status","Test-mark permission","Action"],teacherPermissionRows,"No teachers yet."));
+        const workRules=[
+          ["teacher_previous_attendance","Allow teachers to submit or correct attendance for past dates","Off means teachers can submit or correct today only. Owners can still manage any valid past date."],
+          ["teacher_previous_tests","Allow teachers to enter marks for past test dates","Off blocks teacher submissions dated before today. Owners can still enter and correct past test marks."],
+          ["teacher_edit_test_marks","Allow teachers to edit and resubmit saved test marks","Off lets approved teachers create a test record but prevents changing its saved marks. Owner edits remain available."]
+        ];
+        const teacherWorkRules=make("section",{class:"card stack"},make("h2",{},"Teacher date and correction rules"),make("p",{class:"muted"},"These rules are checked by the server as well as the date and save controls on each teacher screen."),...workRules.map(([key,label,help])=>{
+          const control=tickbox(label,"enabled",Boolean(settings.policies?.[key]),help);
+          return make("div",{class:"toolbar card"},control,button("Save rule","small",async event=>{
+            const save=event.currentTarget,input=control.querySelector("input[type=checkbox]");save.disabled=true;
+            try{await request("/owner","PUT",{action:"policy",key,enabled:input.checked});showNote(status,"Saved teacher rule: "+label.toLowerCase(),"success");}
+            catch(error){showNote(status,error.message,"error");}finally{save.disabled=false;}
+          }));
+        }));
         const permissionRows=[
           {label:"Attendance submission",help:"Teachers can submit and correct today only. Helpers can submit for any active teacher.",roles:{teacher:["teacher","attendance","Submit or correct today's list"],helper:["helper","attendance","Submit for any teacher"]}},
-          {label:"Student directory",help:"Read-only classwise list of active student names and assigned teachers. Contact details and edits stay hidden.",roles:{teacher:["teacher","students","View all classes"]}},
           {label:"Test-mark entry",help:"Teacher role access is required first; each teacher must also be approved individually below. Prior-date edits remain audited.",roles:{teacher:["teacher","tests","Open test marks"]}},
           {label:"Student results",help:"Students see only their own test marks and filtered reports.",roles:{student:["student","results","View own results"]}},
           {label:"Learning materials",help:"Students can view resources assigned to their class. The owner manages sections, links and uploaded files.",roles:{student:["student","learning","Open class learning materials"]}},
@@ -1222,12 +1310,53 @@
           const filtered=students.filter(student=>(!accountClassFilter.value||student.className===accountClassFilter.value)&&(!term||student.name.toLocaleLowerCase().includes(term)||student.className.toLocaleLowerCase().includes(term)||student.login?.username.toLocaleLowerCase().includes(term)));
           accountCount.textContent="Showing "+filtered.length+" of "+students.length+" active students.";
           accountRows.replaceChildren(table(["Student","Class","Student login","Actions"],filtered.map(student=>[
-            student.name,student.className,student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student))
+            student.name,student.className,student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",make("div",{class:"actions"},
+              button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student)),
+              student.login?button("Remove sign-in","small danger",()=>removeStudentSignIn(student)):null)
           ]),"No students match these filters."));
         };
         accountClassFilter.addEventListener("change",renderAccounts);accountSearch.addEventListener("input",renderAccounts);
         const studentAccounts=make("div",{class:"card stack"},make("h2",{},"Student portal accounts"),make("p",{class:"muted"},"Create or manage sign-ins for active students in every class. Each student account can view only that student's own marks, reports, and class learning materials."),make("div",{class:"owner-list-filters"},field("Filter class",accountClassFilter),field("Search students or usernames",accountSearch)),accountCount,accountRows);
         renderAccounts();
+        const leaveDate=textInput("date",today(),{type:"date",required:true});
+        const leaveClass=dropdown("className",[["","All classes"],...academyClasses.map(name=>[name,name])]);
+        const activeStudents=byName(state.roster.students.filter(student=>student.active));
+        const leaveStudent=dropdown("studentId",[["","Choose a student"],...activeStudents.map(student=>[student.id,student.name+" · "+student.class_name])],"",{required:true});
+        const leaveReason=textInput("reason","",{maxlength:"200",placeholder:"Optional note for staff"});
+        const leaveList=make("div",{class:"stack"});
+        const leaveAudit=make("div",{class:"stack"});
+        const leaveForm=make("form",{class:"toolbar card"},field("Date",leaveDate),field("Class filter",leaveClass),field("Student",leaveStudent),field("Reason (optional)",leaveReason),make("button",{type:"submit",class:"button primary"},"Save student leave"));
+        const leaveManager=make("section",{class:"card stack"},make("h2",{},"Student leave"),make("p",{class:"muted"},"Only the owner can set or clear leave. On that date the attendance screen shows Leave instead of Present or Absent, and the teacher cannot change that student’s status."),leaveForm,leaveList,leaveAudit);
+        function filterLeaveStudents(){
+          const choices=activeStudents.filter(student=>!leaveClass.value||student.class_name===leaveClass.value);
+          const current=leaveStudent.value;
+          leaveStudent.replaceChildren(make("option",{value:""},"Choose a student"),...choices.map(student=>make("option",{value:student.id},student.name+" · "+student.class_name)));
+          if(choices.some(student=>student.id===current))leaveStudent.value=current;
+        }
+        async function loadLeaves(){
+          try{
+            const data=await request("/leaves?"+new URLSearchParams({date:leaveDate.value}));
+            const leaveTable=table(["Class","Student","Reason","Action"],data.leaves.map(item=>[
+              item.className,item.studentName,item.reason||"—",button("Clear leave","small danger",async()=>{
+                if(!window.confirm("Clear the leave for "+item.studentName+" on "+displayDate(data.date)+"?"))return;
+                try{await request("/leaves","PUT",{action:"remove",date:data.date,studentId:item.studentId});await loadLeaves();}
+                catch(error){showNote(status,error.message,"error");}
+              })
+            ]),"No students are marked on leave for this date.");
+            leaveList.replaceChildren(make("h3",{},"Leave list · "+displayDate(data.date)),leaveTable);
+            leaveAudit.replaceChildren(make("h3",{},"Recent leave changes"),table(["Changed","Student","Action","Reason","By"],data.audit.map(item=>[
+              displayTimestamp(item.changedAt),item.studentName,item.action,item.reason||"—",item.changedBy
+            ]),"No leave changes recorded for this date."));
+          }catch(error){leaveList.replaceChildren(make("p",{class:"status error"},error.message));}
+        }
+        leaveClass.addEventListener("change",filterLeaveStudents);
+        leaveDate.addEventListener("change",loadLeaves);
+        leaveForm.addEventListener("submit",async event=>{
+          event.preventDefault();const submit=leaveForm.querySelector("button[type=submit]");submit.disabled=true;
+          try{await request("/leaves","PUT",{action:"set",date:leaveDate.value,studentId:leaveStudent.value,reason:leaveReason.value});leaveReason.value="";await loadLeaves();showNote(status,"Student leave saved.","success");}
+          catch(error){showNote(status,error.message,"error");}finally{submit.disabled=false;}
+        });
+        filterLeaveStudents();void loadLeaves();
         const passForm=make("form",{class:"toolbar card"},make("div",{class:"stack"},make("h2",{},"Test pass threshold"),make("p",{class:"muted"},"Student dashboards count a result as passed when its percentage is at or above this threshold; lower results count as poor."),field("Passing percentage",textInput("value",String(settings.passPercent||50),{type:"number",min:"1",max:"100",step:"0.1",required:true})),make("button",{type:"submit",class:"button primary"},"Save threshold")));
         passForm.addEventListener("submit",async event=>{event.preventDefault();try{const result=await request("/owner","PUT",{action:"passPercent",value:Number(new FormData(passForm).get("value"))});showNote(status,"Student pass threshold set to "+result.passPercent+"%.","success");}catch(error){showNote(status,error.message,"error");}});
         const dayStats=academyClasses.map(className=>[className,state.roster.students.filter(student=>student.active&&student.class_name===className).length]);
@@ -1241,7 +1370,7 @@
           await request("/owner/password","PUT",{currentPassword:values.get("currentPassword"),newPassword:values.get("newPassword")});
           state.user=null;state.roster={teachers:[],students:[],helpers:[]};showLogin("Password changed. Sign in again with your new password.");
         }catch(error){showNote(status,error.message,"error");}});
-        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,studentAccounts,passForm,passwordForm);
+        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,teacherWorkRules,leaveManager,enrollmentTable,studentAccounts,passForm,passwordForm);
       }catch(error){showNote(status,error.message,"error");}
     }
 
@@ -1263,6 +1392,12 @@
       ],async form=>{
         await request("/owner","PUT",{action:"studentLogin",studentId:student.id,username:value(form,"username"),password:value(form,"password"),active:form.has("active")});
       });
+    }
+
+    async function removeStudentSignIn(student){
+      if(!window.confirm(`Remove the sign-in for ${student.name}? The student record, marks, reports and messages will remain.`))return;
+      try{await request("/owner","PUT",{action:"removeStudentLogin",studentId:student.id});navigate("owner");}
+      catch(error){window.alert(error.message||"The student sign-in could not be removed.");}
     }
 
     function editSubject(subject){

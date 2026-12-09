@@ -17,6 +17,31 @@ function json(value, status = 200) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+let attendancePolicySchema;
+let studentLeaveSchema;
+async function ensureAttendancePolicySchema(db){
+  if(!attendancePolicySchema)attendancePolicySchema=Promise.resolve().then(async()=>{
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_policy_settings (setting_key TEXT PRIMARY KEY,setting_value TEXT NOT NULL CHECK(setting_value IN ('0','1')),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    for(const [key,value] of [["teacher_previous_attendance","0"],["teacher_previous_tests","1"],["teacher_edit_test_marks","1"]])
+      await db.prepare("INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES(?,?, 'system') ON CONFLICT(setting_key) DO NOTHING").bind(key,value).run();
+  }).catch(error=>{attendancePolicySchema=null;throw error;});
+  return attendancePolicySchema;
+}
+async function attendancePolicy(db,key,fallback=false){
+  await ensureAttendancePolicySchema(db);
+  const row=await bind(db,"SELECT setting_value FROM sfa_portal_policy_settings WHERE setting_key=?",key).first();
+  return row?row.setting_value==="1":fallback;
+}
+async function ensureStudentLeaveSchema(db){
+  if(!studentLeaveSchema)studentLeaveSchema=Promise.resolve().then(async()=>{
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_student_leaves (day TEXT NOT NULL,student_id TEXT NOT NULL REFERENCES sfa_students(id),reason TEXT NOT NULL DEFAULT '',changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(day,student_id))").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_student_leaves_day ON sfa_portal_student_leaves(day,student_id)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_leave_audit (id INTEGER PRIMARY KEY,day TEXT NOT NULL,student_id TEXT NOT NULL,student_name TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_leave_audit_day ON sfa_portal_leave_audit(day,changed_at DESC)").run();
+  }).catch(error=>{studentLeaveSchema=null;throw error;});
+  return studentLeaveSchema;
+}
+
 function requiredText(value, label, max = 100) {
   const clean = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
   if (!clean || clean.length > max || /[\x00-\x1f\x7f]/.test(clean)) {
@@ -100,7 +125,6 @@ async function teacherRecord(db, body) {
   const current = previous && await bind(db, `SELECT username FROM sfa_portal_users
     WHERE teacher_id=? AND role='teacher' ORDER BY active DESC, rowid DESC LIMIT 1`, id).first();
   const username = (typeof body.username === "string" ? body.username.trim().toLowerCase() : "") || current?.username;
-  if (current?.username && username !== current.username) fail("This teacher already has a username. You can reset their password here.");
   if (body.password && !username) fail("Enter a sign-in username with the password.");
   const statements = [bind(db, `INSERT INTO sfa_teachers(id,name,phone,active) VALUES(?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name,phone=excluded.phone,active=excluded.active`,
@@ -108,9 +132,13 @@ async function teacherRecord(db, body) {
 
   if (username) {
     const credential = await prepareCredentialChange(db, {
-      username, name, role: "teacher", teacherId: id, password: body.password, active
+      username, name, role: "teacher", teacherId: id, password: body.password, active,
+      previousUsername: current?.username || ""
     });
-    if (credential) statements.push(credential);
+    if (credential) {
+      statements.push(credential);
+      if (current?.username) statements.push(bind(db,"DELETE FROM sfa_portal_sessions WHERE username IN (?,?)",current.username,username));
+    }
   }
   await db.batch(statements);
   return { id };
@@ -159,11 +187,46 @@ async function studentRecord(db, body) {
 async function helperRecord(db, body) {
   const name = requiredText(body.name, "Helper name");
   const username = requiredText(body.username, "Username", 64).toLowerCase();
-  const current = await bind(db, "SELECT active FROM sfa_portal_users WHERE username=? AND role='helper'", username).first();
+  const previousUsername = typeof body.previousUsername === "string" ? body.previousUsername.trim().toLowerCase() : "";
+  const current = previousUsername
+    ? await bind(db, "SELECT username,active FROM sfa_portal_users WHERE username=? AND role='helper'", previousUsername).first()
+    : await bind(db, "SELECT username,active FROM sfa_portal_users WHERE username=? AND role='helper'", username).first();
+  if (previousUsername && !current) fail("The helper sign-in no longer exists. Refresh and try again.",404);
   const active = bool(body.active, current?.active !== 0);
-  const statement = await prepareCredentialChange(db, { username, name, role: "helper", password: body.password, active });
-  if (statement) await statement.run();
+  const statement = await prepareCredentialChange(db, { username, name, role: "helper", password: body.password, active, previousUsername });
+  const statements = [statement];
+  if (current?.username) statements.push(bind(db,"DELETE FROM sfa_portal_sessions WHERE username IN (?,?)",current.username,username));
+  await db.batch(statements);
   return { username };
+}
+
+async function removeStaffCredentials(db, body) {
+  const role=body?.role;
+  if(role==="teacher"){
+    if(typeof body.teacherId!=="string"||!body.teacherId)fail("Choose a teacher.");
+    const teacher=await bind(db,"SELECT id FROM sfa_teachers WHERE id=?",body.teacherId).first();
+    if(!teacher)fail("Teacher not found.",404);
+    const accounts=await bind(db,"SELECT username FROM sfa_portal_users WHERE role='teacher' AND teacher_id=?",teacher.id).all();
+    if(!accounts.results.length)fail("This teacher has no sign-in to remove.",404);
+    const names=accounts.results.map(row=>row.username);
+    const marks=names.map(()=>"?").join(",");
+    await db.batch([
+      bind(db,"DELETE FROM sfa_portal_sessions WHERE username IN ("+marks+")",...names),
+      bind(db,"DELETE FROM sfa_portal_users WHERE role='teacher' AND teacher_id=?",teacher.id)
+    ]);
+    return {removed:true,role,teacherId:teacher.id};
+  }
+  if(role==="helper"){
+    const username=requiredText(body.username,"Helper username",40).toLowerCase();
+    const account=await bind(db,"SELECT username FROM sfa_portal_users WHERE username=? AND role='helper'",username).first();
+    if(!account)fail("Helper sign-in not found.",404);
+    await db.batch([
+      bind(db,"DELETE FROM sfa_portal_sessions WHERE username=?",username),
+      bind(db,"DELETE FROM sfa_portal_users WHERE username=? AND role='helper'",username)
+    ]);
+    return {removed:true,role,username};
+  }
+  fail("Choose a valid staff account type.");
 }
 
 async function authorizeTeacher(db, user, teacherId, allowInactiveOwner = false) {
@@ -185,13 +248,20 @@ function noticeInProgress(db, day) {
 }
 
 async function readAttendance(db, user, day, teacherId) {
-  if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10)) {
+  if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10) && !(await attendancePolicy(db,"teacher_previous_attendance",false))) {
     fail("Teachers can view attendance for today only.", 403);
   }
   const teacher = await authorizeTeacher(db, user, teacherId, true);
+  await ensureStudentLeaveSchema(db);
   const entry = await bind(db, "SELECT marks_json FROM sfa_submissions WHERE day=? AND teacher_id=?", day, teacher.id).first();
   const marks = entry ? JSON.parse(entry.marks_json) : [];
-  const extras = { marks, submitted: Boolean(entry) };
+  const leaves=(await bind(db,`SELECT l.student_id AS studentId,s.name,s.class_name AS className,l.reason
+    FROM sfa_portal_student_leaves l JOIN sfa_students s ON s.id=l.student_id
+    WHERE l.day=? AND s.teacher_id=? ORDER BY s.name COLLATE NOCASE`,day,teacher.id).all()).results;
+  const leaveIds=new Set(leaves.map(item=>item.studentId));
+  const visibleMarks=new Map(marks.filter(([,mark])=>mark!=="L"));
+  for(const id of leaveIds)visibleMarks.set(id,"L");
+  const extras = { marks:[...visibleMarks], leaves, submitted: Boolean(entry) };
   if (entry) {
     const snapshot = await bind(db, `SELECT json_extract(mark.value,'$[0]') AS id,
       COALESCE(saved.student_name,s.name) AS name, COALESCE(saved.class_name,s.class_name) AS class_name,
@@ -212,11 +282,14 @@ async function readAttendance(db, user, day, teacherId) {
 async function saveAttendance(db, user, body) {
   const { value: day, sunday } = validDay(body.date);
   if (sunday) fail("Sunday is report-only. Select a teaching day.");
-  if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10)) {
+  if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10) && !(await attendancePolicy(db,"teacher_previous_attendance",false))) {
     fail("Teachers can submit and correct attendance for today only.", 403);
   }
   if (day > dayInPakistan().slice(0,10)) fail("Attendance cannot be submitted for a future date.");
   const teacher = await authorizeTeacher(db, user, body.teacherId, true);
+  await ensureStudentLeaveSchema(db);
+  const leaves=(await bind(db,"SELECT l.student_id AS studentId FROM sfa_portal_student_leaves l JOIN sfa_students s ON s.id=l.student_id WHERE l.day=? AND s.teacher_id=?",day,teacher.id).all()).results;
+  const leaveIds=new Set(leaves.map(row=>row.studentId));
   const existing = await bind(db, "SELECT marks_json FROM sfa_submissions WHERE day=? AND teacher_id=?", day, teacher.id).first();
   if (!existing && !teacher.active) fail("This teacher is inactive.", 409);
   if (existing && !["owner", "teacher"].includes(user.role)) fail("This list has already been submitted. Ask the owner to correct it.", 409);
@@ -224,7 +297,8 @@ async function saveAttendance(db, user, body) {
   const marks = new Map();
   for (const row of body.marks) {
     if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string" ||
-        (row[1] !== "P" && row[1] !== "A") || marks.has(row[0])) fail("Each student needs one P or A mark.");
+        (row[1] !== "P" && row[1] !== "A" && row[1] !== "L") || marks.has(row[0])) fail("Each student needs one present, absent or owner-assigned leave status.");
+    if(leaveIds.has(row[0])!== (row[1]==="L"))fail(leaveIds.has(row[0])?"A student on owner-assigned leave cannot be marked present or absent.":"Only the owner can assign a leave status.",403);
     marks.set(row[0], row[1]);
   }
 
@@ -232,7 +306,7 @@ async function saveAttendance(db, user, body) {
     ? JSON.parse(existing.marks_json).map(row => row[0])
     : (await bind(db, "SELECT id FROM sfa_students WHERE teacher_id=? AND active=1 ORDER BY id", teacher.id).all()).results.map(row => row.id);
   if (ids.length !== marks.size || ids.some(id => !marks.has(id))) {
-    fail("The roster has changed or attendance is incomplete. Reload the list and mark every student.", 409);
+    fail("The roster or leave list changed, or attendance is incomplete. Reload the list and mark every student.", 409);
   }
   if (await bind(db, `SELECT 1 WHERE NOT ${closedClause()}`, day).first()) fail("Attendance is closed for this date.", 409);
   const records = JSON.stringify(ids.map(id => [id, marks.get(id)]));
@@ -264,6 +338,45 @@ async function saveAttendance(db, user, body) {
   };
 }
 
+async function ownerLeaves(db,params,body,method,user){
+  await ensureStudentLeaveSchema(db);
+  if(method==="GET"){
+    const day=validDay(params.get("date")||dayInPakistan().slice(0,10)).value;
+    const [leaves,audit]=await Promise.all([
+      bind(db,`SELECT l.day AS date,l.student_id AS studentId,s.name AS studentName,s.class_name AS className,l.reason,l.changed_by AS changedBy,l.changed_at AS changedAt
+        FROM sfa_portal_student_leaves l JOIN sfa_students s ON s.id=l.student_id WHERE l.day=? ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE`,day).all(),
+      bind(db,`SELECT day AS date,student_id AS studentId,student_name AS studentName,action,reason,changed_by AS changedBy,changed_at AS changedAt
+        FROM sfa_portal_leave_audit WHERE day=? ORDER BY id DESC LIMIT 100`,day).all()
+    ]);
+    return {date:day,leaves:leaves.results,audit:audit.results};
+  }
+  if(method!=="PUT")fail("Method unavailable.",405);
+  const {value:day,sunday}=validDay(body.date);
+  if(sunday)fail("Sunday is report-only.");
+  if(day>dayInPakistan().slice(0,10)&&user.role!=="owner")fail("Only the owner can prepare a future leave date.",403);
+  const studentId=requiredText(body.studentId,"Student",160);
+  const student=await bind(db,"SELECT id,name,class_name AS className,active FROM sfa_students WHERE id=?",studentId).first();
+  if(!student||!student.active)fail("Choose an active student.",404);
+  const action=body.action;
+  if(!["set","remove"].includes(action))fail("Choose whether to mark or clear the student's leave.");
+  const previous=await bind(db,"SELECT reason FROM sfa_portal_student_leaves WHERE day=? AND student_id=?",day,student.id).first();
+  if(action==="set"){
+    const reason=typeof body.reason==="string"?body.reason.trim().replace(/\s+/g," "):"";
+    if(reason.length>200||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(reason))fail("Leave reason must be 200 characters or fewer.");
+    await db.batch([
+      bind(db,"INSERT INTO sfa_portal_student_leaves(day,student_id,reason,changed_by) VALUES(?,?,?,?) ON CONFLICT(day,student_id) DO UPDATE SET reason=excluded.reason,changed_by=excluded.changed_by,changed_at=CURRENT_TIMESTAMP",day,student.id,reason,user.username||user.name),
+      bind(db,"INSERT INTO sfa_portal_leave_audit(day,student_id,student_name,action,reason,changed_by) VALUES(?,?,?,?,?,?)",day,student.id,student.name,previous?"update":"set",reason,user.username||user.name)
+    ]);
+    return {saved:true,action:previous?"update":"set",date:day,studentId:student.id};
+  }
+  if(!previous)fail("No owner-assigned leave exists for this student and date.",404);
+  await db.batch([
+    bind(db,"DELETE FROM sfa_portal_student_leaves WHERE day=? AND student_id=?",day,student.id),
+    bind(db,"INSERT INTO sfa_portal_leave_audit(day,student_id,student_name,action,reason,changed_by) VALUES(?,?,?,?,?,?)",day,student.id,student.name,"remove",previous.reason,user.username||user.name)
+  ]);
+  return {saved:true,action:"remove",date:day,studentId:student.id};
+}
+
 async function ownerControls(db, params, body, method) {
   const { value: day, sunday } = validDay(method === "GET" ? params.get("date") : body.date);
   if (method === "GET") {
@@ -291,6 +404,7 @@ async function ownerControls(db, params, body, method) {
 
 async function reports(env, params) {
   const db = env.DB;
+  await ensureStudentLeaveSchema(db);
   const from = validDay(params.get("from"), "Start date");
   const to = validDay(params.get("to"), "End date");
   if (to.time < from.time) fail("End date must be on or after the start date.");
@@ -328,7 +442,8 @@ async function reports(env, params) {
       )
       SELECT d.day AS date,t.name AS teacherName FROM days d CROSS JOIN sfa_teachers t
       WHERE strftime('%w',d.day)<>'0' AND t.active=1 AND (?='' OR t.id=?)
-        AND EXISTS (SELECT 1 FROM sfa_students s WHERE s.teacher_id=t.id AND s.active=1)
+        AND EXISTS (SELECT 1 FROM sfa_students s WHERE s.teacher_id=t.id AND s.active=1
+          AND NOT EXISTS (SELECT 1 FROM sfa_portal_student_leaves l WHERE l.day=d.day AND l.student_id=s.id))
         AND NOT EXISTS (SELECT 1 FROM sfa_day_controls c WHERE c.day=d.day AND c.target='*' AND c.enabled=1)
         AND NOT EXISTS (SELECT 1 FROM sfa_submissions a WHERE a.day=d.day AND a.teacher_id=t.id)
       ORDER BY d.day DESC,t.name COLLATE NOCASE`, start, end, teacher, teacher).all();
@@ -371,6 +486,8 @@ export async function handlePortalData(request, env, user, body) {
     if (action === "teachers" && method === "PUT") return json(await teacherRecord(db, body));
     if (action === "students" && method === "PUT") return json(await studentRecord(db, body));
     if (action === "helpers" && method === "PUT") return json(await helperRecord(db, body));
+    if (action === "staff-credentials" && method === "PUT") return json(await removeStaffCredentials(db, body));
+    if (action === "leaves" && (method === "GET" || method === "PUT")) return json(await ownerLeaves(db,url.searchParams,body,method,user));
     if (action === "controls" && (method === "GET" || method === "PUT")) {
       return json(await ownerControls(db, url.searchParams, body, method));
     }

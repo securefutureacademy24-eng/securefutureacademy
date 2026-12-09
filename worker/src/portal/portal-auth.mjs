@@ -49,29 +49,42 @@ function credentialError(message) {
   return error;
 }
 
-export async function prepareCredentialChange(db, {username, name, role, teacherId = null, password, active}) {
+export async function prepareCredentialChange(db, {username, name, role, teacherId = null, password, active, previousUsername = ""}) {
   if (typeof username !== "string" || !portalUsername.test(username) || username === "owner") {
     throw credentialError("Use a username with 3–40 lowercase letters, numbers, dots, hyphens or underscores.");
   }
   if (!["teacher", "helper"].includes(role) || (role === "teacher" && !teacherId)) {
     throw credentialError("Invalid staff role.");
   }
-  const previous = await db.prepare("SELECT username, role, teacher_id FROM sfa_portal_users WHERE username = ?")
+  const requested = await db.prepare("SELECT username, role, teacher_id FROM sfa_portal_users WHERE username = ?")
     .bind(username).first();
-  if (previous && (previous.role !== role || (previous.teacher_id ?? null) !== teacherId)) {
+  if (requested && (requested.role !== role || (requested.teacher_id ?? null) !== teacherId)) {
     throw credentialError("That username is already assigned.");
   }
 
+  const previous = previousUsername && previousUsername !== username
+    ? await db.prepare("SELECT username, role, teacher_id FROM sfa_portal_users WHERE username = ?")
+      .bind(previousUsername).first()
+    : requested;
+  if (previousUsername && previousUsername !== username &&
+      (!previous || previous.role !== role || (previous.teacher_id ?? null) !== teacherId)) {
+    throw credentialError("The existing sign-in no longer matches this account. Refresh and try again.");
+  }
+
+  if (!previous && (password === undefined || password === "")) throw credentialError("Enter a password for this new login.");
   if (password === undefined || password === "") {
-    if (!previous) throw credentialError("Enter a password for this new login.");
-    return db.prepare("UPDATE sfa_portal_users SET name=?, active=? WHERE username=? AND role=?")
-      .bind(name, Number(active), username, role);
+    return db.prepare("UPDATE sfa_portal_users SET username=?,name=?,active=? WHERE username=? AND role=? AND teacher_id IS ?")
+      .bind(username, name, Number(active), previous.username, role, teacherId);
   }
   if (typeof password !== "string" || password.length < 7 || password.length > 160) {
     throw credentialError("Use a password with 7–160 characters.");
   }
   const salt = portalRandom(24);
   const hash = await portalHash(password, salt);
+  if (previous) {
+    return db.prepare("UPDATE sfa_portal_users SET username=?,name=?,salt=?,password_hash=?,active=? WHERE username=? AND role=? AND teacher_id IS ?")
+      .bind(username, name, salt, hash, Number(active), previous.username, role, teacherId);
+  }
   return db.prepare(
     "INSERT INTO sfa_portal_users(username,name,role,teacher_id,salt,password_hash,active) VALUES (?,?,?,?,?,?,?) " +
     "ON CONFLICT(username) DO UPDATE SET name=excluded.name,salt=excluded.salt,password_hash=excluded.password_hash,active=excluded.active " +
