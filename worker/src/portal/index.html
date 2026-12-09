@@ -696,18 +696,30 @@
         }));
       const status = note();
       const results = make("div", { class: "stack" });
-        main.replaceChildren(header("Reports", "Filter recorded attendance and see which lists are missing.", isOwner() ? button("Test results", "primary", renderTestReports) : null),
+      let reportRows=[],loadedRange={from:start,to:end};
+      const attendanceExport=isOwner()?button("Download attendance CSV","",()=>downloadCsv(
+        "Secure-Future-Academy-attendance-"+loadedRange.from+"-to-"+loadedRange.to+".csv",
+        ["Date","Student","Class","Teacher","Attendance"],
+        reportRows.map(row=>[row.date,row.studentName,row.className,row.teacherName,row.mark==="A"?"Absent":"Present"])),{disabled:true}):null;
+      main.replaceChildren(header("Reports", "Filter recorded attendance and see which lists are missing.",
+        isOwner() ? button("Test results", "primary", renderTestReports) : null,attendanceExport),
         make("div", { class: "stack" }, form, status, results));
       let requestId = 0;
       async function load(event) {
         event?.preventDefault();
         const token = ++requestId;
+        reportRows=[];
+        if(attendanceExport)attendanceExport.disabled=true;
         showNote(status, "Loading report…");
         try {
-          const params = new URLSearchParams([...new FormData(form)].filter(([, input]) => input));
+          const filters=Object.fromEntries([...new FormData(form)].filter(([,input])=>input));
+          const params = new URLSearchParams(filters);
           const data = await request("/reports?" + params);
           if (token !== requestId) return;
           const rows = data.rows || [];
+          reportRows=rows;
+          loadedRange={from:filters.from,to:filters.to};
+          if(attendanceExport)attendanceExport.disabled=!rows.length;
           const missing = data.missing || [];
           const absenceCount = rows.filter(row => row.mark === "A").length;
           const metrics = make("div", { class: "metrics" }, [
