@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
 const source = await fs.readFile(new URL("../dist/_worker.js", import.meta.url), "utf8");
+const page = await fs.readFile(new URL("../dist/index.html", import.meta.url), "utf8");
+assert.ok(page.includes('const academySignature = "data:image/png;base64,'), "Pages output embeds the supplied academy signature");
+assert.ok(!page.includes("{{ACADEMY_SIGNATURE}}"), "Pages output has no unresolved signature marker");
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(source).toString("base64");
 const { default: worker } = await import(moduleUrl);
 const assets = {
