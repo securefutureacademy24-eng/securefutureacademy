@@ -141,6 +141,7 @@ async function portalLogin(request, env, body) {
   const ip = request.headers.get("CF-Connecting-IP") || "local";
   const bucket = Math.floor(now / 600000);
   const key = await portalDigest(ip + "\n" + bucket);
+  await env.DB.prepare("DELETE FROM sfa_portal_attempts WHERE expires_at <= ?").bind(now).run();
   const attempt = await env.DB.prepare(
     "INSERT INTO sfa_portal_attempts(bucket_key,expires_at,attempts) VALUES(?,?,1) " +
     "ON CONFLICT(bucket_key) DO UPDATE SET attempts=attempts+1 RETURNING attempts"
@@ -159,7 +160,6 @@ async function portalLogin(request, env, body) {
   const token = portalRandom(32);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sfa_portal_sessions WHERE expires_at <= ?").bind(now),
-    env.DB.prepare("DELETE FROM sfa_portal_attempts WHERE expires_at <= ?").bind(now),
     env.DB.prepare("INSERT INTO sfa_portal_sessions(token_hash,username,auth_stamp,expires_at) VALUES(?,?,?,?)")
       .bind(await portalDigest(token), username, account.password_hash, now + portalSessionSeconds * 1000)
   ]);

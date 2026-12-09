@@ -44,6 +44,12 @@ assert.equal(ownerLogin.status,200,"owner can sign in before changing the initia
 const ownerCookie=ownerLogin.headers.get("Set-Cookie").split(";")[0];
 const ownerSession=await handlePortalAuth(new Request("https://portal.test/portal/api/session",{headers:{cookie:ownerCookie}}),env,async()=>new Response("{}"));
 assert.equal((await ownerSession.json()).user.role,"owner","owner session can be read after the credential table is created");
+db.prepare("INSERT INTO sfa_portal_attempts(bucket_key,expires_at,attempts) VALUES(?,?,?)").bind("expired-test",0,12).run();
+const failedLogin=await handlePortalAuth(new Request("https://portal.test/portal/api/login",{
+  method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username:"owner",password:"incorrect-password"})
+}),env,async()=>new Response("{}"));
+assert.equal(failedLogin.status,401,"invalid owner credentials are still rejected");
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_attempts WHERE bucket_key='expired-test'").first().count,0,"expired login rate-limit rows are pruned even during failed-login traffic");
 const unavailableDb={...env,DB:{prepare(sql){assert.equal(sql,"SELECT 1 AS portal_db_health");return {async first(){throw new Error("database unavailable")}};}}};
 await assert.rejects(()=>handlePortalAuth(new Request("https://portal.test/portal/api/session"),unavailableDb,async()=>new Response("{}")),/database unavailable/,
   "anonymous session health checks must query D1 instead of only checking that a binding exists");
