@@ -54,6 +54,10 @@ const failedLogin=await handlePortalAuth(new Request("https://portal.test/portal
   method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username:"owner",password:"incorrect-password"})
 }),env,async()=>new Response("{}"));
 assert.equal(failedLogin.status,401,"invalid owner credentials are still rejected");
+const crossOriginLogin=await handlePortalAuth(new Request("https://portal.test/portal/api/login",{
+  method:"POST",headers:{origin:"https://attacker.example","content-type":"application/json"},body:JSON.stringify({username:"owner",password:"original-owner-password"})
+}),env,async()=>new Response("{}"));
+assert.equal(crossOriginLogin.status,403,"cross-origin login attempts are rejected before credentials are processed");
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_attempts WHERE bucket_key='expired-test'").first().count,0,"expired login rate-limit rows are pruned even during failed-login traffic");
 const unavailableDb={...env,DB:{prepare(sql){assert.equal(sql,"SELECT 1 AS portal_db_health");return {async first(){throw new Error("database unavailable")}};}}};
 await assert.rejects(()=>handlePortalAuth(new Request("https://portal.test/portal/api/session"),unavailableDb,async()=>new Response("{}")),/database unavailable/,
@@ -181,6 +185,7 @@ const learningCall=async(path,method="GET",user={role:"owner",username:"owner"},
 let learning=await learningCall("learning","PUT",undefined,{action:"tab",title:"Class 9 Notes",className:"9th"});
 assert.equal(learning.status,200,"owner can create a class-scoped learning section");
 const classTab=learning.data.id;
+assert.equal((await learningCall("learning","PUT",undefined,{action:"item",tabId:classTab,title:"Unsafe link",url:"javascript:alert(1)"})).status,400,"learning cards reject executable URL schemes");
 learning=await learningCall("learning","PUT",undefined,{action:"item",tabId:classTab,title:"Physics notes",description:"Unit one",url:"https://example.org/physics.pdf"});
 assert.equal(learning.status,200,"owner can add a secure resource link");
 let studentLearning=await learningCall("learning","GET",student);
@@ -256,6 +261,10 @@ const studentReport=await call("tests/report?from="+date+"&to="+date, "GET", stu
 assert.equal(studentReport.status,200);
 assert.deepEqual(studentReport.data.rows.map(row=>row.studentId),["s1"],"student report is restricted to the signed-in student's own marks");
 assert.equal(studentReport.data.rows[0].absent,true,"student report retains the recorded absent status");
+const injectionFilter=encodeURIComponent("s1' OR 1=1 --");
+const injectionReport=await call("tests/report?from="+date+"&to="+date+"&studentId="+injectionFilter);
+assert.equal(injectionReport.status,200);
+assert.deepEqual(injectionReport.data.rows,[],"SQL-injection-shaped report filters are treated as literal values");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&studentId=s2","GET",student)).status,403,"student cannot request another student's marks");
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",student)).status,403,"student cannot use the teacher mark-entry endpoint");
 assert.equal((await call("owner","PUT",undefined,{action:"passPercent",value:65})).data.passPercent,65,"owner can set the pass threshold");
