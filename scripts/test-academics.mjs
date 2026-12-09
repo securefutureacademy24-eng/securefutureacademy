@@ -299,17 +299,22 @@ const teacherFilteredReport=await call("tests/report?from="+date+"&to="+date+"&m
 assert.equal(teacherFilteredReport.data.rows.length,1,"owner can filter dated marks to a specific teacher");
 assert.ok(teacherFilteredReport.data.rows.every(row=>row.markedBy==="teacher.two"),"owner reports identify who last entered each mark");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&markedBy=t2%27%20OR%201%3D1--")).data.rows.length,0,"teacher report filters are bound parameters");
+db.sqlite.prepare("UPDATE sfa_portal_test_marks SET updated_by='teacher.two' WHERE student_id='s1'").run();
+listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher);
+assert.equal(listing.data.marks.s1,41,"a student's assigned main teacher can see an existing mark entered by another teacher");
+assert.equal((await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",43]]})).status,409,"another teacher cannot overwrite a student outside their assigned roster");
 await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42]]});
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id);
 assert.equal(listing.data.marks.s1,42);
 assert.ok(listing.data.audit.some(row=>row.studentName==="Student Two"&&row.changedBy==="teacher.two"&&row.previousMarks===null&&row.newMarks===37),"a second teacher can add their own assigned student's result without altering another teacher's marks");
+assert.ok(listing.data.audit.some(row=>row.studentName==="Student One"&&row.changedBy==="teacher.one"&&row.previousMarks===41&&row.newMarks===42),"the assigned main teacher can correct another teacher's entry and the change is audited");
 assert.ok(listing.data.audit.some(row=>row.studentName==="Test total marks"&&row.previousMarks===50&&row.newMarks===60),"total-mark corrections are audited too");
 
 const ownerReport=await call("tests/report?from="+date+"&to="+date);
 assert.equal(ownerReport.status,200);
 assert.equal(ownerReport.data.rows.length,2,"owner report returns the saved subject marks");
 assert.equal(ownerReport.data.passPercent,50,"pass threshold has an owner-controlled default matching the supplied report project");
-assert.ok(ownerReport.data.showEditors&&new Set(ownerReport.data.rows.map(row=>row.markedBy)).has("teacher.two"),"owner report identifies each latest editor while the student report omits staff identity");
+assert.ok(ownerReport.data.showEditors&&new Set(ownerReport.data.rows.map(row=>row.markedBy)).has("teacher.two")&&new Set(ownerReport.data.rows.map(row=>row.markedBy)).has("teacher.one"),"owner report identifies each latest editor while the student report omits staff identity");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&studentId=s1")).data.rows.length,1,"owner can filter reports to one student");
 const classReport=await call("tests/report?from="+date+"&to="+date+"&className=9th");
 assert.deepEqual(classReport.data.students.map(item=>item.id),["s1","s3","s2"],"whole-class reports include the full active class roster even when a student has no mark in the selected subject");
