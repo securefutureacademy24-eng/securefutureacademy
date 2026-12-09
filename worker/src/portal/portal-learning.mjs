@@ -105,6 +105,26 @@ async function listLearning(db,user){
 async function saveLearning(db,user,body){
   if(!owner(user))fail("Only the owner can manage learning materials.",403);
   const actor=user.username||user.name||"owner";
+  if(body.action==="deleteTab"){
+    const id=typeof body.id==="string"?body.id.trim():"";
+    if(!id||id.length>160)fail("Choose a valid learning section.");
+    const current=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id=?",id).first();
+    if(!current)fail("Learning section not found.",404);
+    const items=await bind(db,"SELECT id FROM sfa_portal_learning_items WHERE tab_id=? ORDER BY id",id).all();
+    const statements=[bind(db,"DELETE FROM sfa_portal_learning_items WHERE tab_id=?",id),bind(db,"DELETE FROM sfa_portal_learning_tabs WHERE id=?",id)];
+    const remaining=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id<>? ORDER BY position,title COLLATE NOCASE",id).all();
+    remaining.results.forEach((tab,index)=>statements.push(bind(db,"UPDATE sfa_portal_learning_tabs SET position=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",index+1,tab.id)));
+    await db.batch(statements);
+    return {deleted:true,id,deletedItems:items.results.length};
+  }
+  if(body.action==="deleteItem"){
+    const id=typeof body.id==="string"?body.id.trim():"";
+    if(!id||id.length>160)fail("Choose a valid learning resource.");
+    const current=await bind(db,"SELECT id FROM sfa_portal_learning_items WHERE id=?",id).first();
+    if(!current)fail("Learning material not found.",404);
+    await bind(db,"DELETE FROM sfa_portal_learning_items WHERE id=?",id).run();
+    return {deleted:true,id};
+  }
   if(body.action==="tab"){
     const title=cleanText(body.title,"Section title",60),scope=classScope(body.className);
     const active=body.active===false?0:1;

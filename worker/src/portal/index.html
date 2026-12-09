@@ -1032,12 +1032,22 @@
       tabForm.append(field("Section name",tabTitle),field("Visible to",classSelect),make("button",{type:"submit",class:"button primary"},"Add section"));
       tabForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/learning","PUT",{action:"tab",title:tabTitle.value,className:classSelect.value});navigate(returnView);}catch(error){showNote(status,error.message,"error");}});
       const moveSection=async(tab,position)=>{try{await request("/learning","PUT",{action:"tab",id:tab.id,title:tab.title,className:tab.className,active:Boolean(tab.active),position});navigate(returnView);}catch(error){showNote(status,error.message,"error");}};
+      const deleteSection=async tab=>{
+        const itemCount=data.items.filter(item=>item.tabId===tab.id).length;
+        const consequence=itemCount?` This also permanently deletes ${itemCount} learning resource${itemCount===1?"":"s"} and any uploaded files.`:"";
+        if(!window.confirm(`Delete the “${tab.title}” section?${consequence} This cannot be undone.`))return;
+        try{await request("/learning","PUT",{action:"deleteTab",id:tab.id});navigate(returnView);}catch(error){showNote(status,error.message,"error");}
+      };
+      const deleteResource=async item=>{
+        if(!window.confirm(`Delete “${item.title}”${item.fileName?` and its uploaded file (${item.fileName})`:""}? This cannot be undone.`))return;
+        try{await request("/learning","PUT",{action:"deleteItem",id:item.id});navigate(returnView);}catch(error){showNote(status,error.message,"error");}
+      };
       const tabRows=data.tabs.map((tab,index)=>[tab.title,tab.className==="*"?"All classes":tab.className,activePill(tab.active),make("div",{class:"actions"},
         button("Move up","small",()=>moveSection(tab,data.tabs[index-1].position),{disabled:index===0,"aria-label":"Move "+tab.title+" up"}),
         button("Move down","small",()=>moveSection(tab,data.tabs[index+1].position),{disabled:index===data.tabs.length-1,"aria-label":"Move "+tab.title+" down"}),
         button("Edit section","small",()=>modal("Edit learning section",[field("Section name",textInput("title",tab.title,{required:true,maxlength:"60"})),field("Visible to",dropdown("className",classChoices,tab.className)),tickbox("Active","active",Boolean(tab.active))],async form=>{
           await request("/learning","PUT",{action:"tab",id:tab.id,title:value(form,"title"),className:value(form,"className"),active:form.has("active")});navigate(returnView);
-        }))) ]);
+        })),button("Delete section","small danger",()=>deleteSection(tab))) ]);
       section.append(tabForm,table(["Section","Class access","Status","Actions"],tabRows,"No sections yet."));
       const choices=data.tabs.map(tab=>[tab.id,tab.title+(tab.className==="*"?" · all classes":" · "+tab.className)]);
       if(choices.length){
@@ -1055,7 +1065,7 @@
       }
       const itemRows=data.items.map(item=>[item.title,data.tabs.find(tab=>tab.id===item.tabId)?.title||"—",item.fileName?"File · "+item.fileName:make("a",{href:item.url,target:"_blank",rel:"noopener noreferrer"},"Open link"),activePill(item.active),button("Edit","small",()=>modal("Edit learning resource",[
         field("Title",textInput("title",item.title,{required:true,maxlength:"120"})),field("Description",textInput("description",item.description||"",{maxlength:"2000"})),field("Secure https link",textInput("url",item.url||"",{type:"url"})),tickbox("Active","active",Boolean(item.active))
-      ],async form=>{await request("/learning","PUT",{action:"item",id:item.id,tabId:item.tabId,title:value(form,"title"),description:value(form,"description"),url:value(form,"url"),active:form.has("active")});navigate(returnView);}))]);
+      ],async form=>{await request("/learning","PUT",{action:"item",id:item.id,tabId:item.tabId,title:value(form,"title"),description:value(form,"description"),url:value(form,"url"),active:form.has("active")});navigate(returnView);}),button("Delete","small danger",()=>deleteResource(item))]);
       section.append(make("h3",{},"Current resources"),table(["Title","Section","Resource","Status","Action"],itemRows,"No resources yet."));
       return section;
     }
