@@ -132,6 +132,12 @@ assert.equal(studentLearning.data.tabs.length,1,"student sees the section assign
 assert.equal(studentLearning.data.items[0].title,"Physics notes");
 const lowerTab=await learningCall("learning","PUT",undefined,{action:"tab",title:"Lower Class Notes",className:"8"});
 await learningCall("learning","PUT",undefined,{action:"item",tabId:lowerTab.data.id,title:"Private class notes",url:"https://example.org/private.pdf"});
+let sections=await learningCall("learning");
+assert.deepEqual(sections.data.tabs.map(tab=>tab.id),[classTab,lowerTab.data.id],"owner sees learning sections in their saved display order");
+assert.equal((await learningCall("learning","PUT",undefined,{action:"tab",id:lowerTab.data.id,title:"Lower Class Notes",className:"8",active:true,position:1})).status,200,"owner can move a learning section earlier");
+sections=await learningCall("learning");
+assert.deepEqual(sections.data.tabs.map(tab=>tab.id),[lowerTab.data.id,classTab],"moving a learning section swaps the selected order without duplicating positions");
+assert.equal((await learningCall("learning","PUT",undefined,{action:"tab",id:lowerTab.data.id,title:"Lower Class Notes",className:"8",active:true,position:0})).status,400,"owner cannot set an invalid section order");
 studentLearning=await learningCall("learning","GET",student);
 assert.equal(studentLearning.data.tabs.length,1,"student cannot see a different class's section");
 const bytes=new TextEncoder().encode("academy attachment");

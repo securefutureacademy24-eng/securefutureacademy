@@ -1011,7 +1011,10 @@
       const classSelect=dropdown("className",classChoices,"*");
       tabForm.append(field("Section name",tabTitle),field("Visible to",classSelect),make("button",{type:"submit",class:"button primary"},"Add section"));
       tabForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/learning","PUT",{action:"tab",title:tabTitle.value,className:classSelect.value});navigate(returnView);}catch(error){showNote(status,error.message,"error");}});
-      const tabRows=data.tabs.map(tab=>[tab.title,tab.className==="*"?"All classes":tab.className,activePill(tab.active),make("div",{class:"actions"},
+      const moveSection=async(tab,position)=>{try{await request("/learning","PUT",{action:"tab",id:tab.id,title:tab.title,className:tab.className,active:Boolean(tab.active),position});navigate(returnView);}catch(error){showNote(status,error.message,"error");}};
+      const tabRows=data.tabs.map((tab,index)=>[tab.title,tab.className==="*"?"All classes":tab.className,activePill(tab.active),make("div",{class:"actions"},
+        button("Move up","small",()=>moveSection(tab,data.tabs[index-1].position),{disabled:index===0,"aria-label":"Move "+tab.title+" up"}),
+        button("Move down","small",()=>moveSection(tab,data.tabs[index+1].position),{disabled:index===data.tabs.length-1,"aria-label":"Move "+tab.title+" down"}),
         button("Edit section","small",()=>modal("Edit learning section",[field("Section name",textInput("title",tab.title,{required:true,maxlength:"60"})),field("Visible to",dropdown("className",classChoices,tab.className)),tickbox("Active","active",Boolean(tab.active))],async form=>{
           await request("/learning","PUT",{action:"tab",id:tab.id,title:value(form,"title"),className:value(form,"className"),active:form.has("active")});navigate(returnView);
         }))) ]);

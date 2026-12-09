@@ -109,8 +109,19 @@ async function saveLearning(db,user,body){
     const title=cleanText(body.title,"Section title",60),scope=classScope(body.className);
     const active=body.active===false?0:1;
     if(typeof body.id==="string"){
-      const result=await bind(db,"UPDATE sfa_portal_learning_tabs SET title=?,class_name=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,scope,active,body.id).run();
-      if(!result.meta?.changes)fail("Learning section not found.",404);
+      const current=await bind(db,"SELECT id,position FROM sfa_portal_learning_tabs WHERE id=?",body.id).first();
+      if(!current)fail("Learning section not found.",404);
+      const statements=[bind(db,"UPDATE sfa_portal_learning_tabs SET title=?,class_name=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,scope,active,body.id)];
+      if(body.position!==undefined){
+        const position=body.position,max=await bind(db,"SELECT COALESCE(MAX(position),0) AS position FROM sfa_portal_learning_tabs").first();
+        if(!Number.isSafeInteger(position)||position<1||position>max.position)fail("Choose a valid learning-section order.");
+        if(position!==current.position){
+          const target=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE position=? AND id<>? ORDER BY title COLLATE NOCASE LIMIT 1",position,body.id).first();
+          if(target)statements.push(bind(db,"UPDATE sfa_portal_learning_tabs SET position=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",current.position,target.id));
+          statements.push(bind(db,"UPDATE sfa_portal_learning_tabs SET position=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",position,body.id));
+        }
+      }
+      await db.batch(statements);
       return {saved:true,id:body.id};
     }
     const id=idFor("learning");
