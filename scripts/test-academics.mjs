@@ -15,6 +15,11 @@ assert.match(portalHtml,/permission-cards-mobile/ ,"role permissions have a dedi
 assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem/ ,"mobile navigation uses a compact menu icon with visible contrast");
 assert.match(portalHtml,/async function renderTeacherAttendanceInsights\(/,"teachers have a date-filtered attendance analysis dashboard");
 assert.match(portalHtml,/attendance-insights\?/ ,"attendance insights are loaded from the teacher-scoped API");
+assert.match(portalHtml,/button\("This week"/ ,"teachers can quickly filter attendance insights to the current week");
+assert.match(portalHtml,/button\("This month"/ ,"teachers can quickly filter attendance insights to the current month");
+assert.match(portalHtml,/Repeated-absence flags/ ,"teacher insights flag students at the selected repeated-absence threshold");
+assert.match(portalHtml,/Download filtered attendance CSV/ ,"teachers can export their currently filtered attendance records");
+assert.match(portalHtml,/Download attendance change audit CSV/ ,"the owner can download attendance change history");
 const testPhone = "+92" + "300" + "000" + "001";
 const studentTestPhone = "+92" + "333" + "111" + "2222";
 const guardianTestPhone = "+92" + "333" + "444" + "5555";
@@ -183,6 +188,16 @@ const ownerHistoricalCorrection=await attendanceCall("POST",attendanceYesterday,
 assert.equal(ownerHistoricalCorrection.status,200,"owner can correct a previous day's attendance");
 assert.equal(ownerHistoricalCorrection.data.corrected,true);
 assert.equal(db.prepare("SELECT username || ':' || action AS event FROM sfa_portal_attendance_audit WHERE day=? AND teacher_id=? ORDER BY id DESC LIMIT 1").bind(attendanceYesterday,"t1").first().event,"owner:correct","owner attendance corrections record the actor, date, teacher and action");
+const auditUrl=new URL("https://portal.test/portal/api/attendance-audit");auditUrl.searchParams.set("from",attendanceYesterday);auditUrl.searchParams.set("to",attendanceYesterday);
+const ownerAttendanceAudit=await handlePortalData(new Request(auditUrl),env,{role:"owner",username:"owner"},{});
+const ownerAttendanceAuditData=await ownerAttendanceAudit.json();
+assert.equal(ownerAttendanceAudit.status,200,"owner can read the attendance change export endpoint");
+assert.ok(ownerAttendanceAuditData.rows.some(row=>row.action==="correct"&&row.changedBy==="owner"&&row.studentId==="s1"&&row.previousMark==="A"&&row.newMark==="P"),"attendance audit exports affected student, old and new status, date and actor");
+const teacherAttendanceAudit=await handlePortalData(new Request(auditUrl),env,teacher,{});
+assert.equal(teacherAttendanceAudit.status,403,"teachers cannot read the owner attendance change audit");
+auditUrl.searchParams.set("teacherId","t1' OR 1=1 --");
+const injectedAttendanceAudit=await handlePortalData(new Request(auditUrl),env,{role:"owner",username:"owner"},{});
+assert.equal((await injectedAttendanceAudit.json()).rows.length,0,"SQL-shaped audit filters stay bound as plain text");
 if(new Date(pakistanToday+"T00:00:00Z").getUTCDay()!==0){
   const todaySubmission=await attendanceCall("POST",pakistanToday,teacher,{marks:attendanceMarks});
   assert.equal(todaySubmission.status,200,todaySubmission.data.error||"teacher can submit today's complete attendance list");

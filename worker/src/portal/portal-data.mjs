@@ -22,6 +22,7 @@ let studentLeaveSchema;
 let profileWorkflowSchema;
 let announcementsSchema;
 let financeSchema;
+let attendanceAuditSchema;
 const profileFieldCatalog={
   teacher:{phone:"Contact phone"},
   student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone"}
@@ -33,6 +34,16 @@ async function ensureAttendancePolicySchema(db){
       await db.prepare("INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES(?,?, 'system') ON CONFLICT(setting_key) DO NOTHING").bind(key,value).run();
   }).catch(error=>{attendancePolicySchema=null;throw error;});
   return attendancePolicySchema;
+}
+async function ensureAttendanceAuditSchema(db){
+  if(!attendanceAuditSchema)attendanceAuditSchema=Promise.resolve().then(async()=>{
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_attendance_audit (id INTEGER PRIMARY KEY,day TEXT NOT NULL,teacher_id TEXT NOT NULL,username TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('submit','correct')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,previous_marks_json TEXT,new_marks_json TEXT)").run();
+    const columns=(await db.prepare("PRAGMA table_info(sfa_portal_attendance_audit)").all()).results.map(row=>row.name);
+    if(!columns.includes("previous_marks_json"))await db.prepare("ALTER TABLE sfa_portal_attendance_audit ADD COLUMN previous_marks_json TEXT").run();
+    if(!columns.includes("new_marks_json"))await db.prepare("ALTER TABLE sfa_portal_attendance_audit ADD COLUMN new_marks_json TEXT").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_attendance_audit_day_id ON sfa_portal_attendance_audit(day,id DESC)").run();
+  }).catch(error=>{attendanceAuditSchema=null;throw error;});
+  return attendanceAuditSchema;
 }
 async function attendancePolicy(db,key,fallback=false){
   await ensureAttendancePolicySchema(db);
@@ -649,6 +660,7 @@ async function readAttendance(db, user, day, teacherId) {
 }
 
 async function saveAttendance(db, user, body) {
+  await ensureAttendanceAuditSchema(db);
   const { value: day, sunday } = validDay(body.date);
   if (sunday) fail("Sunday is report-only. Select a teaching day.");
   if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10) && !(await attendancePolicy(db,"teacher_previous_attendance",false))) {
@@ -696,8 +708,8 @@ async function saveAttendance(db, user, body) {
     day, teacher.id, records, Number(user.role === "helper"), day, teacher.id, teacher.id, ids.length, records, teacher.id);
   const [saved] = await db.batch([
     change,
-    bind(db, `INSERT INTO sfa_portal_attendance_audit(day,teacher_id,username,action)
-      SELECT ?,?,?,? WHERE changes()>0`, day, teacher.id, user.username || user.name, action)
+    bind(db, `INSERT INTO sfa_portal_attendance_audit(day,teacher_id,username,action,previous_marks_json,new_marks_json)
+      SELECT ?,?,?,?,?,? WHERE changes()>0`, day, teacher.id, user.username || user.name, action, existing?.marks_json||null, records)
   ]);
   if (!saved.meta.changes) fail("This list changed while you were editing. Reload and try again.", 409);
   return {
@@ -867,6 +879,34 @@ async function teacherAttendanceInsights(db, user, params) {
     truncated:result.results.length===10000,basedOnSubmittedOnly:true};
 }
 
+async function ownerAttendanceAudit(db, params) {
+  await ensureAttendanceAuditSchema(db);
+  const from=validDay(params.get("from"),"Start date"),to=validDay(params.get("to"),"End date");
+  if(to.time<from.time)fail("End date must be on or after the start date.");
+  if(to.time-from.time>5*366*86_400_000)fail("Choose an audit range of five years or less.");
+  const teacherId=String(params.get("teacherId")||"").trim();
+  if(teacherId.length>160)fail("Teacher filter is too long.");
+  const rawOffset=Number(params.get("offset")||0);
+  if(!Number.isSafeInteger(rawOffset)||rawOffset<0||rawOffset>1_000_000)fail("Invalid attendance audit page.");
+  const query=await bind(db,`SELECT a.id AS auditId,a.day AS date,a.created_at AS changedAt,a.action,a.username AS changedBy,
+      a.teacher_id AS teacherId,COALESCE(snap.teacher_name,t.name,'Former teacher') AS teacherName,
+      COALESCE(snap.student_id,s.id,'') AS studentId,COALESCE(snap.student_name,s.name,'') AS studentName,
+      COALESCE(snap.class_name,s.class_name,'') AS className,
+      json_extract(old.value,'$[1]') AS previousMark,json_extract(new.value,'$[1]') AS newMark,
+      CASE WHEN a.new_marks_json IS NULL THEN 'Earlier audit entry; student-level details were not recorded' ELSE '' END AS detailNote
+    FROM sfa_portal_attendance_audit a
+    LEFT JOIN sfa_teachers t ON t.id=a.teacher_id
+    LEFT JOIN json_each(a.new_marks_json) new ON 1=1
+    LEFT JOIN json_each(a.previous_marks_json) old ON json_extract(old.value,'$[0]')=json_extract(new.value,'$[0]')
+    LEFT JOIN sfa_students s ON s.id=json_extract(new.value,'$[0]')
+    LEFT JOIN sfa_portal_roster_snapshot snap ON snap.day=a.day AND snap.teacher_id=a.teacher_id AND snap.student_id=json_extract(new.value,'$[0]')
+    WHERE a.day BETWEEN ? AND ? AND (?='' OR a.teacher_id=?)
+      AND (a.new_marks_json IS NULL OR COALESCE(json_extract(old.value,'$[1]'),'')<>COALESCE(json_extract(new.value,'$[1]'),''))
+    ORDER BY a.created_at DESC,a.id DESC,studentName COLLATE NOCASE LIMIT 501 OFFSET ?`,
+    from.value,to.value,teacherId,teacherId,rawOffset).all();
+  return {from:from.value,to:to.value,rows:query.results.slice(0,500),offset:rawOffset+Math.min(query.results.length,500),hasMore:query.results.length>500};
+}
+
 export async function handlePortalData(request, env, user, body) {
   const url = new URL(request.url);
   const action = url.pathname.split("/").at(-1);
@@ -895,6 +935,10 @@ export async function handlePortalData(request, env, user, body) {
     }
     if (action === "roster" && method === "GET") return json(await getRoster(db, user));
     if (action === "attendance-insights" && method === "GET") return json(await teacherAttendanceInsights(db,user,url.searchParams));
+    if (action === "attendance-audit" && method === "GET") {
+      if(user.role!=="owner")return json({error:"Only the owner can download attendance change history."},403);
+      return json(await ownerAttendanceAudit(db,url.searchParams));
+    }
     if (url.pathname === "/portal/api/owner/password" && method === "PUT") {
       if (user.role !== "owner") return json({error:"Only the owner can change the owner password."},403);
       await changeOwnerPassword(env,body);

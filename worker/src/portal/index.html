@@ -747,32 +747,43 @@
 
     async function renderTeacherAttendanceInsights() {
       const todayValue=today();
-      const fromInput=textInput("from",todayValue.slice(0,8)+"01",{type:"date",max:todayValue,required:true});
+      const dateObject=new Date(todayValue+"T12:00:00Z"),mondayOffset=(dateObject.getUTCDay()+6)%7;
+      const fromInput=textInput("from",offset(todayValue,-mondayOffset),{type:"date",max:todayValue,required:true});
       const toInput=textInput("to",todayValue,{type:"date",max:todayValue,required:true});
       const classes=[...new Set(state.roster.students.filter(student=>student.teacher_id===state.user.teacherId).map(student=>student.class_name))].sort(collator.compare);
       const classFilter=dropdown("className",[["","All my classes"],...classes.map(name=>[name,name])]);
-      const filterForm=make("form",{class:"toolbar card"},field("From",fromInput),field("To",toInput),field("Class",classFilter),make("button",{type:"submit",class:"button primary"},"Analyze"));
+      const absenceThreshold=dropdown("absenceThreshold",[["2","2 or more"],["3","3 or more"],["4","4 or more"],["5","5 or more"]],"3");
+      const quickDates=make("div",{class:"actions"},button("This week","small",()=>{fromInput.value=offset(todayValue,-mondayOffset);toInput.value=todayValue;void load();}),
+        button("This month","small",()=>{fromInput.value=todayValue.slice(0,8)+"01";toInput.value=todayValue;void load();}));
+      const filterForm=make("form",{class:"toolbar card"},field("From",fromInput),field("To",toInput),field("Class",classFilter),field("Flag repeated absences",absenceThreshold),quickDates,make("button",{type:"submit",class:"button primary"},"Analyze"));
       const status=note(),content=make("div",{class:"stack"});
-      main.replaceChildren(header("Attendance insights","Compare attendance for your assigned students. This view never includes another teacher’s roster."),filterForm,status,content);
+      const exportButton=button("Download filtered attendance CSV","",()=>downloadCsv("SFA-my-attendance-"+fromInput.value+"-to-"+toInput.value+".csv",
+        ["Date","Student","Class","Attendance","Repeated absence flag"],exportRows.map(row=>[row.date,row.studentName,row.className,row.mark==="A"?"Absent":row.mark==="L"?"Leave":"Present",row.mark==="A"&&absenceCounts.get(row.studentId)>=Number(absenceThreshold.value)?"Flagged":""])),{disabled:true});
+      main.replaceChildren(header("Attendance insights","Compare attendance for your assigned students. This view never includes another teacher’s roster.",exportButton),filterForm,status,content);
       filterForm.addEventListener("submit",event=>{event.preventDefault();void load();});
+      absenceThreshold.addEventListener("change",()=>void load());
       const percent=value=>Number(value||0).toFixed(1)+"%";
+      let exportRows=[],absenceCounts=new Map();
       async function load(){
         if(!fromInput.value||!toInput.value){showNote(status,"Choose both dates to analyze attendance.","error");return;}
         if(fromInput.value>toInput.value){showNote(status,"The start date must be on or before the end date.","error");return;}
-        showNote(status,"Loading your attendance analysis…");content.replaceChildren();
+        showNote(status,"Loading your attendance analysis…");content.replaceChildren();exportButton.disabled=true;
         try{
           const query=new URLSearchParams({from:fromInput.value,to:toInput.value,className:classFilter.value});
           const data=await request("/attendance-insights?"+query);
           if(data.rows.length===0){
             content.replaceChildren(make("section",{class:"card stack"},make("h2",{},"No submitted attendance in this range"),make("p",{class:"muted"},"Try a wider date range. Unsubmitted school days are not included in these calculations.")));
-            showNote(status,"");return;
+            exportRows=[];absenceCounts=new Map();showNote(status,"");return;
           }
+          exportRows=data.rows;absenceCounts=new Map(data.students.map(item=>[item.studentId,item.absent]));exportButton.disabled=Boolean(data.truncated);
           const summary=data.summary;
+          const threshold=Number(absenceThreshold.value),flagged=data.students.filter(item=>item.absent>=threshold).length;
           const kpis=make("section",{class:"insight-kpis","aria-label":"Attendance summary"},[
             ["Attendance rate",percent(summary.rate),"Present ÷ present and absent"],
             ["Present",String(summary.present),"Recorded present marks"],
             ["Absent",String(summary.absent),"Recorded absent marks"],
-            ["Days submitted",String(summary.daysRecorded),"School days with submitted lists"]
+            ["Days submitted",String(summary.daysRecorded),"School days with submitted lists"],
+            ["Repeated-absence flags",String(flagged),"Students absent "+threshold+" or more times"]
           ].map(([label,valueText,help])=>make("article",{class:"insight-kpi"},make("strong",{},valueText),make("span",{},label),make("small",{class:"subtext"},help))));
           const classCards=data.classes.length?data.classes.map(item=>make("div",{class:"insight-day-card"},
             make("strong",{},item.className),make("span",{class:"pill"},item.present+" present · "+item.absent+" absent"),
@@ -782,9 +793,9 @@
             make("strong",{},displayDate(item.date)),make("span",{class:"pill"},percent(item.rate)),
             make("div",{class:"insight-bar-track","aria-label":displayDate(item.date)+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
             make("small",{},item.present+" present · "+item.absent+" absent · "+item.leave+" leave")));
-          const students=data.students.map(item=>make("article",{class:"insight-student-card"},
+          const students=[...data.students].sort((a,b)=>Number(b.absent>=threshold)-Number(a.absent>=threshold)||a.rate-b.rate).map(item=>make("article",{class:"insight-student-card"},
             make("div",{},make("strong",{},item.studentName),make("br"),make("small",{},item.className+" · "+item.recorded+" marks")),
-            make("span",{class:"pill "+(item.rate<75?"bad":"good")},percent(item.rate)),
+            make("span",{class:"pill "+(item.absent>=threshold?"bad":item.rate<75?"bad":"good")},item.absent>=threshold?"Repeated absence · "+item.absent:percent(item.rate)),
             make("div",{class:"insight-bar-track","aria-label":item.studentName+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
             make("small",{},item.present+" present · "+item.absent+" absent · "+item.leave+" leave")));
           const detailSearch=textInput("search","",{type:"search",placeholder:"Find a student in these records","aria-label":"Filter detailed attendance records"});
@@ -806,7 +817,7 @@
             make("section",{class:"card stack"},make("h2",{},"Daily trend"),make("p",{class:"subtext"},"Most recent 14 submitted school days."),make("div",{class:"insight-day-list"},days.length?days:make("p",{class:"empty"},"No day data."))),
             make("section",{class:"card stack"},make("h2",{},"Student attendance comparison"),make("p",{class:"muted"},"Students with lower recorded attendance appear first."),make("div",{class:"insight-student-list"},students)),details,
             make("p",{class:"subtext"},"Analysis uses submitted lists only. Leave marks are excluded from the attendance-rate calculation; missing lists are not counted."));
-          showNote(status,data.truncated?"Showing the first 10,000 attendance marks. Narrow the date range for a complete preview.":"");
+          showNote(status,data.truncated?"Showing the first 10,000 attendance marks. Narrow the date range for a complete preview and export.":"");
         }catch(error){showNote(status,error.message,"error");}
       }
       void load();
@@ -1006,8 +1017,28 @@
         "Secure-Future-Academy-attendance-"+loadedRange.from+"-to-"+loadedRange.to+".csv",
         ["Date","Student","Class","Teacher","Attendance"],
         reportRows.map(row=>[row.date,row.studentName,row.className,row.teacherName,row.mark==="A"?"Absent":row.mark==="L"?"Leave":"Present"])),{disabled:true}):null;
+      const attendanceAuditExport=isOwner()?button("Download attendance change audit CSV","",async()=>{
+        if(from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
+        attendanceAuditExport.disabled=true;showNote(status,"Loading the attendance change audit…");
+        try{
+          const auditRows=[];let offsetValue=0,hasMore=true;
+          while(hasMore){
+            const params=new URLSearchParams({from:from.value,to:to.value,teacherId:teachers.value,offset:String(offsetValue)});
+            const data=await request("/attendance-audit?"+params);
+            auditRows.push(...(data.rows||[]));offsetValue=data.offset||0;hasMore=Boolean(data.hasMore);
+            if(auditRows.length>=100000&&hasMore)throw new Error("This audit exceeds 100,000 rows. Narrow the date range and download in smaller parts.");
+          }
+          if(!auditRows.length){showNote(status,"No attendance changes were found for this filter.");return;}
+          downloadCsv("Secure-Future-Academy-attendance-change-audit-"+from.value+"-to-"+to.value+".csv",
+            ["Changed at (Pakistan time)","Attendance date","Teacher","Student","Class","Action","Changed by","Previous status","New status","Details"],
+            auditRows.map(row=>[displayTimestamp(row.changedAt),row.date,row.teacherName,row.studentName,row.className,row.action,row.changedBy,
+              row.previousMark==="P"?"Present":row.previousMark==="A"?"Absent":row.previousMark==="L"?"Leave":"",row.newMark==="P"?"Present":row.newMark==="A"?"Absent":row.newMark==="L"?"Leave":"",row.detailNote]));
+          showNote(status,"Downloaded "+auditRows.length+" attendance change rows.","success");
+        }catch(error){showNote(status,error.message,"error");}
+        finally{attendanceAuditExport.disabled=false;}
+      }):null;
       main.replaceChildren(header("Reports", "Filter recorded attendance and see which lists are missing.",
-        isOwner() ? button("Test results", "primary", renderTestReports) : null,attendanceExport),
+        isOwner() ? button("Test results", "primary", renderTestReports) : null,attendanceExport,attendanceAuditExport),
         make("div", { class: "stack" }, form, status, results));
       let requestId = 0;
       async function load(event) {
