@@ -39,6 +39,9 @@
     body.portal-shell .nav{display:grid;gap:.22rem;padding:1rem .7rem;max-width:none;overflow:auto}
     body.portal-shell .nav button{text-align:left;border:0;border-radius:10px;padding:.7rem .8rem;white-space:normal}
     body.portal-shell .nav button[aria-current="page"]{box-shadow:inset 3px 0 var(--gold),0 4px 12px #1b4a8112}
+    body.portal-shell.sidebar-collapsed.sidebar-peek .nav-wrap{position:relative;z-index:35;width:16rem;box-shadow:12px 0 32px #102b5630}
+    body.portal-shell.sidebar-collapsed.sidebar-peek .nav button{font-size:.95rem;text-align:left;padding:.7rem .8rem;white-space:normal}
+    body.portal-shell.sidebar-collapsed.sidebar-peek .nav button::after{content:none}
     body.portal-shell .workspace{grid-column:2;grid-row:2;max-width:none;width:100%;margin:0;min-width:0}
     body.portal-shell .site-footer{grid-column:2;grid-row:3;max-width:none;margin:0}
     body.portal-shell.sidebar-collapsed{grid-template-columns:4.7rem minmax(0,1fr)}
@@ -221,6 +224,7 @@
       .report-tools>.button{flex:1 1 8rem}
     }
     @media(prefers-reduced-motion:reduce){body.portal-shell .nav-wrap{transition:none}}
+    @media(hover:none),(max-width:52rem){body.portal-shell.sidebar-collapsed.sidebar-peek .nav-wrap{width:auto;box-shadow:12px 0 35px #091b3140}}
   </style>
 </head>
 <body>
@@ -256,19 +260,36 @@
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
     const state = { user: null, view: "attendance", access: {}, policies:{}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
     let sidebarCollapsed=localStorage.getItem("sfa-sidebar-collapsed")==="1";
+    let sidebarHover=false,sidebarFocus=false;
     function syncSidebar(){
       const mobile=matchMedia("(max-width:52rem)").matches;
+      const peek=!mobile&&sidebarCollapsed&&(sidebarHover||sidebarFocus);
       document.body.classList.toggle("portal-shell",Boolean(state.user));
       document.body.classList.toggle("sidebar-collapsed",Boolean(state.user)&&!mobile&&sidebarCollapsed);
+      document.body.classList.toggle("sidebar-peek",Boolean(state.user)&&peek);
       document.body.classList.toggle("sidebar-open",Boolean(state.user)&&mobile&&document.body.classList.contains("sidebar-open"));
       sidebarToggle.hidden=!state.user;
-      sidebarToggle.textContent=mobile?(document.body.classList.contains("sidebar-open")?"Close":"Menu"):(sidebarCollapsed?"Expand menu":"Collapse menu");
-      sidebarToggle.setAttribute("aria-expanded",String(mobile?document.body.classList.contains("sidebar-open"):!sidebarCollapsed));
+      sidebarToggle.textContent=mobile?(document.body.classList.contains("sidebar-open")?"Close":"Menu"):(sidebarCollapsed&&!peek?"Expand menu":"Collapse menu");
+      sidebarToggle.setAttribute("aria-expanded",String(mobile?document.body.classList.contains("sidebar-open"):!sidebarCollapsed||peek));
     }
     sidebarToggle.addEventListener("click",()=>{
       if(matchMedia("(max-width:52rem)").matches)document.body.classList.toggle("sidebar-open");
       else{sidebarCollapsed=!sidebarCollapsed;localStorage.setItem("sfa-sidebar-collapsed",sidebarCollapsed?"1":"0");}
       syncSidebar();
+    });
+    navigation.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse"){sidebarHover=true;syncSidebar();}});
+    navigation.addEventListener("pointerleave",event=>{if(event.pointerType==="mouse"){sidebarHover=false;syncSidebar();}});
+    navigation.addEventListener("focusin",()=>{sidebarFocus=true;syncSidebar();});
+    navigation.addEventListener("focusout",event=>{if(!navigation.contains(event.relatedTarget)){sidebarFocus=false;syncSidebar();}});
+    document.addEventListener("click",event=>{
+      if(matchMedia("(max-width:52rem)").matches&&document.body.classList.contains("sidebar-open")&&!navigation.contains(event.target)&&!sidebarToggle.contains(event.target)){
+        document.body.classList.remove("sidebar-open");syncSidebar();
+      }
+    });
+    document.addEventListener("keydown",event=>{
+      if(event.key==="Escape"&&matchMedia("(max-width:52rem)").matches&&document.body.classList.contains("sidebar-open")){
+        document.body.classList.remove("sidebar-open");syncSidebar();sidebarToggle.focus();
+      }
     });
     matchMedia("(max-width:52rem)").addEventListener("change",syncSidebar);
     const isOwner = () => state.user?.role === "owner";

@@ -7,6 +7,10 @@ import { handlePortalData } from "../worker/src/portal/portal-data.mjs";
 import { handlePortalLearning } from "../worker/src/portal/portal-learning.mjs";
 
 const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
+assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed desktop navigation expands on hover or keyboard focus");
+assert.match(portalHtml,/navigation\.addEventListener\("pointerenter"/,"sidebar hover state is synchronized for assistive controls");
+assert.match(portalHtml,/event\.key==="Escape"[\s\S]{0,220}sidebarToggle\.focus\(\)/,"mobile sidebar closes accessibly with Escape and restores focus");
+assert.match(portalHtml,/@media\(max-width:24rem\)/,"mobile layout includes narrow 320px and smaller screens");
 const testPhone = "+92" + "300" + "000" + "001";
 const studentTestPhone = "+92" + "333" + "111" + "2222";
 const guardianTestPhone = "+92" + "333" + "444" + "5555";
