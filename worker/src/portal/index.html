@@ -209,7 +209,7 @@
     const navItems = [
       ["attendance", "Attendance"], ["teachers", "Teachers"], ["students", "Students"],
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
-      ["tests", "Test marks"], ["results", "My results"], ["learning", "Learning materials"],
+      ["tests", "Test marks"], ["results", "My results"], ["learning", "Learning materials"], ["profile", "My profile"],
       ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
@@ -443,8 +443,8 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","tests"]:helper?["attendance"]:student?["results","learning","conversation"]:[];
-      const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
+      const roleViews=teacher?["attendance","tests","profile"]:helper?["attendance"]:student?["results","learning","conversation","profile"]:[];
+      const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
       navigation.hidden = !isOwner() && !availableNav.length;
@@ -472,7 +472,7 @@
       }
       ({ attendance: renderAttendance, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
-        tests: renderTests, results: renderStudentResults, learning: renderLearning, conversation: renderStudentConversation,
+        tests: renderTests, results: renderStudentResults, learning: renderLearning, profile:renderProfile, conversation: renderStudentConversation,
         inbox: renderStudentInbox, owner: renderOwnerControls }[state.view] || renderAttendance)();
       main.focus({ preventScroll: true });
     }
@@ -1224,6 +1224,33 @@
       }catch(error){showNote(status,error.message,"error");}
     }
 
+    async function renderProfile(){
+      const status=note(),content=make("div",{class:"stack"});
+      main.replaceChildren(header("My profile","Review your academy details and request corrections from the owner."),status,content);
+      try{
+        const profile=await request("/profile");
+        const enrollment=state.user.role==="student"?make("div",{class:"card stack"},make("h2",{},"Enrollment details"),
+          make("p",{},"Class: "+profile.className),make("p",{},"Assigned teacher: "+(profile.teacherName||"Not assigned")),
+          make("p",{class:"muted"},"Enrollment and class changes are managed by the academy owner.")):null;
+        const rows=profile.fields.map(item=>field(item.label,textInput(item.fieldKey,profile.values[item.fieldKey]||"",{
+          type:["phone","studentPhone","guardianPhone"].includes(item.fieldKey)?"tel":"text",
+          maxlength:"100",required:item.required,autocomplete:"off"
+        }),item.required?"Required":"Optional"));
+        const form=make("form",{class:"card stack"},make("h2",{},"Contact details"),make("p",{class:"muted"},"Changes are sent to the owner for review. Your official contact details change only after approval."),...rows,
+          make("button",{type:"submit",class:"button primary",disabled:!profile.fields.length},profile.pending?"Update pending request":"Request owner review"));
+        form.addEventListener("submit",async event=>{
+          event.preventDefault();const values=Object.fromEntries(profile.fields.map(item=>[item.fieldKey,String(new FormData(form).get(item.fieldKey)||"")]));
+          const submit=form.querySelector("button[type=submit]");submit.disabled=true;
+          try{await request("/profile","PUT",{values});showNote(status,"Your profile changes are waiting for owner review.","success");await renderProfile();}
+          catch(error){showNote(status,error.message,"error");submit.disabled=false;}
+        });
+        const pending=profile.pending?make("div",{class:"card stack"},make("h2",{},"Request pending"),make("p",{},"Submitted "+displayTimestamp(profile.pending.submittedAt)),
+          table(["Field","Requested detail"],Object.entries(profile.pending.changes).map(([key,value])=>[profile.fields.find(item=>item.fieldKey===key)?.label||key,value||"(cleared)"] ))):make("div",{class:"card empty"},"No profile change is awaiting review.");
+        const history=make("div",{class:"card stack"},make("h2",{},"Review history"),table(["Status","Submitted","Owner note"],profile.recent.map(item=>[item.status,displayTimestamp(item.submittedAt),item.reviewNote||"—"]),"No reviewed profile requests yet."));
+        content.replaceChildren(make("div",{class:"card stack"},make("h2",{},profile.name),enrollment),form,pending,history);
+      }catch(error){showNote(status,error.message,"error");}
+    }
+
     async function renderOwnerControls() {
       const status=note(), body=make("div",{class:"stack"});
       main.replaceChildren(header("Owner controls","Manage portal access, test subjects, student enrollments, and owner sign-in."),status,body);
@@ -1264,7 +1291,8 @@
           {label:"Test-mark entry",help:"Teacher role access is required first; each teacher must also be approved individually below. Prior-date edits remain audited.",roles:{teacher:["teacher","tests","Open test marks"]}},
           {label:"Student results",help:"Students see only their own test marks and filtered reports.",roles:{student:["student","results","View own results"]}},
           {label:"Learning materials",help:"Students can view resources assigned to their class. The owner manages sections, links and uploaded files.",roles:{student:["student","learning","Open class learning materials"]}},
-          {label:"Messages with owner",help:"Students can privately message the owner and share small files. The owner can review and reply to every student thread.",roles:{student:["student","conversation","Message the owner and share files"]}}
+          {label:"Messages with owner",help:"Students can privately message the owner and share small files. The owner can review and reply to every student thread.",roles:{student:["student","conversation","Message the owner and share files"]}},
+          {label:"Profile completion",help:"Teachers and students can request contact-detail corrections. The owner reviews before official records change.",roles:{teacher:["teacher","profile","Submit profile changes"],student:["student","profile","Submit profile changes"]}}
         ];
         const roleCell=(row,role)=>{
           const grant=row.roles[role];
@@ -1370,7 +1398,30 @@
           await request("/owner/password","PUT",{currentPassword:values.get("currentPassword"),newPassword:values.get("newPassword")});
           state.user=null;state.roster={teachers:[],students:[],helpers:[]};showLogin("Password changed. Sign in again with your new password.");
         }catch(error){showNote(status,error.message,"error");}});
-        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,teacherWorkRules,leaveManager,enrollmentTable,studentAccounts,passForm,passwordForm);
+        const profileSettings=await request("/profiles");
+        const profileFieldRows=profileSettings.fields.map(item=>{
+          const enabled=tickbox("Enabled","enabled",Boolean(item.enabled));
+          const required=tickbox("Required","required",Boolean(item.required));
+          return [roles[item.role],item.label,enabled,required,button("Save","small",async event=>{
+            const row=event.currentTarget.closest("tr"),inputs=row.querySelectorAll("input[type=checkbox]");event.currentTarget.disabled=true;
+            try{await request("/profiles","PUT",{action:"field",role:item.role,fieldKey:item.fieldKey,enabled:inputs[0].checked,required:inputs[1].checked});showNote(status,"Saved "+roles[item.role].toLowerCase()+" profile field.","success");}
+            catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
+          })];
+        });
+        const profileFieldCard=make("section",{class:"card stack"},make("h2",{},"Profile fields"),make("p",{class:"muted"},"Choose which contact details teachers and students can submit for review, and mark required fields."),table(["Role","Field","Available","Required","Action"],profileFieldRows,"No configurable fields."));
+        const reviewCards=profileSettings.requests.map(item=>{
+          const form=make("form",{class:"card stack"},make("h3",{},item.name+" · "+roles[item.role]),make("p",{class:"muted"},"Submitted "+displayTimestamp(item.submittedAt)),
+            ...item.fields.map(fieldInfo=>field(fieldInfo.label,textInput(fieldInfo.key,String(fieldInfo.value||""),{type:/phone/i.test(fieldInfo.label)?"tel":"text",maxlength:"100"}))),
+            field("Owner note (optional)",make("textarea",{name:"note",rows:"2",maxlength:"300",placeholder:"Add a note for the person"})),
+            make("div",{class:"actions"},make("button",{type:"submit",class:"button primary"},"Approve and save"),make("button",{type:"button",class:"button danger","data-decision":"reject"},"Reject request")));
+          const review=async(decision)=>{const values=Object.fromEntries(item.fields.map(fieldInfo=>[fieldInfo.key,String(new FormData(form).get(fieldInfo.key)||"")]));
+            const note=String(new FormData(form).get("note")||"");await request("/profiles","PUT",{action:"review",requestId:item.id,decision,values,note});navigate("owner");};
+          form.addEventListener("submit",async event=>{event.preventDefault();try{await review("approve");}catch(error){showNote(status,error.message,"error");}});
+          form.querySelector('[data-decision="reject"]').addEventListener("click",async()=>{try{await review("reject");}catch(error){showNote(status,error.message,"error");}});
+          return form;
+        });
+        const profileQueue=make("section",{class:"card stack"},make("h2",{},"Profile requests waiting for review"),...(reviewCards.length?reviewCards:[make("p",{class:"empty"},"No teacher or student profile changes are pending.")]));
+        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,teacherWorkRules,leaveManager,enrollmentTable,studentAccounts,profileFieldCard,profileQueue,passForm,passwordForm);
       }catch(error){showNote(status,error.message,"error");}
     }
 

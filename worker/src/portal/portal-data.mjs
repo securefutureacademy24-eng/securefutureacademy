@@ -19,6 +19,11 @@ function json(value, status = 200) {
 
 let attendancePolicySchema;
 let studentLeaveSchema;
+let profileWorkflowSchema;
+const profileFieldCatalog={
+  teacher:{phone:"Contact phone"},
+  student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone"}
+};
 async function ensureAttendancePolicySchema(db){
   if(!attendancePolicySchema)attendancePolicySchema=Promise.resolve().then(async()=>{
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_policy_settings (setting_key TEXT PRIMARY KEY,setting_value TEXT NOT NULL CHECK(setting_value IN ('0','1')),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -40,6 +45,138 @@ async function ensureStudentLeaveSchema(db){
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_leave_audit_day ON sfa_portal_leave_audit(day,changed_at DESC)").run();
   }).catch(error=>{studentLeaveSchema=null;throw error;});
   return studentLeaveSchema;
+}
+async function ensureProfileWorkflowSchema(db){
+  if(!profileWorkflowSchema)profileWorkflowSchema=Promise.resolve().then(async()=>{
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_profile_fields(role TEXT NOT NULL,field_key TEXT NOT NULL,enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),required INTEGER NOT NULL CHECK(required IN (0,1)),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(role,field_key))").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_profile_requests(id TEXT PRIMARY KEY,role TEXT NOT NULL,profile_id TEXT NOT NULL,changes_json TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected')),submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewed_at TEXT,reviewed_by TEXT,review_note TEXT)").run();
+    await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS sfa_portal_profile_one_pending ON sfa_portal_profile_requests(role,profile_id) WHERE status='pending'").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_profile_review_queue ON sfa_portal_profile_requests(status,submitted_at DESC)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_profile_audit(id INTEGER PRIMARY KEY,request_id TEXT NOT NULL,role TEXT NOT NULL,profile_id TEXT NOT NULL,action TEXT NOT NULL,old_json TEXT NOT NULL,new_json TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    for(const [role,fields] of Object.entries(profileFieldCatalog))for(const key of Object.keys(fields))
+      await db.prepare("INSERT INTO sfa_portal_profile_fields(role,field_key,enabled,required,updated_by) VALUES(?,?,1,0,'system') ON CONFLICT(role,field_key) DO NOTHING").bind(role,key).run();
+  }).catch(error=>{profileWorkflowSchema=null;throw error;});
+  return profileWorkflowSchema;
+}
+
+function profileCleanValue(role,key,value,required=false){
+  if(typeof value!=="string")fail("Profile details must be text.");
+  const clean=value.trim().replace(/\s+/g," ");
+  if(required&&!clean)fail("Complete the required profile field: "+profileFieldCatalog[role][key]+".");
+  if(key==="phone"||key==="studentPhone"||key==="guardianPhone")return phone(clean,"Phone number",!required);
+  return clean?requiredText(clean,profileFieldCatalog[role][key],100):"";
+}
+
+async function profileValues(db,role,id){
+  if(role==="teacher"){
+    const row=await bind(db,"SELECT id,name,phone FROM sfa_teachers WHERE id=?",id).first();
+    if(!row)fail("Teacher profile not found.",404);
+    return {id:row.id,name:row.name,values:{phone:row.phone||""}};
+  }
+  const row=await bind(db,`SELECT s.id,s.name,s.class_name AS className,t.name AS teacherName,
+      p.student_phone AS studentPhone,p.guardian_name AS guardianName,g.phone AS guardianPhone
+    FROM sfa_students s LEFT JOIN sfa_teachers t ON t.id=s.teacher_id
+    LEFT JOIN sfa_portal_student_profiles p ON p.student_id=s.id LEFT JOIN sfa_guardians g ON g.student_id=s.id
+    WHERE s.id=?`,id).first();
+  if(!row)fail("Student profile not found.",404);
+  return {id:row.id,name:row.name,className:row.className,teacherName:row.teacherName||"",values:{studentPhone:row.studentPhone||"",guardianName:row.guardianName||"",guardianPhone:row.guardianPhone||""}};
+}
+
+async function ownerProfiles(db,method,body,user){
+  await ensureProfileWorkflowSchema(db);
+  if(method==="GET"){
+    const [fields,requests]=await Promise.all([
+      bind(db,"SELECT role,field_key AS fieldKey,enabled,required FROM sfa_portal_profile_fields ORDER BY role,field_key").all(),
+      bind(db,`SELECT r.id,r.role,r.profile_id AS profileId,r.changes_json AS changesJson,r.submitted_at AS submittedAt,
+        CASE WHEN r.role='teacher' THEN t.name ELSE s.name END AS name,
+        CASE WHEN r.role='teacher' THEN t.phone ELSE s.class_name END AS detail
+        FROM sfa_portal_profile_requests r
+        LEFT JOIN sfa_teachers t ON r.role='teacher' AND t.id=r.profile_id
+        LEFT JOIN sfa_students s ON r.role='student' AND s.id=r.profile_id
+        WHERE r.status='pending' ORDER BY r.submitted_at,r.id LIMIT 500`).all()
+    ]);
+    return {fields:fields.results.map(row=>({...row,label:profileFieldCatalog[row.role]?.[row.fieldKey]||row.fieldKey})),requests:requests.results.map(row=>({...row,changes:JSON.parse(row.changesJson),fields:Object.entries(JSON.parse(row.changesJson)).map(([key,value])=>({key,label:profileFieldCatalog[row.role]?.[key]||key,value}))}))};
+  }
+  if(method!=="PUT")fail("Method unavailable.",405);
+  if(body.action==="field"){
+    const role=body.role,key=body.fieldKey;
+    if(!profileFieldCatalog[role]?.[key]||typeof body.enabled!=="boolean"||typeof body.required!=="boolean")fail("Choose a valid profile field and setting.");
+    await bind(db,"INSERT INTO sfa_portal_profile_fields(role,field_key,enabled,required,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(role,field_key) DO UPDATE SET enabled=excluded.enabled,required=excluded.required,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",role,key,Number(body.enabled),Number(body.required),user.username||user.name).run();
+    return {saved:true,role,fieldKey:key};
+  }
+  if(body.action==="review"){
+    const requestId=requiredText(body.requestId,"Profile request",100),action=body.decision;
+    if(!["approve","reject"].includes(action))fail("Choose approve or reject.");
+    const request=await bind(db,"SELECT * FROM sfa_portal_profile_requests WHERE id=? AND status='pending'",requestId).first();
+    if(!request)fail("That profile request is no longer pending. Refresh and try again.",404);
+    const proposed=JSON.parse(request.changes_json),fields=(await bind(db,"SELECT field_key AS fieldKey,required FROM sfa_portal_profile_fields WHERE role=?",request.role).all()).results;
+    let approved={};
+    if(action==="approve"){
+      const edits=body.values&&typeof body.values==="object"&&!Array.isArray(body.values)?body.values:{};
+      for(const [key,original] of Object.entries(proposed)){
+        if(!profileFieldCatalog[request.role]?.[key])fail("A profile request contains an unknown field.",409);
+        const setting=fields.find(field=>field.fieldKey===key);
+        if(!setting)fail("Profile fields changed. Reload and review this request again.",409);
+        approved[key]=profileCleanValue(request.role,key,Object.hasOwn(edits,key)?edits[key]:original,Boolean(setting.required));
+      }
+      const current=await profileValues(db,request.role,request.profile_id);
+      const statements=[];
+      if(request.role==="teacher"&&Object.hasOwn(approved,"phone"))statements.push(bind(db,"UPDATE sfa_teachers SET phone=? WHERE id=?",approved.phone,request.profile_id));
+      if(request.role==="student"){
+        if(Object.hasOwn(approved,"studentPhone")||Object.hasOwn(approved,"guardianName")){
+          const studentPhone=Object.hasOwn(approved,"studentPhone")?approved.studentPhone:current.values.studentPhone;
+          const guardianName=Object.hasOwn(approved,"guardianName")?approved.guardianName:current.values.guardianName;
+          statements.push(bind(db,"INSERT INTO sfa_portal_student_profiles(student_id,student_phone,guardian_name) VALUES(?,?,?) ON CONFLICT(student_id) DO UPDATE SET student_phone=excluded.student_phone,guardian_name=excluded.guardian_name",request.profile_id,studentPhone||null,guardianName||null));
+        }
+        if(Object.hasOwn(approved,"guardianPhone"))statements.push(bind(db,"INSERT INTO sfa_guardians(student_id,phone,approved_phone) VALUES(?,?,?) ON CONFLICT(student_id) DO UPDATE SET phone=excluded.phone,approved_phone=excluded.approved_phone",request.profile_id,approved.guardianPhone,approved.guardianPhone||null));
+      }
+      statements.push(bind(db,"INSERT INTO sfa_portal_profile_audit(request_id,role,profile_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?,?)",request.id,request.role,request.profile_id,"approve",JSON.stringify(current.values),JSON.stringify(approved),user.username||user.name));
+      statements.push(bind(db,"UPDATE sfa_portal_profile_requests SET changes_json=?,status='approved',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_note=? WHERE id=? AND status='pending'",JSON.stringify(approved),user.username||user.name,typeof body.note==="string"?body.note.trim().slice(0,300):"",request.id));
+      await db.batch(statements);
+    }else{
+      const note=typeof body.note==="string"?body.note.trim().slice(0,300):"";
+      await db.batch([
+        bind(db,"INSERT INTO sfa_portal_profile_audit(request_id,role,profile_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?,?)",request.id,request.role,request.profile_id,"reject",request.changes_json,request.changes_json,user.username||user.name),
+        bind(db,"UPDATE sfa_portal_profile_requests SET status='rejected',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_note=? WHERE id=? AND status='pending'",user.username||user.name,note,request.id)
+      ]);
+    }
+    return {saved:true,decision:action,requestId};
+  }
+  fail("Unknown profile-review action.");
+}
+
+async function ownProfile(db,user,method,body){
+  await ensureProfileWorkflowSchema(db);
+  if(!["teacher","student"].includes(user.role))fail("Only teachers and students have self-service profile forms.",403);
+  if(!(await portalFeatureAllowed(db,user,"profile")))fail("The owner has disabled profile completion for your account.",403);
+  const id=user.role==="teacher"?user.teacherId:user.studentId;
+  if(!id)fail("This account is not linked to a profile.",409);
+  const profile=await profileValues(db,user.role,id);
+  const settings=(await bind(db,"SELECT field_key AS fieldKey,enabled,required FROM sfa_portal_profile_fields WHERE role=?",user.role).all()).results;
+  if(method==="GET"){
+    const [pending,recent]=await Promise.all([
+      bind(db,"SELECT id,changes_json AS changesJson,submitted_at AS submittedAt FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status='pending'",user.role,id).first(),
+      bind(db,"SELECT id,status,changes_json AS changesJson,submitted_at AS submittedAt,reviewed_at AS reviewedAt,review_note AS reviewNote FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status<>'pending' ORDER BY reviewed_at DESC LIMIT 10",user.role,id).all()
+    ]);
+    return {...profile,fields:settings.map(row=>({...row,enabled:Boolean(row.enabled),required:Boolean(row.required),label:profileFieldCatalog[user.role][row.fieldKey]})).filter(row=>row.enabled),pending:pending?{id:pending.id,changes:JSON.parse(pending.changesJson),submittedAt:pending.submittedAt}:null,recent:recent.results.map(row=>({...row,changes:JSON.parse(row.changesJson)}))};
+  }
+  if(method!=="PUT")fail("Method unavailable.",405);
+  const values=body.values;
+  if(!values||typeof values!=="object"||Array.isArray(values))fail("Enter profile details before submitting.");
+  const fieldMap=new Map(settings.map(row=>[row.fieldKey,row]));
+  const changes={};
+  for(const [key,value] of Object.entries(values)){
+    const setting=fieldMap.get(key);
+    if(!setting||!setting.enabled)fail("This profile field is unavailable. Reload your profile.",403);
+    changes[key]=profileCleanValue(user.role,key,value,Boolean(setting.required));
+  }
+  for(const row of settings)if(row.enabled&&row.required&&!Object.hasOwn(changes,row.fieldKey))fail("Complete the required profile field: "+profileFieldCatalog[user.role][row.fieldKey]+".");
+  if(!Object.keys(changes).length)fail("There are no enabled profile fields to submit.");
+  const idRequest="profile-"+crypto.randomUUID();
+  await bind(db,`INSERT INTO sfa_portal_profile_requests(id,role,profile_id,changes_json,status,submitted_at) VALUES(?,?,?,?,'pending',CURRENT_TIMESTAMP)
+    ON CONFLICT(role,profile_id) WHERE status='pending' DO UPDATE SET changes_json=excluded.changes_json,submitted_at=CURRENT_TIMESTAMP`,idRequest,user.role,id,JSON.stringify(changes)).run();
+  const pending=await bind(db,"SELECT id FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status='pending'",user.role,id).first();
+  return {submitted:true,requestId:pending.id,pending:changes};
 }
 
 function requiredText(value, label, max = 100) {
@@ -459,6 +596,11 @@ export async function handlePortalData(request, env, user, body) {
   const db = env.DB;
   try {
     if (!user || !["owner","teacher","helper","student"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
+    if(url.pathname==="/portal/api/profile"&&(method==="GET"||method==="PUT")) return json(await ownProfile(db,user,method,body));
+    if(url.pathname==="/portal/api/profiles"&&(method==="GET"||method==="PUT")){
+      if(user.role!=="owner")return json({error:"Only the owner can review profile requests and configure profile fields."},403);
+      return json(await ownerProfiles(db,method,body,user));
+    }
     const learning = await handlePortalLearning(request, env, user, body);
     if (learning) return learning;
     const academic = await handlePortalAcademics(request, env, user, body);

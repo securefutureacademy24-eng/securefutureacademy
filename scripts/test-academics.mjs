@@ -8,12 +8,16 @@ import { handlePortalLearning } from "../worker/src/portal/portal-learning.mjs";
 
 const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
 const testPhone = "+92" + "300" + "000" + "001";
+const studentTestPhone = "+92" + "333" + "111" + "2222";
+const guardianTestPhone = "+92" + "333" + "444" + "5555";
 assert.match(portalHtml,/testStudents=students\.filter\(student=>testClassNames\.includes\(student\.className\)\)/,"test subject enrollment is limited to approved test-session classes");
 assert.match(portalHtml,/studentAccounts=.*?students\.map\(student=>/s,"the owner has a separate student-account list covering every class");
 assert.match(portalHtml,/aria-label":"Search student accounts"/,"owner can search student accounts by name or username");
 assert.match(portalHtml,/aria-label":"Search test-session students"/,"owner can search test enrollment by student or subject");
 assert.doesNotMatch(portalHtml,/usernameField\(teacher\?\.username,\s*\{\s*readonly:\s*Boolean\(teacher\?\.username\)/,"teacher usernames are editable after sign-in creation");
 assert.match(portalHtml,/Remove sign-in/,"owner can remove staff sign-ins without deleting staff history");
+assert.match(portalHtml,/async function renderProfile\(\)/,"teachers and students have a profile completion page");
+assert.match(portalHtml,/Profile requests waiting for review/,"owner dashboard includes a profile review queue");
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
@@ -47,7 +51,9 @@ db.exec(`CREATE TABLE sfa_teachers(id TEXT PRIMARY KEY,name TEXT,phone TEXT,acti
   CREATE TABLE sfa_day_controls(day TEXT NOT NULL,target TEXT NOT NULL,enabled INTEGER NOT NULL,changed_at TEXT,PRIMARY KEY(day,target));
   CREATE TABLE sfa_portal_roster_snapshot(day TEXT NOT NULL,teacher_id TEXT NOT NULL,student_id TEXT NOT NULL,student_name TEXT NOT NULL,class_name TEXT NOT NULL,teacher_name TEXT NOT NULL,PRIMARY KEY(day,teacher_id,student_id));
   CREATE TABLE sfa_portal_attendance_audit(id INTEGER PRIMARY KEY,day TEXT NOT NULL,teacher_id TEXT NOT NULL,username TEXT NOT NULL,action TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-  CREATE TABLE sfa_outbound(message_key TEXT PRIMARY KEY,status TEXT NOT NULL);`);
+  CREATE TABLE sfa_outbound(message_key TEXT PRIMARY KEY,status TEXT NOT NULL);
+  CREATE TABLE sfa_guardians(student_id TEXT PRIMARY KEY,phone TEXT NOT NULL,approved_phone TEXT);
+  CREATE TABLE sfa_portal_student_profiles(student_id TEXT PRIMARY KEY,student_phone TEXT,guardian_name TEXT);`);
 db.prepare("INSERT INTO sfa_teachers VALUES(?,?,?,1),(?,?,?,1)").bind("t1","Teacher One",testPhone,"t2","Teacher Two","+92"+"300"+"000"+"002").run();
 db.prepare("INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1),('s3','Student Other Subject','9th','t1',1),('s4','Student Lower Class','8','t1',1)").run();
 const env={DB:db,SFA_OWNER_PASSWORD:"original-owner-password"};
@@ -80,6 +86,10 @@ const call=async(path,method="GET",user={role:"owner",username:"owner"},body={})
 };
 const dataCall=async(path,method,body)=>{
   const response=await handlePortalData(new Request("https://portal.test/portal/api/"+path,{method}),env,{role:"owner",username:"owner"},body);
+  return {status:response.status,data:await response.json()};
+};
+const profileCall=async(path,method,user,body={})=>{
+  const response=await handlePortalData(new Request("https://portal.test/portal/api/"+path,{method}),env,user,body);
   return {status:response.status,data:await response.json()};
 };
 db.sqlite.prepare("INSERT INTO sfa_portal_users(username,name,role,teacher_id,salt,password_hash,active) VALUES(?,?,?,?,?,?,1)")
@@ -176,12 +186,44 @@ assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",stude
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
-assert.deepEqual(roleAccess.data.features,{attendance:true,tests:true},"teacher access defaults to attendance and test marks without a student directory tab");
+assert.deepEqual(roleAccess.data.features,{attendance:true,tests:true,profile:true},"teacher access defaults to attendance, test marks and owner-reviewed profile completion");
 const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
 const teacherRosterData=await teacherRoster.json();
 assert.equal(teacherRosterData.students.length,3,"attendance roster remains limited to the signed-in teacher's assigned students");
 assert.equal(teacherRosterData.teachers.length,1,"teacher roster does not disclose the academy-wide staff directory");
 assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"students",enabled:true})).status,400,"owner cannot expose the student directory to teacher roles");
+assert.equal((await profileCall("profile","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,200,"teacher can load only their own profile form");
+const teacherProfileSubmit=await profileCall("profile","PUT",{role:"teacher",username:"teacher.one",teacherId:"t1"},{values:{phone:"+92"+"312"+"555"+"1212"}});
+assert.equal(teacherProfileSubmit.status,200,"teacher can submit a contact change for review");
+assert.equal(db.sqlite.prepare("SELECT phone FROM sfa_teachers WHERE id='t1'").get().phone,testPhone,"teacher profile submissions do not directly modify the official record");
+const repeatedTeacherRequest=await profileCall("profile","PUT",{role:"teacher",username:"teacher.one",teacherId:"t1"},{values:{phone:"+92"+"312"+"555"+"3434"}});
+assert.equal(repeatedTeacherRequest.data.requestId,teacherProfileSubmit.data.requestId,"resubmitting updates the single pending request instead of duplicating it");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_profile_requests WHERE role='teacher' AND profile_id='t1' AND status='pending'").get().count,1);
+assert.equal((await profileCall("profiles","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teachers cannot read the owner review queue");
+assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"field",role:"student",fieldKey:"guardianName",enabled:false,required:false})).status,200,"owner can disable a self-service profile field");
+assert.equal((await profileCall("profile","PUT",{role:"student",username:"student.one",studentId:"s1"},{values:{guardianName:"Should be blocked"}})).status,403,"disabled profile fields cannot be submitted directly through the API");
+assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"field",role:"student",fieldKey:"guardianName",enabled:true,required:true})).status,200,"owner can make a profile field required");
+assert.equal((await profileCall("profile","PUT",{role:"student",username:"student.one",studentId:"s1"},{values:{studentPhone:"+92"+"333"+"111"+"2222",guardianPhone:"+92"+"333"+"444"+"5555"}})).status,400,"required profile fields cannot be omitted");
+assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"field",role:"student",fieldKey:"guardianName",enabled:true,required:false})).status,200);
+const studentProfileSubmit=await profileCall("profile","PUT",{role:"student",username:"student.one",studentId:"s1"},{values:{studentPhone:studentTestPhone,guardianName:"Guardian One",guardianPhone:guardianTestPhone}});
+assert.equal(studentProfileSubmit.status,200,"student can submit contact and guardian details for owner review");
+const profileQueue=await profileCall("profiles","GET",{role:"owner",username:"owner"});
+assert.equal(profileQueue.status,200);
+assert.equal(profileQueue.data.requests.length,2,"owner review queue shows pending teacher and student profile changes");
+const studentRequest=profileQueue.data.requests.find(item=>item.role==="student");
+const editedApprovedValues={...studentRequest.changes,guardianName:"Guardian One Corrected"};
+const profileApproval=await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"review",requestId:studentRequest.id,decision:"approve",values:editedApprovedValues,note:"Confirmed with family"});
+assert.equal(profileApproval.status,200,"owner can edit and approve a submitted profile request");
+assert.equal(db.sqlite.prepare("SELECT guardian_name FROM sfa_portal_student_profiles WHERE student_id='s1'").get().guardian_name,"Guardian One Corrected","owner's correction is applied to official profile data");
+assert.equal(db.sqlite.prepare("SELECT student_phone FROM sfa_portal_student_profiles WHERE student_id='s1'").get().student_phone,studentTestPhone,"combined student profile edits are saved without overwriting one another");
+assert.equal(db.sqlite.prepare("SELECT approved_phone FROM sfa_guardians WHERE student_id='s1'").get().approved_phone,guardianTestPhone,"owner approval verifies and saves the guardian number");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_profile_audit WHERE request_id=? AND action='approve'").get(studentRequest.id).count,1,"profile approvals are audited");
+const teacherRequest=profileQueue.data.requests.find(item=>item.role==="teacher");
+assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"review",requestId:teacherRequest.id,decision:"reject",note:"Use academy contact"})).status,200,"owner can reject a profile request");
+assert.equal(db.sqlite.prepare("SELECT phone FROM sfa_teachers WHERE id='t1'").get().phone,testPhone,"rejected profile requests leave official records unchanged");
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"profile",enabled:false})).status,200,"owner can disable student profile completion");
+assert.equal((await profileCall("profile","GET",{role:"student",username:"student.one",studentId:"s1"})).status,403,"disabled profile access is also blocked by the server");
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"profile",enabled:true})).status,200,"owner can restore student profile completion");
 await call("owner","PUT",undefined,{action:"testPermission",teacherId:"t1",enabled:false});
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher)).status,403,"revoking one teacher does not grant access to another");
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"teacher.two",teacherId:"t2"})).status,200,"other permitted teachers retain access");
