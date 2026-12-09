@@ -9,6 +9,7 @@ const academicFail = (message, status) => { throw new AcademicError(message, sta
 const academicBind = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const academicJson = (value, status = 200) => Response.json(value, {status, headers:{"Cache-Control":"no-store"}});
 const owner = user => user.role === "owner";
+const roleFeatures = {teacher:["attendance","students","tests"],helper:["attendance"],student:["results"]};
 const validDate = value => {
   if (typeof value !== "string" || !/^20\d\d-\d\d-\d\d$/.test(value)) academicFail("Enter a valid test date.");
   const date = new Date(value + "T00:00:00Z");
@@ -65,6 +66,14 @@ INSERT INTO sfa_portal_academic_settings(setting_key,setting_value,updated_by) V
   ON CONFLICT(setting_key) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('student','results',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','attendance',1,'system')
+  ON CONFLICT(role,tab_id) DO NOTHING;
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('helper','attendance',1,'system')
+  ON CONFLICT(role,tab_id) DO NOTHING;
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','students',1,'system')
+  ON CONFLICT(role,tab_id) DO NOTHING;
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','tests',1,'system')
+  ON CONFLICT(role,tab_id) DO NOTHING;
 `;
 async function ensureSchema(db) {
   if (!schemaPromise) schemaPromise = Promise.resolve().then(async()=>{
@@ -74,13 +83,20 @@ async function ensureSchema(db) {
   }).catch(error => { schemaPromise = null; throw error; });
   return schemaPromise;
 }
-const permitted = async (db, user) => owner(user) || (user.role === "teacher" && Boolean(await academicBind(db,
-  "SELECT 1 FROM sfa_portal_teacher_permissions WHERE teacher_id=? AND permission='test_marks'", user.teacherId).first()));
+const permitted = async (db, user) => {
+  if(owner(user))return true;
+  if(user.role!=="teacher"||!(await portalFeatureAllowed(db,user,"tests")))return false;
+  return Boolean(await academicBind(db,"SELECT 1 FROM sfa_portal_teacher_permissions WHERE teacher_id=? AND permission='test_marks'",user.teacherId).first());
+};
 export async function portalFeatureAllowed(db,user,tabId){
   await ensureSchema(db);
   if(user.role==="owner")return true;
   const row=await academicBind(db,"SELECT enabled FROM sfa_portal_tab_settings WHERE role=? AND tab_id=?",user.role,tabId).first();
-  return row?Boolean(row.enabled):tabId==="attendance";
+  return row?Boolean(row.enabled):Boolean(roleFeatures[user.role]?.includes(tabId));
+}
+async function roleAccess(db,user){
+  const features=roleFeatures[user.role]||[];
+  return Object.fromEntries(await Promise.all(features.map(async feature=>[feature,await portalFeatureAllowed(db,user,feature)])));
 }
 
 async function testRoster(db, className, subjectId) {
@@ -300,10 +316,13 @@ async function ownerSettings(db, method, body, user) {
 
 export async function handlePortalAcademics(request,env,user,body){
   const url=new URL(request.url);
-  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/owner"&&url.pathname!=="/portal/api/tests/report") return null;
+  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/owner"&&url.pathname!=="/portal/api/tests/report"&&url.pathname!=="/portal/api/access") return null;
   try{
     await ensureSchema(env.DB);
-    if(url.pathname==="/portal/api/tests"){
+    if(url.pathname==="/portal/api/access"){
+      if(request.method!=="GET")return academicJson({error:"Method unavailable."},405);
+      return academicJson({features:owner(user)?{}:await roleAccess(env.DB,user),owner:owner(user)});
+    }else if(url.pathname==="/portal/api/tests"){
       if(request.method==="GET"){
         if(!(await permitted(env.DB,user))) return academicJson({error:"The owner has not granted test-mark access to this teacher."},403);
         return academicJson(await getTests(env.DB,url,user));

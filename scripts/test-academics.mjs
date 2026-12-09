@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { changeOwnerPassword, handlePortalAuth } from "../worker/src/portal/portal-auth.mjs";
 import { handlePortalAcademics } from "../worker/src/portal/portal-academics.mjs";
+import { handlePortalData } from "../worker/src/portal/portal-data.mjs";
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
@@ -59,6 +60,18 @@ await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s3",subj
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 const teacher={role:"teacher",username:"teacher.one",teacherId:"t1"};
+let roleAccess=await call("access","GET",teacher);
+assert.deepEqual(roleAccess.data.features,{attendance:true,students:true,tests:true},"teacher access is explicit and defaults to attendance, classwise directory and test tab");
+const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
+const teacherRosterData=await teacherRoster.json();
+assert.equal(teacherRosterData.students.length,4,"teacher directory lists students classwise across assigned teachers");
+assert.equal(teacherRosterData.teachers.length,2,"classwise directory resolves every assigned teacher name");
+await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"students",enabled:false});
+roleAccess=await call("access","GET",teacher);
+assert.equal(roleAccess.data.features.students,false,"owner can revoke teacher directory permission");
+const privateRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
+assert.equal((await privateRoster.json()).students.length,3,"without directory access a teacher roster stays limited to assigned students");
+await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"students",enabled:true});
 await call("owner","PUT",undefined,{action:"testPermission",teacherId:"t1",enabled:false});
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher)).status,403,"revoking one teacher does not grant access to another");
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"teacher.two",teacherId:"t2"})).status,200,"other permitted teachers retain access");
@@ -87,6 +100,7 @@ assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=8%27%
 assert.equal((await call("tests/report?from="+date+"&to="+date,"GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teachers cannot access owner reports");
 assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s1",username:"student.one",password:"student-secret-123",active:true})).status,200,"owner can create a student sign-in");
 const student={role:"student",username:"student.one",studentId:"s1"};
+assert.equal((await call("access","GET",student)).data.features.results,true,"student results access is represented in the role access API");
 const studentLogin=await handlePortalAuth(new Request("https://portal.test/portal/api/login",{method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username:"student.one",password:"student-secret-123"})}),env,async()=>new Response("{}"));
 assert.equal(studentLogin.status,200,"student can sign in with the owner-created credentials");
 assert.deepEqual((await studentLogin.json()).user,{username:"student.one",name:"Student One",role:"student",teacherId:null,studentId:"s1"});

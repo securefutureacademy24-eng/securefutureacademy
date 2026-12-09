@@ -78,13 +78,14 @@ async function getRoster(db, user) {
   }
 
   const teacherOnly = user.role === "teacher";
+  const teacherHasDirectory = teacherOnly && await portalFeatureAllowed(db,user,"students");
   const teachers = await bind(db, "SELECT id,name,active FROM sfa_teachers WHERE active=1"
-    + (teacherOnly ? " AND id=?" : "") + " ORDER BY name COLLATE NOCASE",
-    ...(teacherOnly ? [user.teacherId] : [])).all();
+    + (teacherOnly && !teacherHasDirectory ? " AND id=?" : "") + " ORDER BY name COLLATE NOCASE",
+    ...(teacherOnly && !teacherHasDirectory ? [user.teacherId] : [])).all();
   const students = await bind(db, `SELECT s.id,s.name,s.class_name,s.teacher_id,s.active
     FROM sfa_students s JOIN sfa_teachers t ON t.id=s.teacher_id AND t.active=1 WHERE s.active=1`
-    + (teacherOnly ? " AND s.teacher_id=?" : "") + " ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE",
-    ...(teacherOnly ? [user.teacherId] : [])).all();
+    + (teacherOnly && !teacherHasDirectory ? " AND s.teacher_id=?" : "") + " ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE",
+    ...(teacherOnly && !teacherHasDirectory ? [user.teacherId] : [])).all();
   return { teachers: teachers.results, students: students.results };
 }
 
@@ -344,8 +345,13 @@ export async function handlePortalData(request, env, user, body) {
     if (!user || !["owner","teacher","helper","student"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
     const academic = await handlePortalAcademics(request, env, user, body);
     if (academic) return academic;
-    if (user.role !== "owner" && ["roster","attendance"].includes(action) && !(await portalFeatureAllowed(db,user,"attendance"))) {
-      return json({error:"The owner has disabled this tab for your account."},403);
+    if (user.role !== "owner" && action === "attendance" && !(await portalFeatureAllowed(db,user,"attendance"))) {
+      return json({error:"The owner has disabled attendance access for your account."},403);
+    }
+    if (action === "roster" && user.role !== "owner") {
+      const canViewStudents=user.role==="teacher"&&await portalFeatureAllowed(db,user,"students");
+      const canTakeAttendance=(user.role==="teacher"||user.role==="helper")&&await portalFeatureAllowed(db,user,"attendance");
+      if(!canViewStudents&&!canTakeAttendance)return json({error:"The owner has disabled roster access for your account."},403);
     }
     if (action === "roster" && method === "GET") return json(await getRoster(db, user));
     if (url.pathname === "/portal/api/owner/password" && method === "PUT") {

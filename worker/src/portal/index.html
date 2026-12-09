@@ -48,6 +48,8 @@
     select{appearance:none;padding-right:2rem;background-image:linear-gradient(45deg,transparent 50%,#41625e 50%),linear-gradient(135deg,#41625e 50%,transparent 50%);background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;background-size:5px 5px;background-repeat:no-repeat}
     input[type=checkbox]{width:1.15rem;min-height:1.15rem;accent-color:var(--accent);margin:0;flex:none}
     .check{display:flex;gap:.55rem;align-items:flex-start}
+    .permission-cell{display:grid;gap:.45rem;min-width:10rem;justify-items:start}
+    .permission-cell .check{font-size:.84rem;line-height:1.35;white-space:normal}
     .button{border:1px solid #aebdd0;border-radius:8px;background:white;color:var(--ink);min-height:2.45rem;padding:.48rem .78rem;font-weight:650;font-size:.9rem;transition:background .16s ease,color .16s ease,border-color .16s ease,transform .16s ease,box-shadow .16s ease}
     .button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 12px #153b831a}
     .button:hover:not(:disabled){background:#edf5f2}
@@ -158,7 +160,7 @@
       ["tests", "Test marks"], ["results", "My results"], ["owner", "Owner controls"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
-    const state = { user: null, view: "attendance", roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
+    const state = { user: null, view: "attendance", access: {}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
     const isOwner = () => state.user?.role === "owner";
 
     function make(tag, props = {}, ...children) {
@@ -314,8 +316,14 @@
       };
     }
 
+    async function refreshAccess() {
+      const data=await request("/access");
+      state.access=data.features||{};
+    }
+
     function showLogin(initialError = "") {
       dialogRoot.replaceChildren();
+      state.access={};
       navigation.hidden = true;
       navigation.replaceChildren();
       identity.replaceChildren();
@@ -338,6 +346,7 @@
           });
           state.user = result.user || (await request("/session")).user;
           if (!state.user) throw new Error("Sign-in did not start a session. Please try again.");
+          await refreshAccess();
           if(state.user.role!=="student")await refreshRoster();
           state.teacherId = state.user.teacherId || "";
           navigate(state.user.role==="student"?"results":"attendance");
@@ -352,10 +361,13 @@
 
     function navigate(view) {
       const teacher = state.user?.role === "teacher";
+      const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      state.view = isOwner() ? view : student ? "results" : teacher && ["attendance","tests"].includes(view) ? view : "attendance";
-      navigation.hidden = !isOwner() && !teacher && !student;
-      const availableNav = isOwner() ? navItems : student ? navItems.filter(([id])=>id==="results") : navItems.filter(([id]) => ["attendance","tests"].includes(id));
+      const roleViews=teacher?["attendance","students","tests"]:helper?["attendance"]:student?["results"]:[];
+      const availableNav = isOwner() ? navItems : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
+      const allowedViews=new Set(availableNav.map(([id])=>id));
+      state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
+      navigation.hidden = !isOwner() && !availableNav.length;
       navigation.replaceChildren(make("nav", { class: "nav", "aria-label": "Attendance portal" },
         availableNav.map(([id, label]) => button(label, "", () => navigate(id), { "aria-current": state.view === id ? "page" : null }))));
       identity.replaceChildren(
@@ -365,10 +377,15 @@
           try { await request("/logout", "POST", {}); }
           finally {
             state.user = null;
+            state.access={};
             state.roster = { teachers: [], students: [], helpers: [] };
             showLogin();
           }
         }));
+      if(!availableNav.length){
+        main.replaceChildren(header("No portal sections available","The owner has not enabled any section for this account. Contact the academy owner."));
+        main.focus({preventScroll:true});return;
+      }
       ({ attendance: renderAttendance, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
         tests: renderTests, results: renderStudentResults, owner: renderOwnerControls }[state.view] || renderAttendance)();
@@ -567,6 +584,20 @@
     function renderStudents() {
       const roster = byName(state.roster.students);
       const search = textInput("search", "", { type: "search", placeholder: "Search by name or class" });
+      if(!isOwner()){
+        const rows=make("div",{class:"stack"});
+        main.replaceChildren(header("Student directory","Browse all active students by class. Teacher access is read-only and does not show contact details."),
+          make("div",{class:"stack"},field("Search students or classes",search),rows));
+        function updateDirectory(){
+          const term=search.value.trim().toLowerCase();
+          const matches=roster.filter(student=>!term||[student.name,student.class_name,teacherName(student.teacher_id)].some(value=>String(value||"").toLowerCase().includes(term)));
+          const groups=academyClasses.map(className=>[className,matches.filter(student=>student.class_name===className)]).filter(([,students])=>students.length);
+          rows.replaceChildren(...groups.map(([className,students])=>make("section",{class:"card stack"},make("h2",{},className+" · "+students.length+" students"),
+            table(["Student","Assigned teacher"],students.map(student=>[student.name,teacherName(student.teacher_id)]),"No students in this class."))));
+          if(!groups.length)rows.replaceChildren(make("div",{class:"card empty"},"No matching students."));
+        }
+        search.addEventListener("input",updateDirectory);updateDirectory();return;
+      }
       const teacher = dropdown("teacherId", teacherOptions(true, "All teachers"));
       const rows = make("div");
       const add = button("Add student", "primary", () => editStudent(), { disabled: !teachersFor().length });
@@ -944,23 +975,36 @@
           await request("/owner","PUT",{action:"subject",id:subject.id,name:subject.name,active:!subject.active});navigate("owner");
         }))]),"No subjects created yet.")));
         subjectForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/owner","PUT",{action:"subject",name:subjectInput.value});navigate("owner");}catch(error){showNote(status,error.message,"error");}});
-        const permissionRows=teachersFor(true).map(teacher=>[teacher.name,activePill(teacher.active),tickbox("Can enter and edit test marks","enabled",permissions.has(teacher.id),"Includes previous-date mark corrections."),button("Save access","small",async event=>{
+        const teacherPermissionRows=teachersFor(true).map(teacher=>[teacher.name,activePill(teacher.active),tickbox("Can enter and edit test marks","enabled",permissions.has(teacher.id),"Required in addition to the Teacher test-mark checkbox below. Previous dates are allowed."),button("Save approval","small",async event=>{
           const checkbox=event.currentTarget.closest("tr").querySelector("input[type=checkbox]");
           event.currentTarget.disabled=true;
-          try{await request("/owner","PUT",{action:"testPermission",teacherId:teacher.id,enabled:checkbox.checked});showNote(status,"Updated test-mark access for "+teacher.name,"success");}
+          try{await request("/owner","PUT",{action:"testPermission",teacherId:teacher.id,enabled:checkbox.checked});showNote(status,"Updated test-mark approval for "+teacher.name,"success");}
           catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
         })]);
-        const permissionTable=make("div",{class:"card stack"},make("h2",{},"Teacher permissions"),make("p",{class:"muted"},"Teacher attendance stays limited to today. Test permission is separate and can be granted to any number of teachers."),table(["Teacher","Status","Test-mark access","Action"],permissionRows,"No teachers yet."));
-        const tabRows=[["teacher","attendance","Teacher attendance",tabMap.get("teacher|attendance")??true],["helper","attendance","Helper attendance",tabMap.get("helper|attendance")??true],
-          ["student","results","Student results",tabMap.get("student|results")??true]].map(([role,tabId,label,enabled])=>[
-            role==="teacher"?"Teacher":role==="helper"?"Helper":"Student",label,tickbox("Enabled","enabled",enabled),button("Save tab access","small",async event=>{
-              const checkbox=event.currentTarget.closest("tr").querySelector("input[type=checkbox]");event.currentTarget.disabled=true;
-              try{await request("/owner","PUT",{action:"tab",role,tabId,enabled:checkbox.checked});
-                showNote(status,"Updated "+label.toLowerCase()+" access.","success");
-              }catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
-            })
-          ]);
-        const accessTable=make("div",{class:"card stack"},make("h2",{},"Tab access by staff role"),make("p",{class:"muted"},"These switches enforce tab access in the Worker API. Individual test-mark grants are managed by teacher below."),table(["Role","Tab","Access","Action"],tabRows,"No access rules."));
+        const permissionTable=make("div",{class:"card stack"},make("h2",{},"Per-teacher test-mark approvals"),make("p",{class:"muted"},"A teacher can enter marks only when the Teacher test-mark permission is enabled and this individual approval is checked."),table(["Teacher","Status","Test-mark permission","Action"],teacherPermissionRows,"No teachers yet."));
+        const permissionRows=[
+          {label:"Attendance submission",help:"Teachers can submit and correct today only. Helpers can submit for any active teacher.",roles:{teacher:["teacher","attendance","Submit or correct today's list"],helper:["helper","attendance","Submit for any teacher"]}},
+          {label:"Student directory",help:"Read-only classwise list of active student names and assigned teachers. Contact details and edits stay hidden.",roles:{teacher:["teacher","students","View all classes"]}},
+          {label:"Test-mark entry",help:"Teacher role access is required first; each teacher must also be approved individually below. Prior-date edits remain audited.",roles:{teacher:["teacher","tests","Open test marks"]}},
+          {label:"Student results",help:"Students see only their own test marks and filtered reports.",roles:{student:["student","results","View own results"]}}
+        ];
+        const roleCell=(row,role)=>{
+          const grant=row.roles[role];
+          if(!grant)return make("span",{class:"muted"},"Not available");
+          const [settingRole,tabId,permissionLabel]=grant,key=settingRole+"|"+tabId;
+          const checkbox=tickbox(permissionLabel,"enabled",tabMap.get(key)??true);
+          const save=button("Save","small",async event=>{
+            const saveButton=event.currentTarget,input=saveButton.parentElement.querySelector("input[type=checkbox]");saveButton.disabled=true;
+            try{await request("/owner","PUT",{action:"tab",role:settingRole,tabId,enabled:input.checked});tabMap.set(key,input.checked);showNote(status,"Saved "+permissionLabel.toLowerCase()+" permission.","success");}
+            catch(error){showNote(status,error.message,"error");}finally{saveButton.disabled=false;}
+          });
+          return make("div",{class:"permission-cell"},checkbox,save);
+        };
+        const accessRows=permissionRows.map(row=>[row.label,roleCell(row,"teacher"),roleCell(row,"helper"),roleCell(row,"student"),row.help]);
+        const accessTable=make("div",{class:"card stack"},make("h2",{},"Role permissions"),make("p",{class:"muted"},"These checkboxes control both navigation and server access. Uncheck a permission to block it for that role. Test marks also need separate teacher-by-teacher approval."),
+          table(["Portal capability","Teacher","Helper","Student","What access allows"],accessRows,"No role permissions."),
+          make("div",{class:"card stack"},make("h3",{},"Owner-only capabilities"),make("p",{class:"muted"},"Only the Owner can use these sensitive controls; staff and student checkboxes cannot grant them."),
+            make("ul",{},["Teacher/helper accounts and credentials","Student records, guardian contacts, and enrollment changes","Attendance reports and school-day controls","Parent SMS/WhatsApp settings and outbound activity","Portal permissions, subject lists, student sign-ins, and owner password"].map(item=>make("li",{},item)))));
         const students=settings.students;
         const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Student subject enrollment and sign-ins"),make("p",{class:"muted"},"Only students enrolled in the selected subject are included in tests. Student sign-ins can view only their own marks and reports."),table(["Student","Class","Assigned subjects","Student login","Actions"],students.filter(s=>["Pre 9th","9th","10th","11th","12th","Extra"].includes(s.className)).map(student=>[
           student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",make("div",{class:"actions"},button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings)),button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student)))
@@ -1248,6 +1292,7 @@
     try {
       state.user = (await request("/session")).user || null;
       if (state.user) {
+        await refreshAccess();
         if(state.user.role!=="student")await refreshRoster();
         state.teacherId = state.user.teacherId || "";
         navigate(state.user.role==="student"?"results":"attendance");

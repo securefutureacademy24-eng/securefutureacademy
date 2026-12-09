@@ -28,6 +28,14 @@ CREATE TABLE IF NOT EXISTS sfa_portal_tab_settings (
   PRIMARY KEY(role,tab_id)
 );
 
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES
+  ('teacher','attendance',1,'system'),
+  ('helper','attendance',1,'system'),
+  ('teacher','students',1,'system'),
+  ('teacher','tests',1,'system'),
+  ('student','results',1,'system')
+ON CONFLICT(role,tab_id) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS sfa_portal_tests (
   id TEXT PRIMARY KEY,
   test_date TEXT NOT NULL,
