@@ -67,7 +67,11 @@ INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('stud
   ON CONFLICT(role,tab_id) DO NOTHING;
 `;
 async function ensureSchema(db) {
-  if (!schemaPromise) schemaPromise = Promise.resolve().then(()=>db.exec(schema)).catch(error => { schemaPromise = null; throw error; });
+  if (!schemaPromise) schemaPromise = Promise.resolve().then(async()=>{
+    for (const statement of schema.split(";").map(value=>value.trim()).filter(Boolean)) {
+      await db.prepare(statement).run();
+    }
+  }).catch(error => { schemaPromise = null; throw error; });
   return schemaPromise;
 }
 const permitted = async (db, user) => owner(user) || (user.role === "teacher" && Boolean(await academicBind(db,

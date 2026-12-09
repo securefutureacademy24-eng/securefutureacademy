@@ -11,9 +11,10 @@ class BoundStatement {
   run() { const result=this.db.prepare(this.sql).run(...this.values); return {meta:{changes:Number(result.changes)}}; }
 }
 class LocalD1 {
-  constructor() { this.sqlite=new DatabaseSync(":memory:"); }
+  constructor() { this.sqlite=new DatabaseSync(":memory:"); this.rejectExec=false; }
   prepare(sql) { return new BoundStatement(this.sqlite,sql); }
   exec(sql) {
+    if(this.rejectExec) throw new Error("D1 exec is unavailable in this test");
     assert.ok(sql.trimEnd().endsWith(";"),"D1 exec statements must end with a semicolon");
     this.sqlite.exec(sql);
   }
@@ -33,6 +34,7 @@ db.exec(`CREATE TABLE sfa_teachers(id TEXT PRIMARY KEY,name TEXT,active INTEGER)
   INSERT INTO sfa_teachers VALUES('t1','Teacher One',1),('t2','Teacher Two',1);
   INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1),('s3','Student Other Subject','9th','t1',1),('s4','Student Lower Class','8','t1',1);`);
 const env={DB:db,SFA_OWNER_PASSWORD:"original-owner-password"};
+db.rejectExec=true;
 const ownerLogin=await handlePortalAuth(new Request("https://portal.test/portal/api/login",{
   method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username:"owner",password:"original-owner-password"})
 }),env,async()=>new Response("{}"));
