@@ -5,6 +5,9 @@ const source = await fs.readFile(new URL("../dist/_worker.js", import.meta.url),
 const page = await fs.readFile(new URL("../dist/index.html", import.meta.url), "utf8");
 assert.ok(page.includes('const academySignature = "data:image/png;base64,'), "Pages output embeds the supplied academy signature");
 assert.ok(!page.includes("{{ACADEMY_SIGNATURE}}"), "Pages output has no unresolved signature marker");
+assert.ok(page.includes('["conversation", "Message the owner"]'), "students see one clear owner-message tab");
+assert.ok(page.includes('["inbox", "Student conversations"]'), "owners see the matching conversation inbox tab");
+assert.ok(!page.includes('"Messages to owner"') && !page.includes('"Student inbox"'), "the same conversation is not presented as two confusing feature names");
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(source).toString("base64");
 const { default: worker } = await import(moduleUrl);
 const assets = {

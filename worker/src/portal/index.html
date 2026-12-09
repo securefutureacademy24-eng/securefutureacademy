@@ -169,7 +169,7 @@
       ["attendance", "Attendance"], ["teachers", "Teachers"], ["students", "Students"],
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
       ["tests", "Test marks"], ["results", "My results"], ["learning", "Learning materials"],
-      ["conversation", "Messages to owner"], ["inbox", "Student inbox"], ["owner", "Owner controls"]
+      ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
     const state = { user: null, view: "attendance", access: {}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
@@ -388,7 +388,7 @@
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
       navigation.hidden = !isOwner() && !availableNav.length;
       navigation.replaceChildren(make("nav", { class: "nav", "aria-label": "Attendance portal" },
-        availableNav.map(([id, label]) => button(isOwner()&&id==="inbox"?"Student conversations":!isOwner()&&id==="conversation"?"Message the owner":label, "", () => navigate(id), { "aria-current": state.view === id ? "page" : null }))));
+        availableNav.map(([id, label]) => button(label, "", () => navigate(id), { "aria-current": state.view === id ? "page" : null }))));
       identity.replaceChildren(
         make("span", {}, state.user.name + " · " + (roles[state.user.role] || "")),
         button("Sign out", "small", async event => {
@@ -1052,8 +1052,8 @@
       }catch(error){showNote(status,error.message,"error");}
     }
 
-    async function renderThread(container,studentId,isOwnerView){
-      const status=note(),thread=make("div",{class:"stack"});container.replaceChildren(header(isOwnerView?"Student conversation":"Messages to owner",isOwnerView?"Private messages from this student.":"Send a private message to the academy owner."),status,thread);
+    async function renderThread(container,studentId,isOwnerView,studentName=""){
+      const status=note(),thread=make("div",{class:"stack"});container.replaceChildren(header(isOwnerView?"Conversation with "+studentName:"Message the owner",isOwnerView?"Private messages between the owner and this student.":"Send a message or attach a file. Owner replies appear here."),status,thread);
       try{
         const query=isOwnerView?"?studentId="+encodeURIComponent(studentId):"";
         const result=await request("/messages"+query);
@@ -1063,7 +1063,7 @@
         const form=make("form",{class:"card stack"},field("Message",make("textarea",{name:"text",rows:"3",maxlength:"4000",placeholder:"Write a message…"})),
           field("Attach a file (optional)",make("input",{type:"file",name:"file",accept:".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx"})),
           make("p",{class:"muted"},"Files must be 1 MB or smaller."),make("button",{type:"submit",class:"button primary"},"Send message"));
-        form.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(form);if(isOwnerView)f.set("studentId",studentId);const file=f.get("file");if(!(file instanceof File)||!file.size)f.delete("file");try{await uploadRequest("/messages",f);await renderThread(container,studentId,isOwnerView);}catch(error){showNote(status,error.message,"error");}});
+        form.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(form);if(isOwnerView)f.set("studentId",studentId);const file=f.get("file");if(!(file instanceof File)||!file.size)f.delete("file");try{await uploadRequest("/messages",f);await renderThread(container,studentId,isOwnerView,studentName);}catch(error){showNote(status,error.message,"error");}});
         thread.append(form);thread.scrollTop=thread.scrollHeight;
       }catch(error){showNote(status,error.message,"error");}
     }
@@ -1071,15 +1071,15 @@
     async function renderStudentConversation(){if(isOwner())return renderStudentInbox();await renderThread(main,state.user.studentId,false);}
     async function renderStudentInbox(){
       const status=note(),list=make("div",{class:"stack"}),thread=make("div",{class:"stack"});
-      main.replaceChildren(header("Student inbox","Review and reply to private student conversations."),status,make("div",{class:"grid-two"},list,thread));
+      main.replaceChildren(header("Student conversations","Review and reply to private student conversations. Each student can read only their own thread."),status,make("div",{class:"grid-two"},list,thread));
       try{
         const result=await request("/conversations");
         if(!result.conversations.length)list.append(make("div",{class:"card empty"},"No student messages yet."));
         for(const item of result.conversations){
-          const open=button(item.name+(item.unread?" · "+item.unread+" unread":""),"",()=>renderThread(thread,item.studentId,true));
+          const open=button(item.name+(item.unread?" · "+item.unread+" unread":""),"",()=>renderThread(thread,item.studentId,true,item.name));
           list.append(make("article",{class:"card stack"},make("strong",{},item.name+" · "+item.className),item.lastMessage&&make("p",{class:"muted"},item.lastMessage),open));
         }
-        if(result.conversations.length)await renderThread(thread,result.conversations[0].studentId,true);
+        if(result.conversations.length)await renderThread(thread,result.conversations[0].studentId,true,result.conversations[0].name);
       }catch(error){showNote(status,error.message,"error");}
     }
 
