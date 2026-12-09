@@ -131,7 +131,8 @@
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
     @media print{@page{size:A4 portrait;margin:10mm}body>*{display:none!important}#print-root{display:block!important;position:static!important;color:#111;background:#fff;font:12pt/1.4 Georgia,serif;padding:0}#print-root .academic-report-sheet{width:auto;min-height:268mm;padding:5mm 4mm 22mm;border:0;box-shadow:none;break-after:page;page-break-after:always}#print-root .academic-report-sheet:last-child{break-after:auto;page-break-after:auto}#print-root .academic-report-head{gap:12px;padding-bottom:10px;margin-bottom:12px}#print-root .academic-report-head img{width:22mm;height:22mm}#print-root .academic-report-head h1{font-size:19pt}#print-root .academic-report-head p{font-size:10pt}#print-root .academic-report-title{font-size:15pt}#print-root .academic-report-meta{font-size:9pt}#print-root .academic-report-table{font-size:8pt}#print-root .academic-report-table th,#print-root .academic-report-table td{padding:4px 5px}#print-root .academic-report-footer{left:4mm;right:4mm;bottom:5mm}#print-root img{object-fit:cover}}
     @media(max-width:39rem){
-      .grid-two,.academic-report-summary{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+      .grid-two{grid-template-columns:minmax(0,1fr)}
+      .academic-report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
       .academic-report-sheet{padding:24px 18px 90px}
       .top-inner{align-items:flex-start}
       .identity{gap:.35rem}

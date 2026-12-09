@@ -9,6 +9,8 @@ assert.ok(page.includes('["conversation", "Message the owner"]'), "students see 
 assert.ok(page.includes('["inbox", "Student conversations"]'), "owners see the matching conversation inbox tab");
 assert.ok(!page.includes('"Messages to owner"') && !page.includes('"Student inbox"'), "the same conversation is not presented as two confusing feature names");
 assert.ok(page.includes('button("Move up"') && page.includes('button("Move down"'), "owner can reorder student learning sections");
+assert.ok(page.includes('.grid-two{grid-template-columns:minmax(0,1fr)}'), "two-pane views stack on narrow mobile screens");
+assert.ok(page.includes('.academic-report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}'), "report summary cards remain a compact two-column layout on mobile");
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(source).toString("base64");
 const { default: worker } = await import(moduleUrl);
 const assets = {
