@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { changeOwnerPassword, handlePortalAuth } from "../worker/src/portal/portal-auth.mjs";
 import { handlePortalAcademics } from "../worker/src/portal/portal-academics.mjs";
 import { handlePortalData } from "../worker/src/portal/portal-data.mjs";
 import { handlePortalLearning } from "../worker/src/portal/portal-learning.mjs";
+
+const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
+assert.match(portalHtml,/testStudents=students\.filter\(student=>testClassNames\.includes\(student\.className\)\)/,"test subject enrollment is limited to approved test-session classes");
+assert.match(portalHtml,/studentAccounts=.*?students\.map\(student=>/s,"the owner has a separate student-account list covering every class");
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
@@ -114,6 +119,7 @@ assert.equal(result.status,200);
 const subject=(await call("owner")).data.subjects[0];
 for(const studentId of ["s1","s2"]) assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId,subjectIds:[subject.id]})).status,200);
 await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s3",subjectIds:[]});
+assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s4",subjectIds:[subject.id]})).status,400,"the API prevents non-test-session students from receiving test subjects");
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
@@ -164,6 +170,7 @@ assert.ok(listing.data.audit.some(row=>row.changeType==="attendance"&&row.studen
 const absenceReport=await call("tests/report?from="+date+"&to="+date+"&studentId=s1");
 assert.equal(absenceReport.data.rows[0].absent,true,"student and owner reports carry absent status separately from a zero mark");
 assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s1",username:"student.one",password:"student-secret-123",active:true})).status,200,"owner can create a student sign-in");
+assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s4",username:"student.lower",password:"student-secret-123",active:true})).status,200,"owner can create student sign-ins for students outside test-session classes");
 const student={role:"student",username:"student.one",studentId:"s1"};
 assert.equal((await call("access","GET",student)).data.features.results,true,"student results access is represented in the role access API");
 assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"attendance",enabled:true})).status,400,"owner role settings cannot assign features outside a role's allowed capability list");

@@ -288,6 +288,7 @@ async function ownerSettings(db, method, body, user) {
       academicBind(db,"SELECT role,tab_id AS tabId,enabled FROM sfa_portal_tab_settings ORDER BY role,tab_id").all(),
       academicBind(db,`SELECT s.id,s.name,s.class_name AS className,group_concat(ss.subject_id) AS subjectIds
         FROM sfa_students s LEFT JOIN sfa_portal_student_subjects ss ON ss.student_id=s.id
+        WHERE s.active=1
         GROUP BY s.id ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE`).all(),
       academicBind(db,"SELECT student_id AS studentId,username,active FROM sfa_portal_student_users").all(),
       academicBind(db,"SELECT setting_value FROM sfa_portal_academic_settings WHERE setting_key='pass_percent'").first()
@@ -321,8 +322,9 @@ async function ownerSettings(db, method, body, user) {
   }
   if(action==="studentSubjects"){
     if(typeof body.studentId!=="string"||!Array.isArray(body.subjectIds)||body.subjectIds.length>100) academicFail("Student subject selection is invalid.");
-    const student=await academicBind(db,"SELECT id FROM sfa_students WHERE id=?",body.studentId).first();
+    const student=await academicBind(db,"SELECT id,class_name AS className FROM sfa_students WHERE id=?",body.studentId).first();
     if(!student) academicFail("Student not found.",404);
+    if(!eligibleClasses.includes(student.className)) academicFail("Test subjects can only be assigned to Extra and Pre 9th through 12th students.");
     const ids=[...new Set(body.subjectIds)];
     if(ids.some(id=>typeof id!=="string")) academicFail("Select valid subjects.");
     const allowed=await academicBind(db,`SELECT id FROM sfa_portal_subjects WHERE active=1 AND id IN (${ids.map(()=>"?").join(",")||"NULL"})`,...ids).all();

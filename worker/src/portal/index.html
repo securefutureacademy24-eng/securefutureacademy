@@ -1195,9 +1195,14 @@
           make("div",{class:"card stack"},make("h3",{},"Owner-only capabilities"),make("p",{class:"muted"},"Only the Owner can use these sensitive controls; staff and student checkboxes cannot grant them."),
             make("ul",{},["Teacher/helper accounts and credentials","Student records, guardian contacts, and enrollment changes","Attendance reports and school-day controls","Parent SMS/WhatsApp settings and outbound activity","Portal permissions, subject lists, student sign-ins, and owner password"].map(item=>make("li",{},item)))));
         const students=settings.students;
-        const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Student subject enrollment and sign-ins"),make("p",{class:"muted"},"Only students enrolled in the selected subject are included in tests. Student sign-ins can view only their own marks and reports."),table(["Student","Class","Assigned subjects","Student login","Actions"],students.filter(s=>["Pre 9th","9th","10th","11th","12th","Extra"].includes(s.className)).map(student=>[
-          student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",make("div",{class:"actions"},button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings)),button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student)))
+        const testClassNames=["Pre 9th","9th","10th","11th","12th","Extra"];
+        const testStudents=students.filter(student=>testClassNames.includes(student.className));
+        const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Test-session subject enrollment"),make("p",{class:"muted"},"Only Extra and Pre 9th through 12th students can be enrolled in test subjects. A student appears in a test only for subjects assigned to that student."),table(["Student","Class","Assigned subjects","Actions"],testStudents.map(student=>[
+          student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings))
         ]),"No test-session students found."));
+        const studentAccounts=make("div",{class:"card stack"},make("h2",{},"Student portal accounts"),make("p",{class:"muted"},"Create or manage sign-ins for active students in every class. Each student account can view only that student's own marks, reports, and class learning materials."),table(["Student","Class","Student login","Actions"],students.map(student=>[
+          student.name,student.className,student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student))
+        ]),"No students found."));
         const passForm=make("form",{class:"toolbar card"},make("div",{class:"stack"},make("h2",{},"Test pass threshold"),make("p",{class:"muted"},"Student dashboards count a result as passed when its percentage is at or above this threshold; lower results count as poor."),field("Passing percentage",textInput("value",String(settings.passPercent||50),{type:"number",min:"1",max:"100",step:"0.1",required:true})),make("button",{type:"submit",class:"button primary"},"Save threshold")));
         passForm.addEventListener("submit",async event=>{event.preventDefault();try{const result=await request("/owner","PUT",{action:"passPercent",value:Number(new FormData(passForm).get("value"))});showNote(status,"Student pass threshold set to "+result.passPercent+"%.","success");}catch(error){showNote(status,error.message,"error");}});
         const dayStats=academyClasses.map(className=>[className,state.roster.students.filter(student=>student.active&&student.class_name===className).length]);
@@ -1211,7 +1216,7 @@
           await request("/owner/password","PUT",{currentPassword:values.get("currentPassword"),newPassword:values.get("newPassword")});
           state.user=null;state.roster={teachers:[],students:[],helpers:[]};showLogin("Password changed. Sign in again with your new password.");
         }catch(error){showNote(status,error.message,"error");}});
-        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,passForm,passwordForm);
+        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,studentAccounts,passForm,passwordForm);
       }catch(error){showNote(status,error.message,"error");}
     }
 
