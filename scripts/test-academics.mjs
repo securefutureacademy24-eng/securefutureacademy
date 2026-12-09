@@ -114,6 +114,11 @@ assert.equal(absenceReport.data.rows[0].absent,true,"student and owner reports c
 assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s1",username:"student.one",password:"student-secret-123",active:true})).status,200,"owner can create a student sign-in");
 const student={role:"student",username:"student.one",studentId:"s1"};
 assert.equal((await call("access","GET",student)).data.features.results,true,"student results access is represented in the role access API");
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"attendance",enabled:true})).status,400,"owner role settings cannot assign features outside a role's allowed capability list");
+await db.prepare("INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('student','attendance',1,'corrupt-test')").run();
+const unauthorizedAttendance=await handlePortalData(new Request("https://portal.test/portal/api/attendance?date="+date+"&teacherId=t1"),env,student,{});
+assert.equal(unauthorizedAttendance.status,403,"a stray or corrupted setting cannot grant students attendance API access");
+await db.prepare("DELETE FROM sfa_portal_tab_settings WHERE role='student' AND tab_id='attendance'").run();
 const studentLogin=await handlePortalAuth(new Request("https://portal.test/portal/api/login",{method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username:"student.one",password:"student-secret-123"})}),env,async()=>new Response("{}"));
 assert.equal(studentLogin.status,200,"student can sign in with the owner-created credentials");
 assert.deepEqual((await studentLogin.json()).user,{username:"student.one",name:"Student One",role:"student",teacherId:null,studentId:"s1"});

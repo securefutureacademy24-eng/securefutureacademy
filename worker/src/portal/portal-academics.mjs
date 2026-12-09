@@ -101,6 +101,7 @@ const permitted = async (db, user) => {
 export async function portalFeatureAllowed(db,user,tabId){
   await ensureSchema(db);
   if(user.role==="owner")return true;
+  if(!roleFeatures[user.role]?.includes(tabId))return false;
   const row=await academicBind(db,"SELECT enabled FROM sfa_portal_tab_settings WHERE role=? AND tab_id=?",user.role,tabId).first();
   return row?Boolean(row.enabled):Boolean(roleFeatures[user.role]?.includes(tabId));
 }
@@ -314,7 +315,7 @@ async function ownerSettings(db, method, body, user) {
     return {saved:true};
   }
   if(action==="tab"){
-    if(!["teacher","helper","student"].includes(body.role)||typeof body.tabId!=="string"||! /^[a-z][a-z0-9_-]{1,40}$/.test(body.tabId)||typeof body.enabled!=="boolean") academicFail("Choose a valid role, tab and access setting.");
+    if(!["teacher","helper","student"].includes(body.role)||typeof body.tabId!=="string"||! /^[a-z][a-z0-9_-]{1,40}$/.test(body.tabId)||!roleFeatures[body.role]?.includes(body.tabId)||typeof body.enabled!=="boolean") academicFail("Choose a valid role, tab and access setting.");
     await academicBind(db,"INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES(?,?,?,?) ON CONFLICT(role,tab_id) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",body.role,body.tabId,Number(body.enabled),user.username||user.name).run();
     return {saved:true};
   }
