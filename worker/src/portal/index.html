@@ -126,6 +126,7 @@
     .wide{grid-column:1 / -1}
     .spacer{height:.25rem}
     .site-footer{max-width:75rem;margin:auto;padding:1.15rem clamp(1rem,4vw,2rem) 1.8rem;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;color:var(--muted);font-size:.84rem}
+    .announcement-body{white-space:pre-wrap;overflow-wrap:anywhere}
     .report-tools{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
     .owner-list-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.65rem;align-items:end}
     .report-preview-list{display:grid;gap:1rem;justify-items:center}
@@ -210,7 +211,7 @@
       ["attendance", "Attendance"], ["teachers", "Teachers"], ["students", "Students"],
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
       ["tests", "Test marks"], ["results", "My results"], ["learning", "Learning materials"], ["profile", "My profile"],
-      ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"]
+      ["announcements", "Announcements"], ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
     const state = { user: null, view: "attendance", access: {}, policies:{}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
@@ -443,7 +444,7 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","tests","profile"]:helper?["attendance"]:student?["results","learning","conversation","profile"]:[];
+      const roleViews=teacher?["attendance","tests","profile","announcements"]:helper?["attendance","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
       const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
@@ -472,7 +473,7 @@
       }
       ({ attendance: renderAttendance, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
-        tests: renderTests, results: renderStudentResults, learning: renderLearning, profile:renderProfile, conversation: renderStudentConversation,
+        tests: renderTests, results: renderStudentResults, learning: renderLearning, profile:renderProfile, announcements:renderAnnouncements, conversation: renderStudentConversation,
         inbox: renderStudentInbox, owner: renderOwnerControls }[state.view] || renderAttendance)();
       main.focus({ preventScroll: true });
     }
@@ -1224,6 +1225,45 @@
       }catch(error){showNote(status,error.message,"error");}
     }
 
+    function editAnnouncement(item=null){
+      const audiences=[["all","Everyone"],["teacher","Teachers"],["helper","Helpers"],["student","Students"]];
+      modal(item?"Edit announcement":"New announcement",[
+        field("Title",textInput("title",item?.title||"",{required:true,maxlength:"120"})),
+        field("Audience",dropdown("audience",audiences,item?.audience||"all")),
+        field("Student class (only for student audience)",dropdown("className",[["*","All classes"],...academyClasses.map(name=>[name,name])],item?.className||"*")),
+        field("Starts on",textInput("startsOn",item?.startsOn||today(),{type:"date",required:true})),
+        field("Ends on (optional)",textInput("endsOn",item?.endsOn||"",{type:"date"})),
+        field("Message",make("textarea",{name:"body",rows:"5",maxlength:"4000",required:true}),"Shown only inside the portal. Keep it clear and suitable for students."),
+        tickbox("Active and visible during its dates","active",item?Boolean(item.active):true)
+      ],async form=>{
+        await request("/announcements","PUT",{action:"save",...optional("id",item?.id),title:value(form,"title"),body:value(form,"body"),audience:value(form,"audience"),className:value(form,"className"),startsOn:value(form,"startsOn"),endsOn:value(form,"endsOn"),active:form.has("active")});
+      });
+    }
+
+    async function renderAnnouncements(){
+      const status=note(),items=make("div",{class:"stack"});
+      main.replaceChildren(header(isOwner()?"Announcements":"Academy announcements",isOwner()?"Write in-portal notices, choose who sees them, schedule them, and archive or restore them.":"Read academy notices selected for your account.",isOwner()?button("New announcement","primary",()=>editAnnouncement()):null),status,items);
+      try{
+        const result=await request("/announcements");
+        if(isOwner()){
+          items.replaceChildren(table(["Title","Audience","Dates","Read","Status","Actions"],result.announcements.map(item=>[
+            item.title,(item.audience==="all"?"Everyone":roles[item.audience])+(item.audience==="student"&&item.className!=="*"?" · "+item.className:""),
+            displayDate(item.startsOn)+(item.endsOn?" – "+displayDate(item.endsOn):" · no end date"),item.readCount,activePill(item.active),
+            make("div",{class:"actions"},button("Edit","small",()=>editAnnouncement(item)),button(item.active?"Archive":"Restore",item.active?"danger small":"small",async()=>{
+              try{await request("/announcements","PUT",{action:"save",id:item.id,title:item.title,body:item.body,audience:item.audience,className:item.className,startsOn:item.startsOn,endsOn:item.endsOn||"",active:!item.active});navigate("announcements");}
+              catch(error){showNote(status,error.message,"error");}
+            }))
+          ]),"No announcements have been created."));
+          return;
+        }
+        const cards=result.announcements.map(item=>make("article",{class:"card stack"},
+          make("div",{class:"actions"},make("h2",{},item.title),pill(item.isRead?"Read":"New",item.isRead?"":"good")),
+          make("p",{class:"announcement-body"},item.body),make("p",{class:"muted"},"Starts "+displayDate(item.startsOn)+(item.endsOn?" · through "+displayDate(item.endsOn):"")),
+          !item.isRead?button("Mark as read","small",async event=>{event.currentTarget.disabled=true;try{await request("/announcements","PUT",{action:"read",id:item.id});await renderAnnouncements();}catch(error){event.currentTarget.disabled=false;showNote(status,error.message,"error");}}):null));
+        items.replaceChildren(...(cards.length?cards:[make("div",{class:"card empty"},"There are no current announcements for your account.")]));
+      }catch(error){showNote(status,error.message,"error");}
+    }
+
     async function renderProfile(){
       const status=note(),content=make("div",{class:"stack"});
       main.replaceChildren(header("My profile","Review your academy details and request corrections from the owner."),status,content);
@@ -1292,7 +1332,8 @@
           {label:"Student results",help:"Students see only their own test marks and filtered reports.",roles:{student:["student","results","View own results"]}},
           {label:"Learning materials",help:"Students can view resources assigned to their class. The owner manages sections, links and uploaded files.",roles:{student:["student","learning","Open class learning materials"]}},
           {label:"Messages with owner",help:"Students can privately message the owner and share small files. The owner can review and reply to every student thread.",roles:{student:["student","conversation","Message the owner and share files"]}},
-          {label:"Profile completion",help:"Teachers and students can request contact-detail corrections. The owner reviews before official records change.",roles:{teacher:["teacher","profile","Submit profile changes"],student:["student","profile","Submit profile changes"]}}
+          {label:"Profile completion",help:"Teachers and students can request contact-detail corrections. The owner reviews before official records change.",roles:{teacher:["teacher","profile","Submit profile changes"],student:["student","profile","Submit profile changes"]}},
+          {label:"Announcements",help:"Teachers, helpers, and students can read notices selected by the owner. Read status is tracked per account.",roles:{teacher:["teacher","announcements","Read announcements"],helper:["helper","announcements","Read announcements"],student:["student","announcements","Read announcements"]}}
         ];
         const roleCell=(row,role)=>{
           const grant=row.roles[role];

@@ -20,6 +20,7 @@ function json(value, status = 200) {
 let attendancePolicySchema;
 let studentLeaveSchema;
 let profileWorkflowSchema;
+let announcementsSchema;
 const profileFieldCatalog={
   teacher:{phone:"Contact phone"},
   student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone"}
@@ -177,6 +178,80 @@ async function ownProfile(db,user,method,body){
     ON CONFLICT(role,profile_id) WHERE status='pending' DO UPDATE SET changes_json=excluded.changes_json,submitted_at=CURRENT_TIMESTAMP`,idRequest,user.role,id,JSON.stringify(changes)).run();
   const pending=await bind(db,"SELECT id FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status='pending'",user.role,id).first();
   return {submitted:true,requestId:pending.id,pending:changes};
+}
+
+async function ensureAnnouncementsSchema(db){
+  if(!announcementsSchema)announcementsSchema=Promise.resolve().then(async()=>{
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_announcements(id TEXT PRIMARY KEY,title TEXT NOT NULL,body TEXT NOT NULL,audience TEXT NOT NULL CHECK(audience IN ('all','teacher','helper','student')),class_name TEXT NOT NULL DEFAULT '*',starts_on TEXT NOT NULL,ends_on TEXT,active INTEGER NOT NULL CHECK(active IN (0,1)),created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_announcements_visible ON sfa_portal_announcements(active,starts_on,ends_on,audience,class_name)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_announcement_reads(announcement_id TEXT NOT NULL REFERENCES sfa_portal_announcements(id),role TEXT NOT NULL,user_id TEXT NOT NULL,read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(announcement_id,role,user_id))").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_announcement_reads_user ON sfa_portal_announcement_reads(role,user_id,read_at DESC)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_announcement_audit(id INTEGER PRIMARY KEY,announcement_id TEXT NOT NULL,action TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_announcement_audit_id ON sfa_portal_announcement_audit(announcement_id,changed_at DESC)").run();
+  }).catch(error=>{announcementsSchema=null;throw error;});
+  return announcementsSchema;
+}
+function announcementText(value,label,max,optional=false){
+  const clean=typeof value==="string"?value.trim().replace(/\r\n?/g,"\n"):"";
+  if((!optional&&!clean)||clean.length>max||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(clean))fail(label+" is required and must be "+max+" characters or fewer.");
+  return clean;
+}
+async function portalAnnouncements(db,user,method,body){
+  await ensureAnnouncementsSchema(db);
+  if(method==="GET"){
+    if(user.role!=="owner"&&!(await portalFeatureAllowed(db,user,"announcements")))fail("The owner has disabled announcements for your account.",403);
+    if(user.role==="owner"){
+      const rows=await bind(db,`SELECT a.id,a.title,a.body,a.audience,a.class_name AS className,a.starts_on AS startsOn,a.ends_on AS endsOn,a.active,a.created_at AS createdAt,a.updated_at AS updatedAt,a.updated_by AS updatedBy,
+        (SELECT COUNT(*) FROM sfa_portal_announcement_reads r WHERE r.announcement_id=a.id) AS readCount
+        FROM sfa_portal_announcements a ORDER BY a.active DESC,a.starts_on DESC,a.updated_at DESC LIMIT 500`).all();
+      return {owner:true,announcements:rows.results};
+    }
+    const userId=user.role==="teacher"?user.teacherId:user.role==="student"?user.studentId:user.username;
+    let className="";
+    if(user.role==="student")className=(await bind(db,"SELECT class_name FROM sfa_students WHERE id=? AND active=1",user.studentId).first())?.class_name||"";
+    const today=dayInPakistan().slice(0,10);
+    const rows=await bind(db,`SELECT a.id,a.title,a.body,a.audience,a.class_name AS className,a.starts_on AS startsOn,a.ends_on AS endsOn,
+        COALESCE(r.read_at IS NOT NULL,0) AS isRead
+      FROM sfa_portal_announcements a LEFT JOIN sfa_portal_announcement_reads r
+        ON r.announcement_id=a.id AND r.role=? AND r.user_id=?
+      WHERE a.active=1 AND a.starts_on<=? AND (a.ends_on IS NULL OR a.ends_on>=?)
+        AND (a.audience='all' OR a.audience=?) AND (a.audience<>'student' OR a.class_name='*' OR a.class_name=?)
+      ORDER BY a.starts_on DESC,a.created_at DESC LIMIT 300`,user.role,userId,today,today,user.role,className).all();
+    return {owner:false,announcements:rows.results};
+  }
+  if(method!=="PUT")fail("Method unavailable.",405);
+  if(body.action==="read"){
+    if(user.role==="owner")fail("Owner accounts do not need announcement read receipts.",403);
+    if(!(await portalFeatureAllowed(db,user,"announcements")))fail("The owner has disabled announcements for your account.",403);
+    const id=requiredText(body.id,"Announcement",160),today=dayInPakistan().slice(0,10),row=await bind(db,"SELECT audience,class_name FROM sfa_portal_announcements WHERE id=? AND active=1 AND starts_on<=? AND (ends_on IS NULL OR ends_on>=?)",id,today,today).first();
+    if(!row||!(row.audience==="all"||row.audience===user.role))fail("Announcement not found or unavailable.",404);
+    const userId=user.role==="teacher"?user.teacherId:user.role==="student"?user.studentId:user.username;
+    if(user.role==="student"&&row.audience==="student"&&row.class_name!=="*"&&row.class_name!==(await bind(db,"SELECT class_name FROM sfa_students WHERE id=?",user.studentId).first())?.class_name)fail("Announcement not found or unavailable.",404);
+    await bind(db,"INSERT INTO sfa_portal_announcement_reads(announcement_id,role,user_id) VALUES(?,?,?) ON CONFLICT DO NOTHING",id,user.role,userId).run();
+    return {read:true,id};
+  }
+  if(user.role!=="owner")fail("Only the owner can manage announcements.",403);
+  const actor=user.username||user.name||"owner";
+  if(body.action==="save"){
+    const title=announcementText(body.title,"Announcement title",120),text=announcementText(body.body,"Announcement text",4000);
+    const audience=body.audience;
+    if(!["all","teacher","helper","student"].includes(audience))fail("Choose who should receive this announcement.");
+    const className=audience==="student"?(body.className||"*"):"*";
+    if(className!=="*"&&!portalClasses.includes(className))fail("Choose a valid class for this announcement.");
+    const startsOn=validDay(body.startsOn||dayInPakistan().slice(0,10),"Start date").value;
+    const endsOn=body.endsOn?validDay(body.endsOn,"End date").value:null;
+    if(endsOn&&endsOn<startsOn)fail("End date must be on or after the start date.");
+    if(typeof body.active!=="boolean")fail("Choose whether the announcement is active.");
+    const id=typeof body.id==="string"&&body.id?requiredText(body.id,"Announcement",160):idFor("announcement");
+    const current=await bind(db,"SELECT id FROM sfa_portal_announcements WHERE id=?",id).first();
+    const action=current?(body.active?"update":"archive"):"create";
+    const statement=current
+      ?bind(db,"UPDATE sfa_portal_announcements SET title=?,body=?,audience=?,class_name=?,starts_on=?,ends_on=?,active=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,text,audience,className,startsOn,endsOn,Number(body.active),actor,id)
+      :bind(db,"INSERT INTO sfa_portal_announcements(id,title,body,audience,class_name,starts_on,ends_on,active,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)",id,title,text,audience,className,startsOn,endsOn,Number(body.active),actor,actor);
+    await db.batch([statement,bind(db,"INSERT INTO sfa_portal_announcement_audit(announcement_id,action,title,body,changed_by) VALUES(?,?,?,?,?)",id,action,title,text,actor)]);
+    return {saved:true,id};
+  }
+  fail("Unknown announcement action.");
 }
 
 function requiredText(value, label, max = 100) {
@@ -597,6 +672,7 @@ export async function handlePortalData(request, env, user, body) {
   try {
     if (!user || !["owner","teacher","helper","student"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
     if(url.pathname==="/portal/api/profile"&&(method==="GET"||method==="PUT")) return json(await ownProfile(db,user,method,body));
+    if(url.pathname==="/portal/api/announcements"&&(method==="GET"||method==="PUT")) return json(await portalAnnouncements(db,user,method,body));
     if(url.pathname==="/portal/api/profiles"&&(method==="GET"||method==="PUT")){
       if(user.role!=="owner")return json({error:"Only the owner can review profile requests and configure profile fields."},403);
       return json(await ownerProfiles(db,method,body,user));

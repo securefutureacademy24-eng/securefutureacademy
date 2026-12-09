@@ -18,6 +18,7 @@ assert.doesNotMatch(portalHtml,/usernameField\(teacher\?\.username,\s*\{\s*reado
 assert.match(portalHtml,/Remove sign-in/,"owner can remove staff sign-ins without deleting staff history");
 assert.match(portalHtml,/async function renderProfile\(\)/,"teachers and students have a profile completion page");
 assert.match(portalHtml,/Profile requests waiting for review/,"owner dashboard includes a profile review queue");
+assert.match(portalHtml,/async function renderAnnouncements\(\)/,"portal has a staff and student announcement screen");
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
@@ -186,7 +187,7 @@ assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",stude
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
-assert.deepEqual(roleAccess.data.features,{attendance:true,tests:true,profile:true},"teacher access defaults to attendance, test marks and owner-reviewed profile completion");
+assert.deepEqual(roleAccess.data.features,{attendance:true,tests:true,profile:true,announcements:true},"teacher access defaults to attendance, test marks, profile completion and announcements");
 const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
 const teacherRosterData=await teacherRoster.json();
 assert.equal(teacherRosterData.students.length,3,"attendance roster remains limited to the signed-in teacher's assigned students");
@@ -271,6 +272,36 @@ assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentI
 assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s4",username:"student.lower",password:"student-secret-123",active:true})).status,200,"owner can create student sign-ins for students outside test-session classes");
 const student={role:"student",username:"student.one",studentId:"s1"};
 assert.equal((await call("access","GET",student)).data.features.results,true,"student results access is represented in the role access API");
+const announcementSave=async(user,body)=>profileCall("announcements","PUT",user,body);
+const saveNotice=(title,audience,className="*",startsOn=pakistanToday)=>announcementSave({role:"owner",username:"owner"},{action:"save",title,body:"Portal notice for "+title,audience,className,startsOn,endsOn:"",active:true});
+const allNotice=await saveNotice("Academy notice","all");
+const classNotice=await saveNotice("Class notice","student","9th");
+const teacherNotice=await saveNotice("Teacher notice","teacher");
+const helperNotice=await saveNotice("Helper notice","helper");
+const futureNotice=await saveNotice("Future notice","all","*",shiftDay(pakistanToday,1));
+assert.equal(allNotice.status,200);assert.equal(classNotice.status,200);assert.equal(teacherNotice.status,200);assert.equal(helperNotice.status,200);assert.equal(futureNotice.status,200);
+assert.equal((await announcementSave(teacher,{action:"save",title:"No",body:"No",audience:"all",startsOn:pakistanToday,active:true})).status,403,"teachers cannot create announcements");
+let studentNotices=await profileCall("announcements","GET",student);
+assert.deepEqual(studentNotices.data.announcements.map(item=>item.id),[classNotice.data.id,allNotice.data.id],"students receive only general and matching-class announcements, not scheduled future notices");
+assert.equal((await profileCall("announcements","PUT",student,{action:"read",id:classNotice.data.id})).status,200,"student can mark their own visible announcement as read");
+assert.equal((await profileCall("announcements","PUT",{role:"student",username:"other.student",studentId:"s4"},{action:"read",id:classNotice.data.id})).status,404,"a student cannot read-mark a notice targeted to a different class");
+const teacherNotices=await profileCall("announcements","GET",teacher);
+assert.ok(teacherNotices.data.announcements.some(item=>item.id===teacherNotice.data.id));
+assert.ok(!teacherNotices.data.announcements.some(item=>item.id===classNotice.data.id));
+const helperNotices=await profileCall("announcements","GET",{role:"helper",username:"helper.new"});
+assert.ok(helperNotices.data.announcements.some(item=>item.id===helperNotice.data.id));
+assert.ok(!helperNotices.data.announcements.some(item=>item.id===teacherNotice.data.id));
+studentNotices=await profileCall("announcements","GET",student);
+assert.equal(studentNotices.data.announcements.find(item=>item.id===classNotice.data.id).isRead,1,"announcement read state is stored for the individual account");
+const adminNotices=await profileCall("announcements","GET",{role:"owner",username:"owner"});
+assert.equal(adminNotices.data.announcements.find(item=>item.id===classNotice.data.id).readCount,1,"owner can see announcement read counts");
+const archivedNotice=await announcementSave({role:"owner",username:"owner"},{action:"save",id:allNotice.data.id,title:"Academy notice",body:"Portal notice for Academy notice",audience:"all",className:"*",startsOn:pakistanToday,endsOn:"",active:false});
+assert.equal(archivedNotice.status,200,"owner can archive an announcement without erasing read history");
+assert.ok(!(await profileCall("announcements","GET",student)).data.announcements.some(item=>item.id===allNotice.data.id));
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"announcements",enabled:false})).status,200,"owner can disable student announcements");
+assert.equal((await profileCall("announcements","GET",student)).status,403,"announcement tab settings are enforced by the server");
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"announcements",enabled:true})).status,200);
+assert.ok(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_announcement_audit WHERE announcement_id=?").get(allNotice.data.id).count>=2,"announcement create and archive changes are audited");
 assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"attendance",enabled:true})).status,400,"owner role settings cannot assign features outside a role's allowed capability list");
 await db.prepare("INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('student','attendance',1,'corrupt-test')").run();
 const unauthorizedAttendance=await handlePortalData(new Request("https://portal.test/portal/api/attendance?date="+date+"&teacherId=t1"),env,student,{});
