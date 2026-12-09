@@ -647,9 +647,7 @@ function noticeInProgress(db, day) {
 }
 
 async function readAttendance(db, user, day, teacherId) {
-  if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10) && !(await teacherAttendancePolicy(db,user,"teacher_previous_attendance",false))) {
-    fail("Teachers can view attendance for today only.", 403);
-  }
+  if (user.role === "teacher" && day > dayInPakistan().slice(0, 10)) fail("Teachers cannot view future attendance dates.",403);
   const teacher = await authorizeTeacher(db, user, teacherId, true);
   await ensureStudentLeaveSchema(db);
   const entry = await bind(db, "SELECT marks_json FROM sfa_submissions WHERE day=? AND teacher_id=?", day, teacher.id).first();

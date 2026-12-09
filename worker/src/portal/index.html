@@ -647,11 +647,7 @@
       const visibleTeachers = teachersFor();
       const chosenTeacher = state.user.teacherId || state.teacherId || visibleTeachers[0]?.id || "";
       const teacherSelect = dropdown("teacherId", teacherOptions(false, null), chosenTeacher, { "aria-label": "Teacher" });
-      const teacherIsLimitedToToday = state.user.role === "teacher" && !state.policies.teacher_previous_attendance;
-      const dateInput = textInput("date", teacherIsLimitedToToday ? today() : state.date, {
-        type: "date", min: teacherIsLimitedToToday ? today() : undefined, max: today(),
-        disabled: teacherIsLimitedToToday, required: true
-      });
+      const dateInput = textInput("date", state.date||today(), {type:"date",max:today(),required:true});
       const status = note();
       const groups = make("div", { class: "stack" });
       const leavePanel=make("section",{class:"card stack"},make("h2",{},"Student leave"),make("p",{class:"muted"},"Set a date-specific leave here or use the Leave status beside the student. Their teacher will see Leave and cannot change it to Present or Absent."));
@@ -665,8 +661,7 @@
       const counters = make("span", { class: "absence-count", "aria-live": "polite" });
       const saveArea = make("div", { class: "attendance-save", hidden: true }, counters, submit);
       const toolbar = make("div", { class: "toolbar card attendance-toolbar" }, field("Attendance date", dateInput,
-        teacherIsLimitedToToday ? "The owner allows attendance for today only." :
-          state.user.role === "teacher" ? "The owner allows attendance for past school dates." :
+        state.user.role === "teacher" ? (state.policies.teacher_previous_attendance ? "Review, submit or correct your assigned students' attendance on allowed past school dates." : "You can review your assigned students' past attendance. Past submissions and corrections are owner-controlled.") :
           "Missed a school day? Select its past date and submit that attendance list."));
       if (state.user.role !== "teacher") toolbar.append(field("Teacher", teacherSelect));
       else toolbar.append(make("p", { class: "muted" }, teacherName(chosenTeacher)));
@@ -683,9 +678,10 @@
       function count() {
         const absent = [...selection.values()].filter(value => value === "A").length;
         const leave = [...selection.values()].filter(value => value === "L").length;
+        const pastReadOnly=state.user.role==="teacher"&&showingDate&&showingDate<today()&&!state.policies.teacher_previous_attendance;
         counters.textContent = selection.size + " of " + roster.length + " marked · " + absent + " absent · " + leave + " on leave";
         submit.disabled = selection.size !== roster.length || roster.length === 0 ||
-          (alreadySubmitted && !isOwner() && state.user.role !== "teacher");
+          (alreadySubmitted && !isOwner() && state.user.role !== "teacher") || Boolean(pastReadOnly);
       }
 
       async function load() {
@@ -728,7 +724,8 @@
             showNote(status, prior.submitted ? "Attendance was previously submitted for this date." : "");
             return;
           }
-          const locked = alreadySubmitted && !isOwner() && state.user.role !== "teacher";
+          const pastReadOnly=state.user.role==="teacher"&&showingDate<today()&&!state.policies.teacher_previous_attendance;
+          const locked = pastReadOnly || alreadySubmitted && !isOwner() && state.user.role !== "teacher";
           const classes = [...new Set(roster.map(student => student.class_name))].sort(collator.compare);
           for (const className of classes) {
             const students = roster.filter(student => student.class_name === className);
@@ -768,7 +765,7 @@
         submit.querySelector(".button-label").textContent = alreadySubmitted ? (locked ? "Submitted" : "Save correction") : "Submit attendance";
           const savedText = "Attendance saved for " + displayDate(showingDate) + ".";
           const noticeText = prior.noticesAlreadySent ? " A notice already sent to a parent may need a manual correction." : "";
-          showNote(status, alreadySubmitted ? savedText + noticeText : "", "success");
+          showNote(status,pastReadOnly?"View only: your assigned students' past attendance is shown. The owner has not enabled past-date changes.":alreadySubmitted?savedText+noticeText:"",pastReadOnly?"": "success");
           saveArea.hidden = false;
           count();
         } catch (error) {
@@ -1697,7 +1694,7 @@
         })]);
         const permissionTable=make("div",{class:"card stack"},make("h2",{},"Per-teacher test-mark approvals"),make("p",{class:"muted"},"A teacher can enter marks only when the Teacher test-mark permission is enabled and this individual approval is checked."),table(["Teacher","Status","Test-mark permission","Action"],teacherPermissionRows,"No teachers yet."));
         const workRules=[
-          ["teacher_previous_attendance","Allow teachers to submit or correct attendance for past dates","Off means teachers can submit or correct today only. Owners can still manage any valid past date."],
+          ["teacher_previous_attendance","Allow teachers to submit or correct attendance for past dates","Off blocks past-date changes but teachers can still review their assigned students' past attendance. Owners can manage any valid past date."],
           ["teacher_previous_tests","Allow teachers to enter marks for past test dates","Off blocks teacher submissions dated before today. Owners can still enter and correct past test marks."],
           ["teacher_edit_test_marks","Allow teachers to edit and resubmit saved test marks","Off lets approved teachers create a test record but prevents changing its saved marks. Owner edits remain available."]
         ];
