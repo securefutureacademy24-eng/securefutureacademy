@@ -27,6 +27,8 @@ await fs.mkdir(new URL("portal/", output), {recursive:true});
 await fs.mkdir(new URL("login_page/", output), {recursive:true});
 await fs.writeFile(new URL("portal/index.html", output), source);
 await fs.writeFile(new URL("login_page/index.html", output), source);
+await fs.writeFile(new URL("portal.html", output), source);
+await fs.writeFile(new URL("login_page.html", output), source);
 await fs.writeFile(new URL("_headers", output), `/*\n  Content-Security-Policy: ${csp}\n  Cache-Control: no-store\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n`);
 await fs.writeFile(new URL("_worker.js", output), `export default {
   async fetch(request, env) {
@@ -38,10 +40,10 @@ await fs.writeFile(new URL("_worker.js", output), `export default {
       return env.SFA_BACKEND.fetch(request);
     }
     if (url.pathname === "/login_page" || url.pathname === "/login_page/") {
-      return env.ASSETS.fetch(new Request(new URL("/login_page/index.html", url), request));
+      return env.ASSETS.fetch(new Request(new URL("/login_page.html", url), request));
     }
     if (url.pathname === "/portal" || url.pathname === "/portal/" || url.pathname.startsWith("/portal/")) {
-      return env.ASSETS.fetch(new Request(new URL("/portal/index.html", url), request));
+      return env.ASSETS.fetch(new Request(new URL("/portal.html", url), request));
     }
     return env.ASSETS.fetch(request);
   }

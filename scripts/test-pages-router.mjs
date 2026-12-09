@@ -48,11 +48,15 @@ assert.equal(await response.text(), "/");
 
 response = await worker.fetch(new Request("https://portal.test/portal"), { ASSETS: assets });
 assert.equal(response.status, 200);
-assert.equal(await response.text(), "/portal/index.html");
+assert.equal(await response.text(), "/portal.html");
+
+response = await worker.fetch(new Request("https://portal.test/portal/attendance"), { ASSETS: assets });
+assert.equal(response.status, 200);
+assert.equal(await response.text(), "/portal.html");
 
 response = await worker.fetch(new Request("https://portal.test/login_page"), { ASSETS: assets });
 assert.equal(response.status, 200);
-assert.equal(await response.text(), "/login_page/index.html");
+assert.equal(await response.text(), "/login_page.html");
 
 response = await worker.fetch(new Request("https://portal.test/portal/api/session"), { ASSETS: assets, SFA_BACKEND: backend });
 assert.equal(response.status, 200);
