@@ -76,6 +76,28 @@
     .check{display:flex;gap:.55rem;align-items:flex-start}
     .permission-cell{display:grid;gap:.45rem;min-width:10rem;justify-items:start}
     .permission-cell .check{font-size:.84rem;line-height:1.35;white-space:normal}
+    .permission-cards-mobile{display:none}
+    .permission-matrix-card{display:grid;gap:.8rem;padding:.9rem;background:linear-gradient(145deg,#fff,#f5f8fc);border:1px solid var(--line);border-radius:13px}
+    .permission-matrix-card>p{color:var(--muted);font-size:.9rem}
+    .permission-role-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}
+    .permission-role-card{display:grid;align-content:start;gap:.55rem;min-width:0;padding:.75rem;border:1px solid #e0e8f1;border-radius:11px;background:#fff}
+    .permission-role-card h3{color:var(--accent-dark);font-size:.92rem}
+    .insight-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.7rem}
+    .insight-kpi{display:grid;gap:.15rem;padding:.9rem;background:linear-gradient(145deg,#fff,#eef4fb);border:1px solid #dbe5f0;border-radius:14px;box-shadow:var(--shadow)}
+    .insight-kpi strong{font-size:clamp(1.2rem,3vw,1.65rem);line-height:1.2;color:var(--accent-dark)}
+    .insight-kpi span{font-size:.82rem;color:var(--muted)}
+    .insight-bars{display:grid;gap:.75rem}
+    .insight-bar-track{height:.7rem;overflow:hidden;border-radius:99px;background:#e7edf4}
+    .insight-bar-fill{height:100%;border-radius:inherit;background:linear-gradient(90deg,#2376a8,#15837c)}
+    .insight-bar-value{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+    .insight-day-list,.insight-student-list{display:grid;gap:.6rem}
+    .insight-day-card,.insight-student-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.45rem .8rem;padding:.8rem;border:1px solid #dfe8f1;border-radius:12px;background:#fff}
+    .insight-day-card small,.insight-student-card small{color:var(--muted)}
+    .insight-day-card .insight-bar-track,.insight-student-card .insight-bar-track{grid-column:1/-1}
+    .insight-detail-list{display:grid;gap:.5rem}
+    .insight-detail-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem .75rem;align-items:center;padding:.75rem;border:1px solid #e0e8f0;border-radius:11px;background:#fff}
+    .insight-detail-card small{color:var(--muted)}
+    .insight-detail-card .pill{grid-row:1/3;grid-column:2}
     .button{border:1px solid #bdcada;border-radius:10px;background:linear-gradient(180deg,#fff,#f8fafd);color:var(--ink);min-height:2.65rem;padding:.52rem .86rem;font-weight:680;font-size:.9rem;transition:background .18s ease,color .18s ease,border-color .18s ease,transform .18s var(--ease),box-shadow .18s ease}
     .button:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 7px 18px #153b831c;border-color:#95aecb;background:#f3f7fc}
     .button.primary{background:linear-gradient(125deg,#245ba9,#1a467f 72%,#176e74);color:white;border-color:#245ba9;box-shadow:0 5px 14px #1c4d8c30}
@@ -179,6 +201,8 @@
       .fields{grid-template-columns:1fr}
       .toolbar{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}
       .toolbar .field{width:100%;max-width:none}
+      .insight-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .insight-day-card,.insight-student-card{padding:.7rem}
       .class-head,.student-row{padding-inline:.6rem}
       .marks span{min-width:3.7rem;font-size:.80rem;padding-inline:.32rem}
     }
@@ -186,12 +210,16 @@
     @media(max-width:52rem){
       body.portal-shell{display:block}
       body.portal-shell .top{position:relative;z-index:32}
-      body.portal-shell .top-inner{align-items:center;padding:max(.72rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-left)) .72rem;gap:.65rem}
-      body.portal-shell .brand{gap:.55rem;font-size:clamp(.92rem,4.2vw,1.12rem)}
-      body.portal-shell .brand img{width:2.7rem;height:2.7rem}
-      body.portal-shell .brand-copy small{font-size:.68rem;letter-spacing:.02em}
-      body.portal-shell .identity{gap:.4rem}
-      body.portal-shell .sidebar-toggle{min-height:2.7rem;padding:.4rem .62rem}
+      body.portal-shell .top-inner{align-items:center;padding:max(.65rem,env(safe-area-inset-top)) max(.85rem,env(safe-area-inset-left)) .65rem;gap:.55rem}
+      body.portal-shell .brand{flex:1 1 auto;min-width:0;gap:.5rem;font-size:clamp(.86rem,3.8vw,1.05rem)}
+      body.portal-shell .brand img{width:2.55rem;height:2.55rem}
+      body.portal-shell .brand-copy{min-width:0}
+      body.portal-shell .brand-copy small{font-size:.64rem;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:24ch}
+      body.portal-shell .identity{flex:0 0 auto;gap:.35rem;flex-wrap:nowrap}
+      body.portal-shell #identity-actions{gap:.35rem}
+      body.portal-shell #identity-actions .button{min-height:2.45rem;padding:.35rem .55rem;font-size:.82rem}
+      body.portal-shell .identity .sidebar-toggle{min-height:2.45rem;padding:.35rem .55rem;background:#fff;color:#153b83;border-color:#fff}
+      body.portal-shell .identity #identity-actions button{background:transparent;color:#fff;border-color:#9eb4c9}
       body.portal-shell .nav-wrap{position:fixed;z-index:31;top:0;left:0;bottom:0;width:min(19rem,84vw);height:100dvh;padding-top:4.7rem;border:0;border-right:1px solid var(--line);box-shadow:12px 0 35px #091b3140;transform:translateX(-105%);transition:transform .24s var(--ease)}
       body.portal-shell.sidebar-open .nav-wrap{transform:translateX(0)}
       body.portal-shell .nav{padding:1rem .7rem;grid-template-columns:1fr}
@@ -205,6 +233,14 @@
       .actions{gap:.55rem}
       .actions .button{min-height:2.75rem}
       .table-scroll{overscroll-behavior-x:contain}
+      .permission-table-desktop{display:none!important}
+      .permission-cards-mobile{display:grid;gap:.7rem}
+      .permission-role-grid{grid-template-columns:minmax(0,1fr);gap:.5rem}
+      .permission-role-card{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.6rem;padding:.65rem .7rem}
+      .permission-role-card h3{grid-column:1/-1;border-bottom:1px solid #e7edf4;padding-bottom:.35rem}
+      .permission-role-card .permission-cell{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.5rem;min-width:0}
+      .permission-role-card .permission-cell .check{font-size:.9rem}
+      .permission-role-card .permission-cell .button{min-height:2.55rem}
       .learning-category-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr));gap:.65rem}
       .learning-category-card,.learning-resource-card{min-height:8rem;padding:.9rem;border-radius:14px}
     }
@@ -222,6 +258,18 @@
       .marks label{flex:1}
       .marks span{width:100%;min-width:0}
       .report-tools>.button{flex:1 1 8rem}
+      body.portal-shell .top-inner{padding-inline:.65rem;gap:.35rem}
+      body.portal-shell .brand{gap:.38rem;font-size:.82rem}
+      body.portal-shell .brand img{width:2.25rem;height:2.25rem}
+      body.portal-shell .brand-copy small{font-size:.58rem;max-width:17ch}
+      body.portal-shell #identity-actions .button,body.portal-shell .identity .sidebar-toggle{min-width:2.25rem;padding-inline:.4rem;font-size:.76rem}
+      .insight-kpis{gap:.45rem}
+      .insight-kpi{padding:.7rem}
+    }
+    @media(max-width:39rem){
+      body.portal-shell .identity .sidebar-toggle{font-size:0;min-width:2.45rem;width:2.45rem;padding:0;display:grid;place-items:center}
+      body.portal-shell .identity .sidebar-toggle::after{content:"☰";font-size:1.1rem;line-height:1}
+      body.portal-shell.sidebar-open .identity .sidebar-toggle::after{content:"×";font-size:1.6rem}
     }
     @media(prefers-reduced-motion:reduce){body.portal-shell .nav-wrap{transition:none}}
     @media(hover:none),(max-width:52rem){body.portal-shell.sidebar-collapsed.sidebar-peek .nav-wrap{width:auto;box-shadow:12px 0 35px #091b3140}}
@@ -251,7 +299,7 @@
     const academySignature = "{{ACADEMY_SIGNATURE}}";
     const academyClasses = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
     const navItems = [
-      ["attendance", "Attendance"], ["teachers", "Teachers"], ["students", "Students"],
+      ["attendance", "Attendance"], ["attendance_insights", "Attendance insights"], ["teachers", "Teachers"], ["students", "Students"],
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
       ["tests", "Test marks"], ["results", "My results"], ["learning", "Learning materials"], ["profile", "My profile"],
       ["announcements", "Announcements"], ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"],
@@ -361,6 +409,7 @@
         const reason = payload?.error || payload?.message;
         const error = new Error(typeof reason === "string" ? reason : "Request failed. Please try again.");
         error.status = response.status;
+        error.diagnostic = typeof payload?.diagnostic === "string" ? payload.diagnostic : "";
         if (error.status === 401 && state.user) {
           state.user = null;
           state.roster = { teachers: [], students: [], helpers: [] };
@@ -531,8 +580,8 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","tests","profile","announcements"]:helper?["attendance","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
-      const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
+      const roleViews=teacher?["attendance","attendance_insights","tests","profile","announcements"]:helper?["attendance","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
+      const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile','attendance_insights'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
       navigation.hidden = !isOwner() && !availableNav.length;
@@ -558,7 +607,7 @@
         main.replaceChildren(header("No portal sections available","The owner has not enabled any section for this account. Contact the academy owner."));
         main.focus({preventScroll:true});return;
       }
-      ({ attendance: renderAttendance, teachers: renderTeachers, students: renderStudents,
+      ({ attendance: renderAttendance, attendance_insights:renderTeacherAttendanceInsights, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
         tests: renderTests, results: renderStudentResults, learning: renderLearning, profile:renderProfile, announcements:renderAnnouncements, conversation: renderStudentConversation,
         inbox: renderStudentInbox, owner: renderOwnerControls, finance: renderFinance }[state.view] || renderAttendance)();
@@ -669,7 +718,7 @@
           saveArea.hidden = false;
           count();
         } catch (error) {
-          if (generation === current) showNote(status, error.message, "error");
+          if (generation === current) showNote(status, error.message+(isOwner()&&error.diagnostic?" Details: "+error.diagnostic:""), "error");
         }
       }
 
@@ -693,6 +742,73 @@
 
       dateInput.addEventListener("change", load);
       teacherSelect.addEventListener("change", load);
+      void load();
+    }
+
+    async function renderTeacherAttendanceInsights() {
+      const todayValue=today();
+      const fromInput=textInput("from",todayValue.slice(0,8)+"01",{type:"date",max:todayValue,required:true});
+      const toInput=textInput("to",todayValue,{type:"date",max:todayValue,required:true});
+      const classes=[...new Set(state.roster.students.filter(student=>student.teacher_id===state.user.teacherId).map(student=>student.class_name))].sort(collator.compare);
+      const classFilter=dropdown("className",[["","All my classes"],...classes.map(name=>[name,name])]);
+      const filterForm=make("form",{class:"toolbar card"},field("From",fromInput),field("To",toInput),field("Class",classFilter),make("button",{type:"submit",class:"button primary"},"Analyze"));
+      const status=note(),content=make("div",{class:"stack"});
+      main.replaceChildren(header("Attendance insights","Compare attendance for your assigned students. This view never includes another teacher’s roster."),filterForm,status,content);
+      filterForm.addEventListener("submit",event=>{event.preventDefault();void load();});
+      const percent=value=>Number(value||0).toFixed(1)+"%";
+      async function load(){
+        if(!fromInput.value||!toInput.value){showNote(status,"Choose both dates to analyze attendance.","error");return;}
+        if(fromInput.value>toInput.value){showNote(status,"The start date must be on or before the end date.","error");return;}
+        showNote(status,"Loading your attendance analysis…");content.replaceChildren();
+        try{
+          const query=new URLSearchParams({from:fromInput.value,to:toInput.value,className:classFilter.value});
+          const data=await request("/attendance-insights?"+query);
+          if(data.rows.length===0){
+            content.replaceChildren(make("section",{class:"card stack"},make("h2",{},"No submitted attendance in this range"),make("p",{class:"muted"},"Try a wider date range. Unsubmitted school days are not included in these calculations.")));
+            showNote(status,"");return;
+          }
+          const summary=data.summary;
+          const kpis=make("section",{class:"insight-kpis","aria-label":"Attendance summary"},[
+            ["Attendance rate",percent(summary.rate),"Present ÷ present and absent"],
+            ["Present",String(summary.present),"Recorded present marks"],
+            ["Absent",String(summary.absent),"Recorded absent marks"],
+            ["Days submitted",String(summary.daysRecorded),"School days with submitted lists"]
+          ].map(([label,valueText,help])=>make("article",{class:"insight-kpi"},make("strong",{},valueText),make("span",{},label),make("small",{class:"subtext"},help))));
+          const classCards=data.classes.length?data.classes.map(item=>make("div",{class:"insight-day-card"},
+            make("strong",{},item.className),make("span",{class:"pill"},item.present+" present · "+item.absent+" absent"),
+            make("div",{class:"insight-bar-track","aria-label":item.className+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
+            make("small",{},percent(item.rate)+" · "+item.leave+" leave marks"))):[make("p",{class:"empty"},"No class data.")];
+          const days=data.days.slice(0,14).map(item=>make("div",{class:"insight-day-card"},
+            make("strong",{},displayDate(item.date)),make("span",{class:"pill"},percent(item.rate)),
+            make("div",{class:"insight-bar-track","aria-label":displayDate(item.date)+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
+            make("small",{},item.present+" present · "+item.absent+" absent · "+item.leave+" leave")));
+          const students=data.students.map(item=>make("article",{class:"insight-student-card"},
+            make("div",{},make("strong",{},item.studentName),make("br"),make("small",{},item.className+" · "+item.recorded+" marks")),
+            make("span",{class:"pill "+(item.rate<75?"bad":"good")},percent(item.rate)),
+            make("div",{class:"insight-bar-track","aria-label":item.studentName+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
+            make("small",{},item.present+" present · "+item.absent+" absent · "+item.leave+" leave")));
+          const detailSearch=textInput("search","",{type:"search",placeholder:"Find a student in these records","aria-label":"Filter detailed attendance records"});
+          const detailList=make("div",{class:"insight-detail-list"}),detailPager=make("div");let detailPage=1;
+          function renderDetails(){
+            const term=detailSearch.value.trim().toLocaleLowerCase();
+            const rows=data.rows.filter(row=>!term||[row.studentName,row.className,row.date].some(value=>String(value||"").toLocaleLowerCase().includes(term)));
+            const pages=Math.max(1,Math.ceil(rows.length/40));detailPage=Math.min(detailPage,pages);
+            detailList.replaceChildren(...rows.slice((detailPage-1)*40,detailPage*40).map(row=>make("article",{class:"insight-detail-card"},
+              make("strong",{},row.studentName),pill(row.mark==="P"?"Present":row.mark==="A"?"Absent":"Leave",row.mark==="P"?"good":row.mark==="A"?"bad":""),
+              make("small",{},row.className+" · "+displayDate(row.date)))));
+            if(!rows.length)detailList.replaceChildren(make("p",{class:"empty"},"No matching records."));
+            detailPager.replaceChildren(listPager(rows.length,detailPage,40,next=>{detailPage=next;renderDetails();},"attendance records"));
+          }
+          const details=make("section",{class:"card stack"},make("h2",{},"Detailed attendance preview"),make("p",{class:"muted"},"Filter the submitted records by student, class, or date."),field("Search records",detailSearch),detailList,detailPager);
+          detailSearch.addEventListener("input",()=>{detailPage=1;renderDetails();});renderDetails();
+          content.replaceChildren(kpis,
+            make("section",{class:"card stack"},make("h2",{},"Compare classes"),make("div",{class:"insight-bars"},classCards)),
+            make("section",{class:"card stack"},make("h2",{},"Daily trend"),make("p",{class:"subtext"},"Most recent 14 submitted school days."),make("div",{class:"insight-day-list"},days.length?days:make("p",{class:"empty"},"No day data."))),
+            make("section",{class:"card stack"},make("h2",{},"Student attendance comparison"),make("p",{class:"muted"},"Students with lower recorded attendance appear first."),make("div",{class:"insight-student-list"},students)),details,
+            make("p",{class:"subtext"},"Analysis uses submitted lists only. Leave marks are excluded from the attendance-rate calculation; missing lists are not counted."));
+          showNote(status,data.truncated?"Showing the first 10,000 attendance marks. Narrow the date range for a complete preview.":"");
+        }catch(error){showNote(status,error.message,"error");}
+      }
       void load();
     }
 
@@ -1521,6 +1637,7 @@
         }));
         const permissionRows=[
           {label:"Attendance submission",help:"Teachers can submit and correct today only. Helpers can submit for any active teacher.",roles:{teacher:["teacher","attendance","Submit or correct today's list"],helper:["helper","attendance","Submit for any teacher"]}},
+          {label:"Attendance insights",help:"Teachers can compare attendance only for students assigned to their own teacher account.",roles:{teacher:["teacher","attendance_insights","View my students’ attendance analysis"]}},
           {label:"Test-mark entry",help:"Teacher role access is required first; each teacher must also be approved individually below. Prior-date edits remain audited.",roles:{teacher:["teacher","tests","Open test marks"]}},
           {label:"Student results",help:"Students see only their own test marks and filtered reports.",roles:{student:["student","results","View own results"]}},
           {label:"Learning materials",help:"Students can view resources assigned to their class. The owner manages sections, links and uploaded files.",roles:{student:["student","learning","Open class learning materials"]}},
@@ -1541,8 +1658,11 @@
           return make("div",{class:"permission-cell"},checkbox,save);
         };
         const accessRows=permissionRows.map(row=>[row.label,roleCell(row,"teacher"),roleCell(row,"helper"),roleCell(row,"student"),row.help]);
+        const permissionCards=make("div",{class:"permission-cards-mobile"},permissionRows.map(row=>make("article",{class:"permission-matrix-card"},
+          make("h3",{},row.label),make("p",{},row.help),make("div",{class:"permission-role-grid"},["teacher","helper","student"].map(role=>
+            make("section",{class:"permission-role-card"},make("h3",{},roles[role]),roleCell(row,role)))))));
         const accessTable=make("div",{class:"card stack"},make("h2",{},"Role permissions"),make("p",{class:"muted"},"These checkboxes control both navigation and server access. Uncheck a permission to block it for that role. Test marks also need separate teacher-by-teacher approval."),
-          table(["Portal capability","Teacher","Helper","Student","What access allows"],accessRows,"No role permissions."),
+          make("div",{class:"permission-table-desktop"},table(["Portal capability","Teacher","Helper","Student","What access allows"],accessRows,"No role permissions.")),permissionCards,
           make("div",{class:"card stack"},make("h3",{},"Owner-only capabilities"),make("p",{class:"muted"},"Only the Owner can use these sensitive controls; staff and student checkboxes cannot grant them."),
             make("ul",{},["Teacher/helper accounts and credentials","Student records, guardian contacts, and enrollment changes","Attendance reports and school-day controls","Parent SMS/WhatsApp settings and outbound activity","Portal permissions, subject lists, student sign-ins, and owner password"].map(item=>make("li",{},item)))));
         const students=settings.students;

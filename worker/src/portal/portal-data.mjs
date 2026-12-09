@@ -821,6 +821,52 @@ async function reports(env, params) {
   return data;
 }
 
+async function teacherAttendanceInsights(db, user, params) {
+  if (user.role !== "teacher" || !(await portalFeatureAllowed(db,user,"attendance_insights"))) {
+    fail("The owner has not enabled attendance insights for this teacher.",403);
+  }
+  const from=validDay(params.get("from"),"Start date");
+  const to=validDay(params.get("to"),"End date");
+  if(to.time<from.time)fail("End date must be on or after the start date.");
+  if(to.time>Date.parse(dayInPakistan().slice(0,10)+"T00:00:00Z"))fail("End date cannot be in the future.");
+  if(to.time-from.time>366*86_400_000)fail("Choose a date range of one year or less.");
+  const className=String(params.get("className")||"").trim();
+  if(className.length>80)fail("Class filter is too long.");
+  const result=await bind(db,`SELECT a.day AS date,
+    json_extract(m.value,'$[0]') AS studentId,
+    COALESCE(snap.student_name,s.name,'Former student') AS studentName,
+    COALESCE(snap.class_name,s.class_name,'Former class') AS className,
+    json_extract(m.value,'$[1]') AS mark
+    FROM sfa_submissions a CROSS JOIN json_each(a.marks_json) m
+    LEFT JOIN sfa_students s ON s.id=json_extract(m.value,'$[0]')
+    LEFT JOIN sfa_portal_roster_snapshot snap ON snap.day=a.day AND snap.teacher_id=a.teacher_id
+      AND snap.student_id=json_extract(m.value,'$[0]')
+    WHERE a.teacher_id=? AND a.day BETWEEN ? AND ?
+      AND (?='' OR COALESCE(snap.class_name,s.class_name)=? COLLATE NOCASE)
+    ORDER BY a.day DESC,className COLLATE NOCASE,studentName COLLATE NOCASE
+    LIMIT 10000`,user.teacherId,from.value,to.value,className,className).all();
+  const summarize=rows=>{
+    const present=rows.filter(row=>row.mark==="P").length;
+    const absent=rows.filter(row=>row.mark==="A").length;
+    const leave=rows.filter(row=>row.mark==="L").length;
+    const count=present+absent;
+    return {present,absent,leave,recorded:rows.length,rate:count?Math.round(present/count*1000)/10:0};
+  };
+  const grouped=(key,project)=>{
+    const buckets=new Map();
+    for(const row of result.results){const id=key(row);if(!buckets.has(id))buckets.set(id,[]);buckets.get(id).push(row);}
+    return [...buckets].map(([id,rows])=>({...project(id,rows),...summarize(rows)}));
+  };
+  const summary=summarize(result.results);
+  const dates=new Set(result.results.map(row=>row.date));
+  const classes=grouped(row=>row.className,id=>({className:id})).sort((a,b)=>String(a.className).localeCompare(String(b.className),undefined,{numeric:true,sensitivity:"base"}));
+  const students=grouped(row=>row.studentId,(id,rows)=>({studentId:id,studentName:rows[0].studentName,className:rows[0].className}))
+    .sort((a,b)=>a.rate-b.rate||String(a.studentName).localeCompare(String(b.studentName),undefined,{sensitivity:"base"}));
+  const days=grouped(row=>row.date,id=>({date:id})).sort((a,b)=>b.date.localeCompare(a.date));
+  return {from:from.value,to:to.value,summary:{...summary,daysRecorded:dates.size},classes,students,rows:result.results,
+    truncated:result.results.length===10000,basedOnSubmittedOnly:true};
+}
+
 export async function handlePortalData(request, env, user, body) {
   const url = new URL(request.url);
   const action = url.pathname.split("/").at(-1);
@@ -848,6 +894,7 @@ export async function handlePortalData(request, env, user, body) {
       if(!canViewStudents&&!canTakeAttendance)return json({error:"The owner has disabled roster access for your account."},403);
     }
     if (action === "roster" && method === "GET") return json(await getRoster(db, user));
+    if (action === "attendance-insights" && method === "GET") return json(await teacherAttendanceInsights(db,user,url.searchParams));
     if (url.pathname === "/portal/api/owner/password" && method === "PUT") {
       if (user.role !== "owner") return json({error:"Only the owner can change the owner password."},403);
       await changeOwnerPassword(env,body);
@@ -877,7 +924,8 @@ export async function handlePortalData(request, env, user, body) {
     if (error?.message?.includes("UNIQUE constraint failed")) {
       return json({ error: "That name, phone number, or username is already in use." }, 409);
     }
-    console.error("SFA portal data operation failed", action);
-    return json({ error: "The portal could not complete this request. Try again or contact the owner." }, 500);
+    const detail=String(error?.message||error||"Unknown database error").replace(/[\r\n\t]+/g," ").slice(0,240);
+    console.error("SFA portal data operation failed",action,error?.name||"Error",detail);
+    return json({error:"The portal could not complete this request. Try again or contact the owner.",...(user.role==="owner"?{diagnostic:detail}:{})},500);
   }
 }

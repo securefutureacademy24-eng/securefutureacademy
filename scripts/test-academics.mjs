@@ -11,6 +11,10 @@ assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed 
 assert.match(portalHtml,/navigation\.addEventListener\("pointerenter"/,"sidebar hover state is synchronized for assistive controls");
 assert.match(portalHtml,/event\.key==="Escape"[\s\S]{0,220}sidebarToggle\.focus\(\)/,"mobile sidebar closes accessibly with Escape and restores focus");
 assert.match(portalHtml,/@media\(max-width:24rem\)/,"mobile layout includes narrow 320px and smaller screens");
+assert.match(portalHtml,/permission-cards-mobile/ ,"role permissions have a dedicated mobile card layout instead of a clipped wide matrix");
+assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem/ ,"mobile navigation uses a compact menu icon with visible contrast");
+assert.match(portalHtml,/async function renderTeacherAttendanceInsights\(/,"teachers have a date-filtered attendance analysis dashboard");
+assert.match(portalHtml,/attendance-insights\?/ ,"attendance insights are loaded from the teacher-scoped API");
 const testPhone = "+92" + "300" + "000" + "001";
 const studentTestPhone = "+92" + "333" + "111" + "2222";
 const guardianTestPhone = "+92" + "333" + "444" + "5555";
@@ -150,6 +154,19 @@ const attendanceMarks=[["s1","P"],["s3","A"],["s4","P"]];
 const attendanceYesterday=teachingDay(-1),attendanceFuture=teachingDay(1);
 db.prepare("INSERT INTO sfa_submissions(day,teacher_id,marks_json,submitted_by_helper) VALUES(?,?,?,0)")
   .bind(attendanceYesterday,"t1",JSON.stringify([["s1","P"]])).run();
+db.prepare("INSERT INTO sfa_submissions(day,teacher_id,marks_json,submitted_by_helper) VALUES(?,?,?,0)")
+  .bind(attendanceYesterday,"t2",JSON.stringify([["s2","A"]])).run();
+const insightsUrl=new URL("https://portal.test/portal/api/attendance-insights");
+insightsUrl.searchParams.set("from",attendanceYesterday);insightsUrl.searchParams.set("to",attendanceYesterday);insightsUrl.searchParams.set("teacherId","t2");
+const teacherInsightsResponse=await handlePortalData(new Request(insightsUrl),env,teacher,{});
+const teacherInsights=await teacherInsightsResponse.json();
+assert.equal(teacherInsightsResponse.status,200,"teacher attendance insights are available for an allowed date range");
+assert.deepEqual(teacherInsights.rows.map(row=>row.studentId),["s1"],"teacher insights remain scoped to the signed-in teacher even if a different teacherId is requested");
+assert.equal(teacherInsights.summary.rate,100,"teacher insights calculate the recorded attendance rate");
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"attendance_insights",enabled:false})).status,200,"owner can disable teacher attendance insights");
+const disabledInsights=await handlePortalData(new Request(insightsUrl),env,teacher,{});
+assert.equal(disabledInsights.status,403,"disabled teacher insights are blocked at the API");
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"attendance_insights",enabled:true})).status,200,"owner can re-enable teacher attendance insights");
 assert.equal((await attendanceCall("GET",attendanceYesterday,teacher)).status,403,"teachers cannot view a previous day's attendance");
 assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["s1","A"]]})).status,403,"teachers cannot correct a previous day's attendance");
 assert.equal((await attendanceCall("GET",attendanceFuture,teacher)).status,403,"teachers cannot view a future attendance date");
@@ -204,7 +221,7 @@ assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=Extra
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
-assert.deepEqual(roleAccess.data.features,{attendance:true,tests:true,profile:true,announcements:true},"teacher access defaults to attendance, test marks, profile completion and announcements");
+assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,profile:true,announcements:true},"teacher access defaults to attendance insights, test marks, profile completion and announcements");
 const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
 const teacherRosterData=await teacherRoster.json();
 assert.equal(teacherRosterData.students.length,3,"attendance roster remains limited to the signed-in teacher's assigned students");
