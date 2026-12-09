@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS sfa_portal_learning_tabs (
   active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
   position INTEGER NOT NULL DEFAULT 0,
   created_by TEXT NOT NULL,
+  parent_id TEXT REFERENCES sfa_portal_learning_tabs(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

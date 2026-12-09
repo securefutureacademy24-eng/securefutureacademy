@@ -11,7 +11,8 @@ const extensionTypes={
 const learningSchema=`
 CREATE TABLE IF NOT EXISTS sfa_portal_learning_tabs (
   id TEXT PRIMARY KEY,title TEXT NOT NULL,class_name TEXT NOT NULL DEFAULT '*',active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
-  position INTEGER NOT NULL DEFAULT 0,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  position INTEGER NOT NULL DEFAULT 0,created_by TEXT NOT NULL,parent_id TEXT REFERENCES sfa_portal_learning_tabs(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS sfa_portal_learning_items (
   id TEXT PRIMARY KEY,tab_id TEXT NOT NULL REFERENCES sfa_portal_learning_tabs(id) ON DELETE CASCADE,title TEXT NOT NULL,
@@ -36,6 +37,8 @@ const idFor=prefix=>prefix+"-"+crypto.randomUUID();
 async function ensureLearningSchema(db){
   if(!learningSchemaPromise)learningSchemaPromise=Promise.resolve().then(async()=>{
     for(const statement of learningSchema.split(";").map(value=>value.trim()).filter(Boolean))await db.prepare(statement).run();
+    try{await db.prepare("ALTER TABLE sfa_portal_learning_tabs ADD COLUMN parent_id TEXT").run();}
+    catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
   }).catch(error=>{learningSchemaPromise=null;throw error;});
   return learningSchemaPromise;
 }
@@ -84,7 +87,7 @@ async function studentRecord(db,user){
 async function listLearning(db,user){
   if(owner(user)){
     const [tabs,items]=await Promise.all([
-      bind(db,"SELECT id,title,class_name AS className,active,position,created_at AS createdAt,updated_at AS updatedAt FROM sfa_portal_learning_tabs ORDER BY position,title COLLATE NOCASE").all(),
+      bind(db,"SELECT id,title,class_name AS className,active,position,parent_id AS parentId,created_at AS createdAt,updated_at AS updatedAt FROM sfa_portal_learning_tabs ORDER BY position,title COLLATE NOCASE").all(),
       bind(db,`SELECT id,tab_id AS tabId,title,description,url,file_name AS fileName,file_type AS fileType,file_size AS fileSize,active,created_at AS createdAt,updated_at AS updatedAt
         FROM sfa_portal_learning_items ORDER BY tab_id,title COLLATE NOCASE`).all()
     ]);
@@ -93,11 +96,18 @@ async function listLearning(db,user){
   if(user.role!=="student")fail("Only students and the owner can open learning materials.",403);
   if(!(await portalFeatureAllowed(db,user,"learning")))fail("The owner has disabled learning-material access.",403);
   const student=await studentRecord(db,user);
+  const visibleTree=`WITH RECURSIVE visible(id,title,class_name,parent_id,position) AS (
+    SELECT id,title,class_name,parent_id,position FROM sfa_portal_learning_tabs
+      WHERE parent_id IS NULL AND active=1 AND (class_name='*' OR class_name=?)
+    UNION ALL
+    SELECT child.id,child.title,child.class_name,child.parent_id,child.position FROM sfa_portal_learning_tabs child
+      JOIN visible parent ON child.parent_id=parent.id
+      WHERE child.active=1 AND (child.class_name='*' OR child.class_name=?)
+  ) `;
   const [tabs,items]=await Promise.all([
-    bind(db,"SELECT id,title,class_name AS className,position FROM sfa_portal_learning_tabs WHERE active=1 AND (class_name='*' OR class_name=?) ORDER BY position,title COLLATE NOCASE",student.class_name).all(),
-    bind(db,`SELECT r.id,r.tab_id AS tabId,r.title,r.description,r.url,r.file_name AS fileName,r.file_type AS fileType,r.file_size AS fileSize
-      FROM sfa_portal_learning_items r JOIN sfa_portal_learning_tabs t ON t.id=r.tab_id
-      WHERE r.active=1 AND t.active=1 AND (t.class_name='*' OR t.class_name=?) ORDER BY t.position,t.title COLLATE NOCASE,r.title COLLATE NOCASE`,student.class_name).all()
+    bind(db,visibleTree+"SELECT id,title,class_name AS className,position,parent_id AS parentId FROM visible ORDER BY position,title COLLATE NOCASE",student.class_name,student.class_name).all(),
+    bind(db,visibleTree+`SELECT r.id,r.tab_id AS tabId,r.title,r.description,r.url,r.file_name AS fileName,r.file_type AS fileType,r.file_size AS fileSize
+      FROM sfa_portal_learning_items r JOIN visible t ON t.id=r.tab_id WHERE r.active=1 ORDER BY t.position,t.title COLLATE NOCASE,r.title COLLATE NOCASE`,student.class_name,student.class_name).all()
   ]);
   return {owner:false,student:{id:student.id,name:student.name,className:student.class_name},tabs:tabs.results,
     items:items.results.map(item=>({...item,fileUrl:item.fileName?"/portal/api/learning/file?id="+encodeURIComponent(item.id):null}))};
@@ -110,10 +120,17 @@ async function saveLearning(db,user,body){
     if(!id||id.length>160)fail("Choose a valid learning section.");
     const current=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id=?",id).first();
     if(!current)fail("Learning section not found.",404);
-    const items=await bind(db,"SELECT id FROM sfa_portal_learning_items WHERE tab_id=? ORDER BY id",id).all();
-    const statements=[bind(db,"DELETE FROM sfa_portal_learning_items WHERE tab_id=?",id),bind(db,"DELETE FROM sfa_portal_learning_tabs WHERE id=?",id)];
-    const remaining=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id<>? ORDER BY position,title COLLATE NOCASE",id).all();
-    remaining.results.forEach((tab,index)=>statements.push(bind(db,"UPDATE sfa_portal_learning_tabs SET position=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",index+1,tab.id)));
+    const descendants=await bind(db,`WITH RECURSIVE tree(id,depth) AS (
+      SELECT id,0 FROM sfa_portal_learning_tabs WHERE id=? UNION ALL
+      SELECT child.id,tree.depth+1 FROM sfa_portal_learning_tabs child JOIN tree ON child.parent_id=tree.id
+    ) SELECT id,depth FROM tree ORDER BY depth DESC`,id).all();
+    const ids=descendants.results.map(tab=>tab.id),marks=ids.map(()=>"?").join(",");
+    const items=await bind(db,"SELECT id FROM sfa_portal_learning_items WHERE tab_id IN ("+marks+") ORDER BY id",...ids).all();
+    const statements=[bind(db,"DELETE FROM sfa_portal_learning_items WHERE tab_id IN ("+marks+")",...ids),
+      ...descendants.results.map(tab=>bind(db,"DELETE FROM sfa_portal_learning_tabs WHERE id=?",tab.id))];
+    const remaining=await bind(db,"SELECT id,parent_id AS parentId FROM sfa_portal_learning_tabs WHERE id NOT IN ("+marks+") ORDER BY parent_id,position,title COLLATE NOCASE",...ids).all();
+    const positions=new Map();
+    for(const tab of remaining.results){const parentKey=tab.parentId||"",position=(positions.get(parentKey)||0)+1;positions.set(parentKey,position);statements.push(bind(db,"UPDATE sfa_portal_learning_tabs SET position=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",position,tab.id));}
     await db.batch(statements);
     return {deleted:true,id,deletedItems:items.results.length};
   }
@@ -128,15 +145,25 @@ async function saveLearning(db,user,body){
   if(body.action==="tab"){
     const title=cleanText(body.title,"Section title",60),scope=classScope(body.className);
     const active=body.active===false?0:1;
+    const parentId=typeof body.parentId==="string"&&body.parentId.trim()?body.parentId.trim():null;
+    if(parentId){if(parentId.length>160)fail("Choose a valid parent category.");if(!(await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id=?",parentId).first()))fail("Parent category not found.",404);}
     if(typeof body.id==="string"){
       const current=await bind(db,"SELECT id,position FROM sfa_portal_learning_tabs WHERE id=?",body.id).first();
       if(!current)fail("Learning section not found.",404);
-      const statements=[bind(db,"UPDATE sfa_portal_learning_tabs SET title=?,class_name=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,scope,active,body.id)];
+      if(parentId){
+        if(parentId===body.id)fail("A category cannot be its own parent.");
+        const descendant=await bind(db,`WITH RECURSIVE tree(id) AS (
+          SELECT id FROM sfa_portal_learning_tabs WHERE id=? UNION ALL
+          SELECT child.id FROM sfa_portal_learning_tabs child JOIN tree ON child.parent_id=tree.id
+        ) SELECT id FROM tree WHERE id=? LIMIT 1`,body.id,parentId).first();
+        if(descendant)fail("A category cannot be moved inside one of its own child categories.");
+      }
+      const statements=[bind(db,"UPDATE sfa_portal_learning_tabs SET title=?,class_name=?,active=?,parent_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,scope,active,parentId,body.id)];
       if(body.position!==undefined){
-        const position=body.position,max=await bind(db,"SELECT COALESCE(MAX(position),0) AS position FROM sfa_portal_learning_tabs").first();
+        const position=body.position,max=await bind(db,"SELECT COALESCE(MAX(position),0) AS position FROM sfa_portal_learning_tabs WHERE parent_id IS ?",parentId).first();
         if(!Number.isSafeInteger(position)||position<1||position>max.position)fail("Choose a valid learning-section order.");
         if(position!==current.position){
-          const target=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE position=? AND id<>? ORDER BY title COLLATE NOCASE LIMIT 1",position,body.id).first();
+          const target=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE position=? AND id<>? AND parent_id IS ? ORDER BY title COLLATE NOCASE LIMIT 1",position,body.id,parentId).first();
           if(target)statements.push(bind(db,"UPDATE sfa_portal_learning_tabs SET position=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",current.position,target.id));
           statements.push(bind(db,"UPDATE sfa_portal_learning_tabs SET position=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",position,body.id));
         }
@@ -145,8 +172,8 @@ async function saveLearning(db,user,body){
       return {saved:true,id:body.id};
     }
     const id=idFor("learning");
-    const max=await bind(db,"SELECT COALESCE(MAX(position),0)+1 AS position FROM sfa_portal_learning_tabs").first();
-    await bind(db,"INSERT INTO sfa_portal_learning_tabs(id,title,class_name,active,position,created_by) VALUES(?,?,?,?,?,?)",id,title,scope,active,max.position,actor).run();
+    const max=await bind(db,"SELECT COALESCE(MAX(position),0)+1 AS position FROM sfa_portal_learning_tabs WHERE parent_id IS ?",parentId).first();
+    await bind(db,"INSERT INTO sfa_portal_learning_tabs(id,title,class_name,active,position,created_by,parent_id) VALUES(?,?,?,?,?,?,?)",id,title,scope,active,max.position,actor,parentId).run();
     return {saved:true,id};
   }
   if(body.action==="item"){
@@ -188,7 +215,13 @@ async function getLearningFile(db,user,url){
     if(user.role!=="student")fail("Only the owner and student can download learning files.",403);
     if(!(await portalFeatureAllowed(db,user,"learning")))fail("The owner has disabled learning-material access.",403);
     const student=await studentRecord(db,user);
-    if(!file.active||!file.tabActive||!(file.className==="*"||file.className===student.class_name))fail("This learning file is not available to your class.",403);
+    if(!file.active)fail("This learning file is not available to your class.",403);
+    const visibility=await bind(db,`WITH RECURSIVE chain(id,parent_id,class_name,active) AS (
+      SELECT t.id,t.parent_id,t.class_name,t.active FROM sfa_portal_learning_items r JOIN sfa_portal_learning_tabs t ON t.id=r.tab_id WHERE r.id=?
+      UNION ALL
+      SELECT parent.id,parent.parent_id,parent.class_name,parent.active FROM sfa_portal_learning_tabs parent JOIN chain child ON parent.id=child.parent_id
+    ) SELECT COUNT(*) AS blocked FROM chain WHERE active<>1 OR (class_name<>'*' AND class_name<>?)`,id,student.class_name).first();
+    if(Number(visibility?.blocked||0)>0)fail("This learning file is not available to your class.",403);
   }
   return new Response(file.data,{headers:fileHeaders(file.name,file.type,file.size)});
 }

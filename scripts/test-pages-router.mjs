@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import vm from "node:vm";
 
 const source = await fs.readFile(new URL("../dist/_worker.js", import.meta.url), "utf8");
 const page = await fs.readFile(new URL("../dist/index.html", import.meta.url), "utf8");
+const inlineScripts=[...page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
+assert.ok(inlineScripts.length,"portal includes its app script");
+for(const script of inlineScripts)new vm.Script("(async()=>{"+script[1]+"\n})");
 assert.ok(page.includes('const academySignature = "data:image/png;base64,'), "Pages output embeds the supplied academy signature");
 assert.ok(!page.includes("{{ACADEMY_SIGNATURE}}"), "Pages output has no unresolved signature marker");
 assert.ok(page.includes('["conversation", "Message the owner"]'), "students see one clear owner-message tab");
@@ -11,6 +15,9 @@ assert.ok(!page.includes('"Messages to owner"') && !page.includes('"Student inbo
 assert.ok(page.includes('button("Move up"') && page.includes('button("Move down"'), "owner can reorder student learning sections");
 assert.ok(page.includes('button("Delete section"') && page.includes('action:"deleteTab"'), "owner can confirm deletion of learning sections");
 assert.ok(page.includes('button("Delete"') && page.includes('action:"deleteItem"'), "owner can confirm deletion of individual learning resources");
+assert.ok(page.includes('"Nested tab"') && page.includes('"Drive link card"'), "owner can build nested learning categories and linked material cards");
+assert.ok(page.includes("Choose a category, then choose a subject or book.") && page.includes("Open material →"), "students browse category cards before opening their chosen Drive material");
+assert.ok(page.includes(["030952","19898"].join("")), "academy public contact number is used in portal branding");
 assert.ok(page.includes('.grid-two{grid-template-columns:minmax(0,1fr)}'), "two-pane views stack on narrow mobile screens");
 assert.ok(page.includes('.academic-report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}'), "report summary cards remain a compact two-column layout on mobile");
 assert.ok(page.includes('<meta name="viewport" content="width=device-width,initial-scale=1">'), "mobile browsers use the device viewport scale");

@@ -76,6 +76,16 @@
     td:first-child{font-weight:590}
     .empty{color:var(--muted);padding:1rem}
     .class-card{padding:0}
+    .learning-category-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));gap:.8rem}
+    .learning-category-card{display:flex;flex-direction:column;gap:.45rem;align-items:flex-start;text-align:left;width:100%;min-height:8.5rem;padding:1rem;background:linear-gradient(145deg,#fff,#f4f8ff);border:1px solid var(--line);border-radius:12px;color:var(--ink);box-shadow:var(--shadow);transition:transform .16s ease,border-color .16s ease}
+    .learning-category-card:hover{transform:translateY(-2px);border-color:#9db5dd}
+    .learning-category-card strong{font-size:1.08rem;color:var(--accent-dark)}
+    .learning-category-card span{color:var(--muted);font-size:.9rem}
+    .learning-resource-card{display:flex;flex-direction:column;justify-content:space-between;gap:.5rem;min-height:8.5rem;padding:1rem;background:white;border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none;box-shadow:var(--shadow);transition:transform .16s ease,border-color .16s ease}
+    .learning-resource-card:hover{transform:translateY(-2px);border-color:#9db5dd}
+    .learning-resource-card strong{font-size:1.04rem;color:var(--accent-dark)}
+    .learning-resource-card span{color:var(--muted);font-size:.87rem}
+    .learning-resource-card .resource-open{color:var(--accent);font-weight:700}
     .class-head{padding:.7rem .95rem;display:flex;justify-content:space-between;align-items:center;gap:.5rem;border-bottom:1px solid var(--line)}
     .student-row{display:flex;justify-content:space-between;align-items:center;gap:.65rem;padding:.54rem .95rem;border-bottom:1px solid #e4ebe9;min-height:3.25rem}
     .student-row:last-child{border-bottom:0}
@@ -154,7 +164,7 @@
   </header>
   <div id="navigation" class="nav-wrap" hidden></div>
   <main id="main" class="workspace" tabindex="-1"></main>
-  <footer class="site-footer"><span>Secure Future Academy · Hadi Town, Defence Road, Sialkot, 51310 · 03343127215</span><span>Attendance &amp; learning portal</span></footer>
+  <footer class="site-footer"><span>Secure Future Academy · Hadi Town, Defence Road, Sialkot, 51310 · 03095219898</span><span>Attendance &amp; learning portal</span></footer>
   <div id="dialog-root"></div>
   <noscript><p class="workspace">Enable JavaScript to use the attendance portal.</p></noscript>
   <script type="module">
@@ -163,7 +173,7 @@
     const navigation = document.querySelector("#navigation");
     const dialogRoot = document.querySelector("#dialog-root");
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-    const academyInfo = {name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot, 51310",phone:"03343127215"};
+    const academyInfo = {name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot, 51310",phone:"03095219898"};
     const academySignature = "{{ACADEMY_SIGNATURE}}";
     const academyClasses = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
     const navItems = [
@@ -1020,21 +1030,44 @@
       void load();
     }
 
-    async function renderLearningAdmin(status){
+    async function renderLearningAdmin(status,parentId=null){
       const returnView=state.view==="learning"?"learning":"owner";
       const data=await request("/learning");
       const section=make("section",{class:"card stack"},make("h2",{},"Learning materials"),
-        make("p",{class:"muted"},"Create class sections, then add secure web links or upload files up to 1 MB. Students only see sections assigned to their class."));
-      const tabForm=make("form",{class:"toolbar"});
+        make("p",{class:"muted"},"Build a learning library with nested categories. For example: Books → Mathematics → open the Google Drive link. Students only see material available to their class."));
       const classChoices=[["*","All classes"],...academyClasses.map(name=>[name,name])];
-      const tabTitle=textInput("title","",{required:true,maxlength:"60",placeholder:"e.g. Smart syllabus"});
+      const parent=parentId?data.tabs.find(tab=>tab.id===parentId):null;
+      if(parentId&&!parent)throw new Error("This learning category no longer exists.");
+      const siblings=data.tabs.filter(tab=>(tab.parentId||null)===(parentId||null));
+      const openCategory=async id=>{try{section.replaceWith(await renderLearningAdmin(status,id));}catch(error){showNote(status,error.message,"error");}};
+      const breadcrumb=[];let ancestor=parent;
+      while(ancestor){breadcrumb.unshift(ancestor);ancestor=data.tabs.find(tab=>tab.id===ancestor.parentId)||null;}
+      const crumb=make("div",{class:"actions"},button("All learning materials","small",()=>openCategory(null)),...breadcrumb.map((tab,index)=>button(tab.title,"small",()=>openCategory(index===breadcrumb.length-1?tab.id:breadcrumb[index+1].id))));
+      if(parent)section.append(crumb,make("p",{class:"muted"},"Add a nested tab for another category, or add a card that opens a Drive link."));
+      else section.append(crumb);
+      const cardTitle=textInput("title","",{required:true,maxlength:"60",placeholder:parent?"e.g. Mathematics or Textbook":"e.g. Notes, Books or Smart syllabus"});
+      const cardType=dropdown("cardType",parentId?[["category","Nested tab"],["link","Drive link card"]]:[["category","Top-level tab"]],"category");
       const classSelect=dropdown("className",classChoices,"*");
-      tabForm.append(field("Section name",tabTitle),field("Visible to",classSelect),make("button",{type:"submit",class:"button primary"},"Add section"));
-      tabForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/learning","PUT",{action:"tab",title:tabTitle.value,className:classSelect.value});navigate(returnView);}catch(error){showNote(status,error.message,"error");}});
-      const moveSection=async(tab,position)=>{try{await request("/learning","PUT",{action:"tab",id:tab.id,title:tab.title,className:tab.className,active:Boolean(tab.active),position});navigate(returnView);}catch(error){showNote(status,error.message,"error");}};
+      const cardUrl=textInput("url","",{type:"url",placeholder:"Paste a Google Drive share link"});
+      const cardDescription=textInput("description","",{maxlength:"2000",placeholder:"Optional edition, chapters, or note"});
+      const cardFields=[field("Name shown on the card",cardTitle),...(parent?[field("Card opens",cardType)]:[]),field("Class access",classSelect),
+        ...(parent?[field("Google Drive link (for link cards)",cardUrl),field("Description (optional)",cardDescription)]:[]),make("button",{type:"submit",class:"button primary"},"Add card")];
+      const cardForm=make("form",{class:"card stack"},make("h3",{},parent?"Add a nested tab or material card":"Add a top-level tab"),...cardFields);
+      cardType.addEventListener("change",()=>{cardUrl.required=cardType.value==="link";cardTitle.maxLength=cardType.value==="category"?60:120;classSelect.disabled=cardType.value==="link";});
+      cardForm.addEventListener("submit",async event=>{
+        event.preventDefault();const titleValue=cardTitle.value.trim();
+        try{
+          if(cardType.value==="category")await request("/learning","PUT",{action:"tab",title:titleValue,className:classSelect.value,parentId:parentId||null});
+          else await request("/learning","PUT",{action:"item",tabId:parentId,title:titleValue,description:cardDescription.value,url:cardUrl.value});
+          section.replaceWith(await renderLearningAdmin(status,parentId));
+        }catch(error){showNote(status,error.message,"error");}
+      });
+      const moveSection=async(tab,position)=>{try{await request("/learning","PUT",{action:"tab",id:tab.id,title:tab.title,className:tab.className,active:Boolean(tab.active),parentId:tab.parentId||null,position});navigate(returnView);}catch(error){showNote(status,error.message,"error");}};
       const deleteSection=async tab=>{
-        const itemCount=data.items.filter(item=>item.tabId===tab.id).length;
-        const consequence=itemCount?` This also permanently deletes ${itemCount} learning resource${itemCount===1?"":"s"} and any uploaded files.`:"";
+        const nestedIds=new Set([tab.id]);let found=true;
+        while(found){found=false;for(const child of data.tabs)if(child.parentId&&nestedIds.has(child.parentId)&&!nestedIds.has(child.id)){nestedIds.add(child.id);found=true;}}
+        const itemCount=data.items.filter(item=>nestedIds.has(item.tabId)).length,childCount=nestedIds.size-1;
+        const consequence=(childCount?` This also permanently deletes ${childCount} nested tab${childCount===1?"":"s"}`:"")+(itemCount?`${childCount?" and":" This also"} ${itemCount} link card${itemCount===1?"":"s"}`:"");
         if(!window.confirm(`Delete the “${tab.title}” section?${consequence} This cannot be undone.`))return;
         try{await request("/learning","PUT",{action:"deleteTab",id:tab.id});navigate(returnView);}catch(error){showNote(status,error.message,"error");}
       };
@@ -1042,31 +1075,18 @@
         if(!window.confirm(`Delete “${item.title}”${item.fileName?` and its uploaded file (${item.fileName})`:""}? This cannot be undone.`))return;
         try{await request("/learning","PUT",{action:"deleteItem",id:item.id});navigate(returnView);}catch(error){showNote(status,error.message,"error");}
       };
-      const tabRows=data.tabs.map((tab,index)=>[tab.title,tab.className==="*"?"All classes":tab.className,activePill(tab.active),make("div",{class:"actions"},
-        button("Move up","small",()=>moveSection(tab,data.tabs[index-1].position),{disabled:index===0,"aria-label":"Move "+tab.title+" up"}),
-        button("Move down","small",()=>moveSection(tab,data.tabs[index+1].position),{disabled:index===data.tabs.length-1,"aria-label":"Move "+tab.title+" down"}),
+      const tabRows=siblings.map((tab,index)=>[tab.title,tab.className==="*"?"All classes":tab.className,activePill(tab.active),make("div",{class:"actions"},
+        button("Open","small",()=>openCategory(tab.id)),
+        button("Move up","small",()=>moveSection(tab,siblings[index-1].position),{disabled:index===0,"aria-label":"Move "+tab.title+" up"}),
+        button("Move down","small",()=>moveSection(tab,siblings[index+1].position),{disabled:index===siblings.length-1,"aria-label":"Move "+tab.title+" down"}),
         button("Edit section","small",()=>modal("Edit learning section",[field("Section name",textInput("title",tab.title,{required:true,maxlength:"60"})),field("Visible to",dropdown("className",classChoices,tab.className)),tickbox("Active","active",Boolean(tab.active))],async form=>{
-          await request("/learning","PUT",{action:"tab",id:tab.id,title:value(form,"title"),className:value(form,"className"),active:form.has("active")});navigate(returnView);
+          await request("/learning","PUT",{action:"tab",id:tab.id,title:value(form,"title"),className:value(form,"className"),active:form.has("active"),parentId:tab.parentId||null});navigate(returnView);
         })),button("Delete section","small danger",()=>deleteSection(tab))) ]);
-      section.append(tabForm,table(["Section","Class access","Status","Actions"],tabRows,"No sections yet."));
-      const choices=data.tabs.map(tab=>[tab.id,tab.title+(tab.className==="*"?" · all classes":" · "+tab.className)]);
-      if(choices.length){
-        const linkForm=make("form",{class:"card stack"},make("h3",{},"Add a web resource"),make("p",{class:"muted"},"For larger books and videos, add an https link."),
-          field("Section",dropdown("tabId",choices)),field("Title",textInput("title","",{required:true,maxlength:"120"})),
-          field("Description",textInput("description","",{maxlength:"2000"})),field("Secure https link",textInput("url","",{type:"url",required:true,placeholder:"https://…"})),
-          make("button",{type:"submit",class:"button"},"Add link"));
-        linkForm.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(linkForm);try{await request("/learning","PUT",{action:"item",tabId:f.get("tabId"),title:f.get("title"),description:f.get("description"),url:f.get("url")});navigate(returnView);}catch(error){showNote(status,error.message,"error");}});
-        const fileForm=make("form",{class:"card stack"},make("h3",{},"Upload a file"),make("p",{class:"muted"},"PDF, images, text, DOCX, XLSX and PPTX are supported; limit 1 MB per file."),
-          field("Section",dropdown("tabId",choices)),field("Title",textInput("title","",{required:true,maxlength:"120"})),
-          field("Description",textInput("description","",{maxlength:"2000"})),field("File",make("input",{type:"file",name:"file",required:true,accept:".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx"})),
-          make("button",{type:"submit",class:"button"},"Upload file"));
-        fileForm.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(fileForm);try{await uploadRequest("/learning/upload",f);navigate(returnView);}catch(error){showNote(status,error.message,"error");}});
-        section.append(linkForm,fileForm);
-      }
-      const itemRows=data.items.map(item=>[item.title,data.tabs.find(tab=>tab.id===item.tabId)?.title||"—",item.fileName?"File · "+item.fileName:make("a",{href:item.url,target:"_blank",rel:"noopener noreferrer"},"Open link"),activePill(item.active),button("Edit","small",()=>modal("Edit learning resource",[
+      section.append(cardForm,table([parent?"Card / nested tab":"Top-level tab","Class access","Status","Actions"],tabRows,"No tabs in this location yet."));
+      const itemRows=data.items.filter(item=>item.tabId===parentId).map(item=>[item.title,item.fileName?"File · "+item.fileName:make("a",{href:item.url,target:"_blank",rel:"noopener noreferrer"},"Open link"),activePill(item.active),button("Edit","small",()=>modal("Edit link card",[
         field("Title",textInput("title",item.title,{required:true,maxlength:"120"})),field("Description",textInput("description",item.description||"",{maxlength:"2000"})),field("Secure https link",textInput("url",item.url||"",{type:"url"})),tickbox("Active","active",Boolean(item.active))
-      ],async form=>{await request("/learning","PUT",{action:"item",id:item.id,tabId:item.tabId,title:value(form,"title"),description:value(form,"description"),url:value(form,"url"),active:form.has("active")});navigate(returnView);}),button("Delete","small danger",()=>deleteResource(item))]);
-      section.append(make("h3",{},"Current resources"),table(["Title","Section","Resource","Status","Action"],itemRows,"No resources yet."));
+      ],async form=>{await request("/learning","PUT",{action:"item",id:item.id,tabId:item.tabId,title:value(form,"title"),description:value(form,"description"),url:value(form,"url"),active:form.has("active")});navigate(returnView);})),button("Delete","small danger",()=>deleteResource(item))]);
+      section.append(make("h3",{},"Redirect cards in this location"),table(["Card title","Link","Status","Action"],itemRows,"No link cards here yet."));
       return section;
     }
 
@@ -1076,12 +1096,23 @@
         if(isOwner()){main.append(await renderLearningAdmin(status));return;}
         const data=await request("/learning");
         if(!data.tabs.length){main.append(make("div",{class:"card empty"},"No learning materials are available for your class yet."));return;}
-        const groups=data.tabs.map(tab=>{
-          const resources=data.items.filter(item=>item.tabId===tab.id).map(item=>make("article",{class:"card stack"},make("h3",{},item.title),item.description&&make("p",{class:"muted"},item.description),
-            item.fileUrl?make("a",{class:"button",href:item.fileUrl},"Download "+(item.fileName||"file")):item.url?make("a",{class:"button",href:item.url,target:"_blank",rel:"noopener noreferrer"},"Open resource"):null));
-          return make("section",{class:"stack"},make("h2",{},tab.title),resources.length?resources:make("div",{class:"card empty"},"No resources in this section yet."));
-        });
-        main.append(make("div",{class:"stack"},groups));
+        const showCategory=categoryId=>{
+          const category=categoryId?data.tabs.find(tab=>tab.id===categoryId):null;
+          if(categoryId&&!category){showNote(status,"That learning category is unavailable.","error");return;}
+          const children=data.tabs.filter(tab=>(tab.parentId||null)===(categoryId||null));
+          const resources=data.items.filter(item=>item.tabId===categoryId);
+          const crumb=[];let current=category;
+          while(current){crumb.unshift(current);current=data.tabs.find(tab=>tab.id===current.parentId)||null;}
+          const nav=category?make("div",{class:"actions"},button("Back","small",()=>showCategory(category.parentId||null)),...crumb.map((tab,index)=>button(tab.title,"small",()=>showCategory(index===crumb.length-1?tab.id:crumb[index+1].id)))):null;
+          const cards=[...children.map(tab=>{
+            const count=data.tabs.filter(child=>child.parentId===tab.id).length+data.items.filter(item=>item.tabId===tab.id).length;
+            return make("button",{class:"learning-category-card",onclick:()=>showCategory(tab.id)},make("strong",{},tab.title),make("span",{},count+" subject or material card"+(count===1?"":"s")),make("span",{},"Open →"));
+          }),
+            ...resources.map(item=>make("a",{class:"learning-resource-card",href:item.url||item.fileUrl||"#",target:"_blank",rel:"noopener noreferrer"},make("strong",{},item.title),item.description&&make("span",{},item.description),make("span",{class:"resource-open"},"Open material →")))];
+          const heading=category?header(category.title,"Choose a subject or open its linked material."):header("Learning materials","Choose a category, then choose a subject or book.");
+          main.replaceChildren(heading,status,...(nav?[nav]:[]),cards.length?make("div",{class:"learning-category-grid"},cards):make("div",{class:"card empty"},"No cards are available here yet."));
+        };
+        showCategory(null);
       }catch(error){showNote(status,error.message,"error");}
     }
 
