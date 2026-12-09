@@ -428,6 +428,35 @@ assert.equal((await archivedRosterResponse.json()).students.some(item=>item.id==
 assert.equal((await dataCall("students","PUT",{id:"s1",name:"Student One Updated",class_name:"9th",teacher_id:"t1",active:true})).status,200,"owner can restore an archived student without replacing historical data");
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_marks WHERE student_id=?").bind("s1").first().count,studentHistoryBefore,"restoring a student retains their prior test results");
 
+const financeCall=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
+  const response=await handlePortalData(new Request("https://portal.test/portal/api/finance"+path,{method}),env,user,body);
+  return {status:response.status,data:await response.json()};
+};
+assert.equal((await financeCall("", "GET", student)).status,403,"finance records and totals are owner-only");
+assert.equal((await financeCall("","PUT",teacher,{action:"save",entryDate:pakistanToday,kind:"expense",description:"Blocked",amount:"1"})).status,403,"staff cannot create or edit finance records");
+assert.equal((await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"expense",description:"Invalid amount",amount:"10000001"})).status,400,"finance amount limits are validated by the server");
+assert.equal((await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"expense",description:"Invalid precision",amount:"2.345"})).status,400,"finance values reject unrepresentable fractions of a paisa");
+const feeCharge=await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"fee_charge",studentId:"s1",description:"December tuition",amount:"1000",category:"Tuition",reference:"INV-01"});
+const feePayment=await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"fee_payment",studentId:"s1",description:"Tuition received",amount:"400.50",reference:"RCPT-01"});
+const expense=await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"expense",description:"Classroom stationery",amount:"25.25",category:"Supplies"});
+assert.deepEqual([feeCharge.status,feePayment.status,expense.status],[200,200,200],"owner can create fee, payment, and expense entries");
+let finance=await financeCall("?from="+pakistanToday+"&to="+pakistanToday);
+assert.equal(finance.data.summary.charged,100000,"finance charges are stored as exact paisa values");
+assert.equal(finance.data.summary.received,40050);
+assert.equal(finance.data.summary.outstanding,59950);
+assert.equal(finance.data.summary.expenses,2525);
+assert.equal(finance.data.summary.net,37525);
+assert.equal((await financeCall("?className=9th&search=Student%20One")).data.total,2,"finance lists can filter a student's account and class");
+assert.equal((await financeCall("?search=s1%27%20OR%201%3D1%20--")).data.total,0,"SQL-shaped finance filters are escaped and bound as text");
+assert.equal((await financeCall("","PUT",undefined,{action:"save",id:feeCharge.data.id,entryDate:pakistanToday,kind:"fee_charge",studentId:"s1",description:"December tuition revised",amount:"1100",category:"Tuition",reference:"INV-01"})).status,200,"owner can edit an existing finance entry");
+assert.equal((await financeCall("?auditId="+encodeURIComponent(feeCharge.data.id))).data.audit.length,2,"finance creation and edits keep an audit record");
+assert.equal((await financeCall("","PUT",undefined,{action:"void",id:feePayment.data.id,reason:"Duplicate receipt entry"})).status,200,"owner can void a mistaken entry with a reason");
+finance=await financeCall("?from="+pakistanToday+"&to="+pakistanToday);
+assert.equal(finance.data.summary.received,0,"voided entries are removed from active totals");
+assert.equal((await financeCall("?auditId="+encodeURIComponent(feePayment.data.id))).data.audit[0].action,"void","voids remain visible in the record audit history");
+for(let index=0;index<52;index++)db.sqlite.prepare(`INSERT INTO sfa_portal_finance_entries(id,entry_date,kind,category,description,amount_minor,created_by,updated_by) VALUES(?,?,'expense','test','Pagination test',100,'owner','owner')`).run("finance-page-"+index,pakistanToday);
+assert.equal((await financeCall("?from="+pakistanToday+"&to="+pakistanToday+"&page=2")).data.entries.length,4,"finance records are paginated after 50 rows");
+
 assert.equal((await call("tests","PUT",teacher,{date,className:"8",subjectId:subject.id,totalMarks:50,marks:[]})).status,400,"non-test-session class is rejected server-side");
 assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",60],["s2",37]]})).status,400,"marks above total are rejected server-side");
 assert.equal((await call("owner","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teacher cannot change owner settings");

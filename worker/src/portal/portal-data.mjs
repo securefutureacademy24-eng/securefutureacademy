@@ -21,6 +21,7 @@ let attendancePolicySchema;
 let studentLeaveSchema;
 let profileWorkflowSchema;
 let announcementsSchema;
+let financeSchema;
 const profileFieldCatalog={
   teacher:{phone:"Contact phone"},
   student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone"}
@@ -190,6 +191,106 @@ async function ensureAnnouncementsSchema(db){
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_announcement_audit_id ON sfa_portal_announcement_audit(announcement_id,changed_at DESC)").run();
   }).catch(error=>{announcementsSchema=null;throw error;});
   return announcementsSchema;
+}
+
+async function ensureFinanceSchema(db){
+  if(!financeSchema)financeSchema=Promise.resolve().then(async()=>{
+    await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_finance_entries(
+      id TEXT PRIMARY KEY,entry_date TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('fee_charge','fee_payment','expense')),
+      student_id TEXT REFERENCES sfa_students(id),category TEXT NOT NULL DEFAULT '',description TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL CHECK(amount_minor>0),reference TEXT NOT NULL DEFAULT '',
+      active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,void_reason TEXT NOT NULL DEFAULT '',voided_by TEXT,voided_at TEXT
+    )`).run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_finance_date ON sfa_portal_finance_entries(active,entry_date DESC,id)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_finance_student_date ON sfa_portal_finance_entries(student_id,entry_date DESC,active)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_finance_audit(id INTEGER PRIMARY KEY,entry_id TEXT NOT NULL,action TEXT NOT NULL,old_json TEXT NOT NULL,new_json TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_finance_audit_entry ON sfa_portal_finance_audit(entry_id,id DESC)").run();
+  }).catch(error=>{financeSchema=null;throw error;});
+  return financeSchema;
+}
+
+const financeKinds=new Set(["fee_charge","fee_payment","expense"]);
+const financeLimit=50;
+function financeInteger(value,label){
+  const amount=Number(value);
+  if(!Number.isFinite(amount)||amount<=0||amount>10000000)fail(label+" must be greater than zero and at most PKR 10,000,000.");
+  const minor=Math.round(amount*100);
+  if(Math.abs(amount*100-minor)>1e-7)fail(label+" can use at most two decimal places.");
+  return minor;
+}
+async function ownerFinance(db,method,params,body,user){
+  if(user.role!=="owner")fail("Only the owner can view or manage finance records.",403);
+  await ensureFinanceSchema(db);
+  if(method==="GET"){
+    const auditId=params.get("auditId")||"";
+    if(auditId){
+      const exists=await bind(db,"SELECT id FROM sfa_portal_finance_entries WHERE id=?",auditId).first();
+      if(!exists)fail("Finance record not found.",404);
+      const audit=await bind(db,"SELECT id,action,old_json AS oldJson,new_json AS newJson,changed_by AS changedBy,changed_at AS changedAt FROM sfa_portal_finance_audit WHERE entry_id=? ORDER BY id DESC LIMIT 100",auditId).all();
+      return {audit:audit.results.map(row=>({...row,oldValue:JSON.parse(row.oldJson),newValue:JSON.parse(row.newJson)}))};
+    }
+    const from=params.get("from")||"",to=params.get("to")||"",kind=params.get("kind")||"",className=params.get("className")||"",search=(params.get("search")||"").trim().slice(0,100);
+    if(from)validDay(from,"Start date");if(to)validDay(to,"End date");
+    if(from&&to&&from>to)fail("Start date must be on or before end date.");
+    if(kind&&!financeKinds.has(kind))fail("Choose a valid finance record type.");
+    if(className&&!portalClasses.includes(className))fail("Choose a class from the academy class list.");
+    const pageRaw=Number(params.get("page")||1),page=Number.isSafeInteger(pageRaw)&&pageRaw>0?pageRaw:1;
+    if(page>100000)fail("Choose a lower page number.");
+    const clauses=["e.active=1"],values=[];
+    if(from){clauses.push("e.entry_date>=?");values.push(from);}if(to){clauses.push("e.entry_date<=?");values.push(to);}
+    if(kind){clauses.push("e.kind=?");values.push(kind);}
+    if(className){clauses.push("s.class_name=?");values.push(className);}
+    if(search){clauses.push("(s.name LIKE ? ESCAPE '\\' OR e.description LIKE ? ESCAPE '\\' OR e.category LIKE ? ESCAPE '\\' OR e.reference LIKE ? ESCAPE '\\')");const escaped=search.replace(/[\\%_]/g,"\\$&");values.push("%"+escaped+"%","%"+escaped+"%","%"+escaped+"%","%"+escaped+"%");}
+    const where=clauses.join(" AND "),[summary,count,rows]=await Promise.all([
+      bind(db,`SELECT COALESCE(SUM(CASE WHEN e.kind='fee_charge' THEN e.amount_minor ELSE 0 END),0) AS charged,
+        COALESCE(SUM(CASE WHEN e.kind='fee_payment' THEN e.amount_minor ELSE 0 END),0) AS received,
+        COALESCE(SUM(CASE WHEN e.kind='expense' THEN e.amount_minor ELSE 0 END),0) AS expenses
+        FROM sfa_portal_finance_entries e LEFT JOIN sfa_students s ON s.id=e.student_id WHERE ${where}`,...values).first(),
+      bind(db,`SELECT COUNT(*) AS total FROM sfa_portal_finance_entries e LEFT JOIN sfa_students s ON s.id=e.student_id WHERE ${where}`,...values).first(),
+      bind(db,`SELECT e.id,e.entry_date AS entryDate,e.kind,e.student_id AS studentId,s.name AS studentName,s.class_name AS className,
+        e.category,e.description,e.amount_minor AS amountMinor,e.reference,e.created_by AS createdBy,e.created_at AS createdAt,
+        e.updated_by AS updatedBy,e.updated_at AS updatedAt
+        FROM sfa_portal_finance_entries e LEFT JOIN sfa_students s ON s.id=e.student_id WHERE ${where}
+        ORDER BY e.entry_date DESC,e.created_at DESC,e.id DESC LIMIT ? OFFSET ?`,...values,financeLimit,(page-1)*financeLimit).all()
+    ]);
+    return {page,pageSize:financeLimit,total:count.total,pages:Math.max(1,Math.ceil(count.total/financeLimit)),summary:{charged:summary.charged,received:summary.received,outstanding:summary.charged-summary.received,expenses:summary.expenses,net:summary.received-summary.expenses},entries:rows.results};
+  }
+  if(method!=="PUT")fail("Method unavailable.",405);
+  const actor=user.username||user.name;
+  if(body.action==="save"){
+    const id=typeof body.id==="string"?requiredText(body.id,"Finance record",160):"finance-"+crypto.randomUUID();
+    const current=body.id?await bind(db,"SELECT * FROM sfa_portal_finance_entries WHERE id=?",id).first():null;
+    if(body.id&&!current)fail("Finance record not found.",404);
+    const entryDate=validDay(body.entryDate,"Record date").value,kind=body.kind;
+    if(!financeKinds.has(kind))fail("Choose a valid finance record type.");
+    const studentId=kind==="expense"?null:requiredText(body.studentId,"Student",160);
+    const student=studentId?await bind(db,"SELECT id FROM sfa_students WHERE id=?",studentId).first():null;
+    if(studentId&&!student)fail("Student not found.",404);
+    const category=typeof body.category==="string"?body.category.trim().replace(/\s+/g," "):"";
+    if(category.length>80||/[\x00-\x1f\x7f]/.test(category))fail("Category must be 80 characters or fewer.");
+    const description=requiredText(body.description,"Description",240),amountMinor=financeInteger(body.amount,"Amount");
+    const reference=typeof body.reference==="string"?body.reference.trim().slice(0,100):"";
+    const next={entryDate,kind,studentId,category,description,amountMinor,reference,active:1};
+    const statement=current
+      ?bind(db,`UPDATE sfa_portal_finance_entries SET entry_date=?,kind=?,student_id=?,category=?,description=?,amount_minor=?,reference=?,active=1,void_reason='',voided_by=NULL,voided_at=NULL,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`,entryDate,kind,studentId,category,description,amountMinor,reference,actor,id)
+      :bind(db,`INSERT INTO sfa_portal_finance_entries(id,entry_date,kind,student_id,category,description,amount_minor,reference,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)`,id,entryDate,kind,studentId,category,description,amountMinor,reference,actor,actor);
+    await db.batch([statement,bind(db,"INSERT INTO sfa_portal_finance_audit(entry_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?)",id,current?"edit":"create",JSON.stringify(current||{}),JSON.stringify(next),actor)]);
+    return {saved:true,id};
+  }
+  if(body.action==="void"){
+    const id=requiredText(body.id,"Finance record",160),reason=typeof body.reason==="string"?body.reason.trim().slice(0,240):"";
+    if(!reason)fail("Enter a reason before voiding a finance record.");
+    const current=await bind(db,"SELECT * FROM sfa_portal_finance_entries WHERE id=? AND active=1",id).first();
+    if(!current)fail("Active finance record not found.",404);
+    const next={...current,active:0,void_reason:reason,voided_by:actor};
+    await db.batch([
+      bind(db,"UPDATE sfa_portal_finance_entries SET active=0,void_reason=?,voided_by=?,voided_at=CURRENT_TIMESTAMP,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=1",reason,actor,actor,id),
+      bind(db,"INSERT INTO sfa_portal_finance_audit(entry_id,action,old_json,new_json,changed_by) SELECT ?,?,?,?,? WHERE changes()>0",id,"void",JSON.stringify(current),JSON.stringify(next),actor)
+    ]);
+    return {voided:true,id};
+  }
+  fail("Unknown finance action.");
 }
 function announcementText(value,label,max,optional=false){
   const clean=typeof value==="string"?value.trim().replace(/\r\n?/g,"\n"):"";
@@ -671,6 +772,7 @@ export async function handlePortalData(request, env, user, body) {
   const db = env.DB;
   try {
     if (!user || !["owner","teacher","helper","student"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
+    if(url.pathname==="/portal/api/finance"&&(method==="GET"||method==="PUT")) return json(await ownerFinance(db,method,url.searchParams,body,user));
     if(url.pathname==="/portal/api/profile"&&(method==="GET"||method==="PUT")) return json(await ownProfile(db,user,method,body));
     if(url.pathname==="/portal/api/announcements"&&(method==="GET"||method==="PUT")) return json(await portalAnnouncements(db,user,method,body));
     if(url.pathname==="/portal/api/profiles"&&(method==="GET"||method==="PUT")){
