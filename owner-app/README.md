@@ -1,6 +1,6 @@
 # SFA Owner Companion
 
-Android companion for the Secure Future Academy attendance portal. It pairs through a one-time 8-digit code, receives individual SMS jobs from the portal, and sends them through the SIM selected by the owner after SMS is turned on. The 8-digit field is a pairing code, not a telephone-number field. Student and guardian numbers are entered on the portal and must use international format, for example `+923001234567`. Saving a guardian number on a student profile marks that number verified for attendance notices.
+Android companion for the Secure Future Academy attendance portal. It pairs through a one-time 8-digit code, receives individual SMS jobs from the portal, and sends them through the SIM selected by the owner after SMS is turned on. The 8-digit field is a pairing code, not a telephone-number field. Student and guardian numbers are entered on the portal and must use international format, for example `+92 3XX XXX XXXX`. Saving a guardian number on a student profile marks that number verified for attendance notices.
 
 WhatsApp automatic messages remain a separate provider feature in the portal. The companion app only opens WhatsApp draft chats.
 

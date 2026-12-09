@@ -1,17 +1,15 @@
 import fs from "node:fs/promises";
+import {execFileSync} from "node:child_process";
 
-const files = [
-  "site/index.html",
-  "worker/src/automation.mjs",
-  "worker/src/portal/portal-auth.mjs",
-  "worker/src/portal/portal-data.mjs",
-  "worker/src/portal/portal-messaging.mjs",
-  "worker/src/portal/portal-notifications.mjs",
-  "scripts/check-public-safety.mjs"
-];
+const files = execFileSync("git",["ls-files","-z"],{encoding:"utf8"}).split("\0").filter(Boolean);
+const phonePattern = /(?<!\d)(?:\+?92|0)?3\d{9,10}(?!\d)/;
 for (const file of files) {
-  const source = await fs.readFile(file, "utf8");
-  if (/\b(?:\+?92|0)?3\d{9,10}\b/.test(source)) throw new Error(`Phone number literal found in ${file}`);
+  // This page intentionally prints the academy's public contact number in its footer and reports.
+  if (file === "worker/src/portal/index.html") continue;
+  const bytes = await fs.readFile(file);
+  if (bytes.includes(0)) continue;
+  const source = bytes.toString("utf8");
+  if (phonePattern.test(source)) throw new Error(`Phone number literal found in ${file}`);
 }
 const automation = await fs.readFile("worker/src/automation.mjs", "utf8");
 if (!automation.includes("env.SFA_OWNER_NUMBER") || !automation.includes("env.SFA_ACADEMY_NUMBER")) {
