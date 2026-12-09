@@ -195,20 +195,25 @@ async function getTestReport(db, url, user) {
   if (user.role === "student" && requestedStudent && requestedStudent !== user.studentId) academicFail("You can only view your own marks.",403);
   const studentId = user.role === "student" ? user.studentId : requestedStudent;
   const subjectId = url.searchParams.get("subjectId") || "";
+  const markedBy = owner(user) ? (url.searchParams.get("markedBy") || "") : "";
   if (className && !eligibleClasses.includes(className)) academicFail("Choose an eligible test-session class.");
-  if (studentId.length > 160 || subjectId.length > 160) academicFail("The report filter is invalid.");
+  if (studentId.length > 160 || subjectId.length > 160 || markedBy.length > 80) academicFail("The report filter is invalid.");
 
   const filters = ["t.test_date BETWEEN ? AND ?"];
   const values = [from, to];
   if (className) { filters.push("t.class_name=? COLLATE NOCASE"); values.push(className); }
   if (studentId) { filters.push("m.student_id=?"); values.push(studentId); }
   if (subjectId) { filters.push("t.subject_id=?"); values.push(subjectId); }
+  if (markedBy) { filters.push("m.updated_by=?"); values.push(markedBy); }
   const result = await academicBind(db, `SELECT t.id AS testId,t.test_date AS date,t.class_name AS className,
     t.total_marks AS totalMarks,t.subject_id AS subjectId,p.name AS subjectName,
-    m.student_id AS studentId,s.name AS studentName,m.obtained AS obtained,CASE WHEN absent.student_id IS NULL THEN 0 ELSE 1 END AS absent
+    m.student_id AS studentId,s.name AS studentName,m.obtained AS obtained,
+    CASE WHEN absent.student_id IS NULL THEN 0 ELSE 1 END AS absent,
+    CASE WHEN editor.role='teacher' THEN editor.name ELSE m.updated_by END AS markedBy
     FROM sfa_portal_tests t JOIN sfa_portal_subjects p ON p.id=t.subject_id
     JOIN sfa_portal_test_marks m ON m.test_id=t.id JOIN sfa_students s ON s.id=m.student_id
     LEFT JOIN sfa_portal_test_absences absent ON absent.test_id=m.test_id AND absent.student_id=m.student_id
+    LEFT JOIN sfa_portal_users editor ON editor.username=m.updated_by AND editor.role='teacher'
     WHERE ${filters.join(" AND ")}
     ORDER BY t.test_date DESC,t.class_name COLLATE NOCASE,p.name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 10001`, ...values).all();
   if (result.results.length > 10000) academicFail("This report has more than 10,000 mark rows. Narrow the date range or select a class or student.", 413);
@@ -224,7 +229,11 @@ async function getTestReport(db, url, user) {
         JOIN sfa_portal_student_subjects ss ON ss.subject_id=p.id WHERE ss.student_id=? ORDER BY p.name COLLATE NOCASE`,studentId).all()).results
     : (await academicBind(db,"SELECT id,name,active FROM sfa_portal_subjects ORDER BY name COLLATE NOCASE").all()).results;
   const setting=await academicBind(db,"SELECT setting_value FROM sfa_portal_academic_settings WHERE setting_key='pass_percent'").first();
-  return {rows:result.results.map(row=>({...row,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained),absent:Boolean(row.absent)})),students,tests,subjects,passPercent:Number(setting?.setting_value||50)};
+  const rows=result.results.map(row=>{
+    const {markedBy:editorName,...publicRow}=row;
+    return {...publicRow,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained),absent:Boolean(row.absent),...(owner(user)?{markedBy:editorName}: {})};
+  });
+  return {rows,students,tests,subjects,passPercent:Number(setting?.setting_value||50),showEditors:owner(user)};
 }
 
 async function saveTest(db,user,body) {

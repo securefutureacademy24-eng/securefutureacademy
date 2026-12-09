@@ -902,8 +902,9 @@
       const className = dropdown("className", ["Pre 9th","9th","10th","11th","12th"].map(name=>[name,name]));
       const student = dropdown("studentId", [["","Select student"],...byName(state.roster.students).map(item=>[item.id,item.name+" ("+item.class_name+")"])]);
       const subject = dropdown("subjectId", [["","All subjects"]]);
+      const markedBy = dropdown("markedBy", [["","All teachers"],...(state.roster.teachers||[]).filter(item=>item.username).map(item=>[item.username,item.name])]);
       const form = make("form",{class:"toolbar card"},field("Report",mode),field("Class",className),field("Student",student),
-        field("Subject",subject),field("From",from),field("To",to),make("button",{type:"submit",class:"button primary"},"Apply filters"));
+        field("Subject",subject),field("Last marked by",markedBy),field("From",from),field("To",to),make("button",{type:"submit",class:"button primary"},"Apply filters"));
       const status=note();
       const tools=make("div",{class:"report-tools"},
         button("Download PNG","",()=>exportAcademicReport("png"),{disabled:true}),
@@ -932,6 +933,7 @@
           if(mode.value==="class")params.set("className",className.value);
           else params.set("studentId",student.value);
           if(subject.value)params.set("subjectId",subject.value);
+          if(markedBy.value)params.set("markedBy",markedBy.value);
           const data=await request("/tests/report?"+params);
           if(token!==requestId)return;
           const selectedSubject=subject.value;
@@ -987,15 +989,16 @@
           ...(group.pages>1?[make("span",{},"Page: "+group.page+" of "+group.pages)]:[]));
         let tableEl;
         if(filters.mode==="individual"){
-          tableEl=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},... ["#","Date","Subject","Obtained","Total","Percentage","Status"].map(x=>make("th",{},x)))),
-            make("tbody",{},...group.rows.map((row,index)=>make("tr",{},make("td",{},String((group.page-1)*10+index+1)),make("td",{},displayDate(row.date)),make("td",{},row.subjectName),make("td",{},row.absent?"Absent":String(row.obtained)),make("td",{},row.absent?"—":String(row.totalMarks)),make("td",{},row.absent?"—":((row.obtained/row.totalMarks)*100).toFixed(2)+"%"),make("td",{},row.absent?"Absent":row.obtained/row.totalMarks*100>=Number(data.passPercent||50)?"Passed":"Poor")))));
+          const columns=["#","Date","Subject","Obtained","Total","Percentage","Status",...(data.showEditors?["Last marked by"]:[])];
+          tableEl=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},...columns.map(x=>make("th",{},x)))),
+            make("tbody",{},...group.rows.map((row,index)=>make("tr",{},make("td",{},String((group.page-1)*10+index+1)),make("td",{},displayDate(row.date)),make("td",{},row.subjectName),make("td",{},row.absent?"Absent":String(row.obtained)),make("td",{},row.absent?"—":String(row.totalMarks)),make("td",{},row.absent?"—":((row.obtained/row.totalMarks)*100).toFixed(2)+"%"),make("td",{},row.absent?"Absent":row.obtained/row.totalMarks*100>=Number(data.passPercent||50)?"Passed":"Poor"),...(data.showEditors?[make("td",{},row.markedBy||"—")]:[])))));
         }else{
           const testByStudent=new Map(group.rows.map(row=>[row.studentId+"/"+row.testId,row]));
           const columns=[make("th",{},"Student"),...group.dates.map(date=>make("th",{},displayDate(date)))];
           tableEl=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},...columns)),make("tbody",{},...group.students.map(item=>make("tr",{},make("td",{},item.name),...group.dates.map(date=>{
             const entries=group.tests.filter(test=>test.date===date).map(test=>{
               const row=testByStudent.get(item.id+"/"+test.id);
-              return row?test.subjectName+": "+(row.absent?"Absent":row.obtained+" / "+row.totalMarks):null;
+              return row?test.subjectName+": "+(row.absent?"Absent":row.obtained+" / "+row.totalMarks)+(data.showEditors?" · "+(row.markedBy||"—"):""):null;
             }).filter(Boolean);
             return make("td",{},entries.length?make("div",{class:"academic-report-date-entries"},entries.map(entry=>make("div",{},entry))):"—");
           })))));

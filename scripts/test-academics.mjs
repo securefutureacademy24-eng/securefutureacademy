@@ -259,6 +259,10 @@ assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:s
 assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_tests",enabled:true})).status,200,"owner can allow prior-date test entries again");
 saved=await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",42],["s2",37]]});
 assert.equal(saved.status,200,"a second owner-authorized teacher can revise a prior date");
+const teacherFilteredReport=await call("tests/report?from="+date+"&to="+date+"&markedBy=teacher.two");
+assert.equal(teacherFilteredReport.data.rows.length,2,"owner can filter dated marks to a specific teacher");
+assert.ok(teacherFilteredReport.data.rows.every(row=>row.markedBy==="teacher.two"),"owner reports identify who last entered each mark");
+assert.equal((await call("tests/report?from="+date+"&to="+date+"&markedBy=t2%27%20OR%201%3D1--")).data.rows.length,0,"teacher report filters are bound parameters");
 await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42],["s2",37]]});
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id);
 assert.equal(listing.data.marks.s1,42);
@@ -269,6 +273,7 @@ const ownerReport=await call("tests/report?from="+date+"&to="+date);
 assert.equal(ownerReport.status,200);
 assert.equal(ownerReport.data.rows.length,2,"owner report returns the saved subject marks");
 assert.equal(ownerReport.data.passPercent,50,"pass threshold has an owner-controlled default matching the supplied report project");
+assert.ok(ownerReport.data.showEditors&&ownerReport.data.rows.every(row=>row.markedBy==="teacher.one"),"owner report identifies the most recent editor while the student report omits staff identity");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&studentId=s1")).data.rows.length,1,"owner can filter reports to one student");
 const classReport=await call("tests/report?from="+date+"&to="+date+"&className=9th");
 assert.deepEqual(classReport.data.students.map(item=>item.id),["s1","s3","s2"],"whole-class reports include the full active class roster even when a student has no mark in the selected subject");
@@ -285,6 +290,9 @@ assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentI
 assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s4",username:"student.lower",password:"student-secret-123",active:true})).status,200,"owner can create student sign-ins for students outside test-session classes");
 const student={role:"student",username:"student.one",studentId:"s1"};
 assert.equal((await call("access","GET",student)).data.features.results,true,"student results access is represented in the role access API");
+const privateStudentReport=await call("tests/report?from="+date+"&to="+date+"&markedBy=owner","GET",student);
+assert.equal(privateStudentReport.data.showEditors,false,"student reports do not reveal staff account names");
+assert.equal(Object.hasOwn(privateStudentReport.data.rows[0],"markedBy"),false,"student report rows omit owner and teacher usernames");
 const announcementSave=async(user,body)=>profileCall("announcements","PUT",user,body);
 const saveNotice=(title,audience,className="*",startsOn=pakistanToday)=>announcementSave({role:"owner",username:"owner"},{action:"save",title,body:"Portal notice for "+title,audience,className,startsOn,endsOn:"",active:true});
 const allNotice=await saveNotice("Academy notice","all");
