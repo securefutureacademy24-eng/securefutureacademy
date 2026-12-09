@@ -35,8 +35,16 @@ replace('    if (path === "/" && request.method === "GET") {', `    if (path ===
         if (path.startsWith("/portal/api/device/")) return await handleSmsDevice(request,env);
         return await handlePortalAuth(request,env,(req,e,user,body) =>
           handlePortalMessaging(req,e,user,handlePortalData,body));
-      } catch {
-        console.error("SFA portal request failed; check the portal database setup");
+      } catch (error) {
+        const detail = String(error?.message || "").replace(/(?:\+?92)?0?\d{10,15}/g, "[phone]")
+          .replace(/\b[a-f0-9]{64}\b/gi, "[hash]")
+          .replace(/(password|secret|token)\s*[:=]\s*\S+/gi, "$1=[redacted]")
+          .replace(/[\r\n\t]+/g, " ").slice(0, 180);
+        console.error("SFA portal request failed", {
+          path,
+          errorName: String(error?.name || "Error").slice(0, 40),
+          detail: detail || "No error message"
+        });
         return portalJson({error:"The dashboard could not complete the request. Check the database setup."},500);
       }
     }
