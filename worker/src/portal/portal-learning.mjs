@@ -27,6 +27,16 @@ CREATE TABLE IF NOT EXISTS sfa_portal_messages (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS sfa_portal_messages_thread ON sfa_portal_messages(student_id,id DESC);
+CREATE TABLE IF NOT EXISTS sfa_portal_conversation_state (
+  student_id TEXT PRIMARY KEY REFERENCES sfa_students(id) ON DELETE CASCADE,archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
+  changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS sfa_portal_conversation_state_archived ON sfa_portal_conversation_state(archived,changed_at DESC);
+CREATE TABLE IF NOT EXISTS sfa_portal_conversation_audit (
+  id INTEGER PRIMARY KEY,student_id TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('archive','restore','reopen')),
+  changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS sfa_portal_conversation_audit_student ON sfa_portal_conversation_audit(student_id,id DESC);
 `;
 const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",...headers}});
 class LearningError extends Error{constructor(message,status=400){super(message);this.status=status;}}
@@ -227,9 +237,18 @@ async function getLearningFile(db,user,url){
 }
 async function conversationList(db,user,params=new URLSearchParams()){
   if(!owner(user))fail("Only the owner can view all student conversations.",403);
+  const historyStudentId=params.get("historyStudentId")||"";
+  if(historyStudentId){
+    if(historyStudentId.length>160)fail("Choose a valid student conversation.");
+    const exists=await bind(db,"SELECT id FROM sfa_students WHERE id=?",historyStudentId).first();
+    if(!exists)fail("Student not found.",404);
+    const audit=await bind(db,"SELECT action,changed_by AS changedBy,changed_at AS changedAt FROM sfa_portal_conversation_audit WHERE student_id=? ORDER BY id DESC LIMIT 100",historyStudentId).all();
+    return {studentId:historyStudentId,audit:audit.results};
+  }
   const rawPage=Number(params.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0?rawPage:1;
   if(page>100000)fail("Choose a lower conversation page.");
-  const [count,rows]=await Promise.all([bind(db,"SELECT COUNT(DISTINCT student_id) AS total FROM sfa_portal_messages").first(),bind(db,`SELECT s.id AS studentId,s.name,s.class_name AS className,
+  const includeArchived=params.get("includeArchived")==="1";
+  const [count,rows]=await Promise.all([bind(db,"SELECT COUNT(DISTINCT m.student_id) AS total FROM sfa_portal_messages m LEFT JOIN sfa_portal_conversation_state c ON c.student_id=m.student_id WHERE (?=1 OR COALESCE(c.archived,0)=0)",Number(includeArchived)).first(),bind(db,`SELECT s.id AS studentId,s.name,s.class_name AS className,COALESCE(c.archived,0) AS archived,
       COUNT(m.id) AS messageCount,
       SUM(CASE WHEN m.sender_role='student' AND m.owner_read_at IS NULL THEN 1 ELSE 0 END) AS unread,
       MAX(m.id) AS lastId,
@@ -237,8 +256,29 @@ async function conversationList(db,user,params=new URLSearchParams()){
       (SELECT file_name FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastFile,
       (SELECT created_at FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastAt
     FROM sfa_students s JOIN sfa_portal_messages m ON m.student_id=s.id
-    GROUP BY s.id ORDER BY lastAt DESC,s.class_name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 50 OFFSET ?`,(page-1)*50).all()]);
-  return {page,pageSize:50,total:count.total,pages:Math.max(1,Math.ceil(count.total/50)),conversations:rows.results.map(row=>({...row,unread:Number(row.unread||0)}))};
+    LEFT JOIN sfa_portal_conversation_state c ON c.student_id=s.id
+    WHERE (?=1 OR COALESCE(c.archived,0)=0)
+    GROUP BY s.id ORDER BY lastAt DESC,s.class_name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 50 OFFSET ?`,Number(includeArchived),(page-1)*50).all()]);
+  return {page,pageSize:50,total:count.total,pages:Math.max(1,Math.ceil(count.total/50)),includeArchived,conversations:rows.results.map(row=>({...row,archived:Boolean(row.archived),unread:Number(row.unread||0)}))};
+}
+async function setConversationArchived(db,user,body){
+  if(!owner(user))fail("Only the owner can archive or restore student conversations.",403);
+  const studentId=typeof body.studentId==="string"?body.studentId.trim():"";
+  if(!studentId||studentId.length>160)fail("Choose a valid student conversation.");
+  const student=await bind(db,"SELECT id FROM sfa_students WHERE id=?",studentId).first();
+  if(!student)fail("Student not found.",404);
+  if(!(await bind(db,"SELECT 1 FROM sfa_portal_messages WHERE student_id=? LIMIT 1",studentId).first()))fail("Conversation not found.",404);
+  const action=body.action,archived=action==="archive"?1:action==="restore"?0:null;
+  if(archived===null)fail("Choose whether to archive or restore this conversation.");
+  const current=await bind(db,"SELECT archived FROM sfa_portal_conversation_state WHERE student_id=?",studentId).first();
+  if(Number(current?.archived||0)===archived)return {saved:true,changed:false,archived:Boolean(archived)};
+  const actor=user.username||user.name||"owner";
+  await db.batch([
+    bind(db,`INSERT INTO sfa_portal_conversation_state(student_id,archived,changed_by,changed_at) VALUES(?,?,?,CURRENT_TIMESTAMP)
+      ON CONFLICT(student_id) DO UPDATE SET archived=excluded.archived,changed_by=excluded.changed_by,changed_at=CURRENT_TIMESTAMP`,studentId,archived,actor),
+    bind(db,"INSERT INTO sfa_portal_conversation_audit(student_id,action,changed_by) VALUES(?,?,?)",studentId,action,actor)
+  ]);
+  return {saved:true,changed:true,archived:Boolean(archived)};
 }
 async function readThread(db,user,url){
   let studentId;
@@ -282,8 +322,13 @@ async function sendMessage(db,user,body){
   const text=cleanText(body.text,"Message",4000,true),file=body.file?fileRecord(body.file):null;
   if(!text&&!file)fail("Write a message or attach a file.");
   const senderRole=owner(user)?"owner":"student",sender=user.username||user.name||senderRole,id=idFor("message"),createdAt=new Date().toISOString();
-  await bind(db,`INSERT INTO sfa_portal_messages(id,student_id,sender_role,sender_username,message_text,file_name,file_type,file_size,file_data,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?)`,id,studentId,senderRole,sender,text,file?.name||null,file?.type||null,file?.size??null,file?.bytes||null,createdAt).run();
+  const statements=[bind(db,`INSERT INTO sfa_portal_messages(id,student_id,sender_role,sender_username,message_text,file_name,file_type,file_size,file_data,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`,id,studentId,senderRole,sender,text,file?.name||null,file?.type||null,file?.size??null,file?.bytes||null,createdAt)];
+  if(senderRole==="student")statements.push(
+    bind(db,"UPDATE sfa_portal_conversation_state SET archived=0,changed_by=?,changed_at=CURRENT_TIMESTAMP WHERE student_id=? AND archived=1",sender,studentId),
+    bind(db,"INSERT INTO sfa_portal_conversation_audit(student_id,action,changed_by) SELECT ?,'reopen',? WHERE changes()>0",studentId,sender)
+  );
+  await db.batch(statements);
   return {saved:true,id};
 }
 async function getMessageFile(db,user,url){
@@ -311,6 +356,7 @@ export async function handlePortalLearning(request,env,user,body={}){
     if(path==="/portal/api/learning/upload"&&method==="POST")return json(await uploadLearning(env.DB,user,body));
     if(path==="/portal/api/learning/file"&&method==="GET")return await getLearningFile(env.DB,user,url);
     if(path==="/portal/api/conversations"&&method==="GET")return json(await conversationList(env.DB,user,url.searchParams));
+    if(path==="/portal/api/conversations"&&method==="PUT")return json(await setConversationArchived(env.DB,user,body));
     if(path==="/portal/api/messages"&&method==="GET")return json(await readThread(env.DB,user,url));
     if(path==="/portal/api/messages"&&method==="POST")return json(await sendMessage(env.DB,user,body));
     if(path==="/portal/api/messages/file"&&method==="GET")return await getMessageFile(env.DB,user,url);

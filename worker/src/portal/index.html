@@ -1258,19 +1258,34 @@
     }
 
     async function renderStudentConversation(){if(isOwner())return renderStudentInbox();await renderThread(main,state.user.studentId,false);}
-    async function renderStudentInbox(page=1){
-      const status=note(),list=make("div",{class:"stack"}),thread=make("div",{class:"stack"});
-      main.replaceChildren(header("Student conversations","Review and reply to private student conversations. Each student can read only their own thread."),status,make("div",{class:"grid-two"},list,thread));
+    async function renderStudentInbox(page=1,includeArchived=false){
+      const status=note(),list=make("div",{class:"stack"}),thread=make("div",{class:"stack"}),historyPane=make("div",{class:"card stack",hidden:true});
+      const archivedToggle=make("input",{type:"checkbox",checked:includeArchived,"aria-label":"Show archived conversations"});
+      main.replaceChildren(header("Student conversations","Review and reply to private student conversations. Archived threads keep their history and re-open when a student sends a new message."),status,
+        field("Show archived conversations",archivedToggle),historyPane,make("div",{class:"grid-two"},list,thread));
+      const showHistory=async studentId=>{
+        try{
+          const data=await request("/conversations?historyStudentId="+encodeURIComponent(studentId));
+          historyPane.hidden=false;
+          historyPane.replaceChildren(make("div",{class:"actions"},make("h2",{},"Conversation archive history"),button("Close","small",()=>{historyPane.hidden=true;historyPane.replaceChildren();})),
+            table(["When","Action","Changed by"],data.audit.map(row=>[displayTimestamp(row.changedAt),row.action,row.changedBy]),"No archive changes recorded."));
+        }catch(error){showNote(status,error.message,"error");}
+      };
       try{
-        const result=await request("/conversations?page="+page);
+        const result=await request("/conversations?"+new URLSearchParams({page:String(page),includeArchived:includeArchived?"1":"0"}));
         if(!result.conversations.length)list.append(make("div",{class:"card empty"},"No student messages yet."));
         for(const item of result.conversations){
           const open=button(item.name+(item.unread?" · "+item.unread+" unread":""),"",()=>renderThread(thread,item.studentId,true,item.name));
-          list.append(make("article",{class:"card stack"},make("strong",{},item.name+" · "+item.className),item.lastMessage&&make("p",{class:"muted"},item.lastMessage),open));
+          const changeState=button(item.archived?"Restore":"Archive","small",async()=>{
+            try{await request("/conversations","PUT",{action:item.archived?"restore":"archive",studentId:item.studentId});await renderStudentInbox(page,includeArchived);}
+            catch(error){showNote(status,error.message,"error");}
+          });
+          list.append(make("article",{class:"card stack"},make("div",{class:"actions"},make("strong",{},item.name+" · "+item.className),item.archived?pill("Archived","muted"):null),item.lastMessage&&make("p",{class:"muted"},item.lastMessage),make("div",{class:"actions"},open,changeState,button("History","small",()=>showHistory(item.studentId)))));
         }
-        list.append(listPager(result.total,result.page,result.pageSize,next=>void renderStudentInbox(next),"student conversations"));
+        list.append(listPager(result.total,result.page,result.pageSize,next=>void renderStudentInbox(next,includeArchived),"student conversations"));
         if(result.conversations.length)await renderThread(thread,result.conversations[0].studentId,true,result.conversations[0].name);
       }catch(error){showNote(status,error.message,"error");}
+      archivedToggle.addEventListener("change",()=>void renderStudentInbox(1,archivedToggle.checked));
     }
 
     function formatPKR(minor){return new Intl.NumberFormat("en-PK",{style:"currency",currency:"PKR",minimumFractionDigits:2}).format(Number(minor||0)/100);}
