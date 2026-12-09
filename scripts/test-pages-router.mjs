@@ -11,6 +11,9 @@ assert.ok(!page.includes('"Messages to owner"') && !page.includes('"Student inbo
 assert.ok(page.includes('button("Move up"') && page.includes('button("Move down"'), "owner can reorder student learning sections");
 assert.ok(page.includes('.grid-two{grid-template-columns:minmax(0,1fr)}'), "two-pane views stack on narrow mobile screens");
 assert.ok(page.includes('.academic-report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}'), "report summary cards remain a compact two-column layout on mobile");
+assert.ok(page.includes('<meta name="viewport" content="width=device-width,initial-scale=1">'), "mobile browsers use the device viewport scale");
+assert.ok(page.includes('.nav{margin:auto;max-width:75rem;display:flex;gap:.24rem;overflow:auto;'), "portal navigation remains horizontally scrollable on narrow screens");
+assert.ok(page.includes('.table-scroll{overflow:auto;'), "wide management tables scroll within their cards on narrow screens");
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(source).toString("base64");
 const { default: worker } = await import(moduleUrl);
 const assets = {
