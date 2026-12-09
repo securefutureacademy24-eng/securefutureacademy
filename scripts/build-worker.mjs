@@ -2,9 +2,9 @@ import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 
 const portalDir = "worker/src/portal/";
-const [source, auth, data, messaging, html, notifications, academics, logo] = await Promise.all([
+const [source, auth, data, messaging, html, notifications, academics, learning, logo] = await Promise.all([
   fs.readFile("worker/src/automation.mjs", "utf8"),
-  ...["portal-auth.mjs", "portal-data.mjs", "portal-messaging.mjs", "index.html", "portal-notifications.mjs", "portal-academics.mjs"]
+  ...["portal-auth.mjs", "portal-data.mjs", "portal-messaging.mjs", "index.html", "portal-notifications.mjs", "portal-academics.mjs", "portal-learning.mjs"]
     .map(file => fs.readFile(portalDir + file, "utf8")),
   fs.readFile(portalDir + "academy-logo.jpg")
 ]);
@@ -66,6 +66,9 @@ replace('  if (!env.YCLOUD_API_KEY || !event.id) {\n    console.info("SFA outbou
 
 const units = [auth, data, messaging, notifications, academics]
   .map(code => code.replace(/^import .*from "\.\/[^\"]+";\s*/gm, "").replace(/^export /gm, ""));
+units.push("const handlePortalLearning = (() => {\n" + learning
+  .replace(/^import .*from "\.\/[^"]+";\s*/gm, "").replace(/^export /gm, "") +
+  "\nreturn handlePortalLearning;\n})();");
 worker += "\n\nconst portalDocument = " + JSON.stringify(portalHtml) + ";\nconst portalCSP = " + JSON.stringify(csp) + ";\n\n" + units.join("\n");
 await fs.mkdir("worker/dist", { recursive: true });
 await fs.writeFile("worker/dist/index.mjs", worker);

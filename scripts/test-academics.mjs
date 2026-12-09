@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { changeOwnerPassword, handlePortalAuth } from "../worker/src/portal/portal-auth.mjs";
 import { handlePortalAcademics } from "../worker/src/portal/portal-academics.mjs";
 import { handlePortalData } from "../worker/src/portal/portal-data.mjs";
+import { handlePortalLearning } from "../worker/src/portal/portal-learning.mjs";
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
@@ -107,6 +108,51 @@ assert.deepEqual((await studentLogin.json()).user,{username:"student.one",name:"
 const sessionCookie=studentLogin.headers.get("Set-Cookie").split(";")[0];
 const studentSession=await handlePortalAuth(new Request("https://portal.test/portal/api/session",{headers:{cookie:sessionCookie}}),env,async()=>new Response("{}"));
 assert.equal((await studentSession.json()).user.studentId,"s1","student session remains scoped to its roster identity");
+const learningCall=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
+  const response=await handlePortalLearning(new Request("https://portal.test/portal/api/"+path,{method}),env,user,body);
+  assert.ok(response instanceof Response,"learning endpoint returns a response");
+  return {status:response.status,data:path.includes("/file")?null:await response.json().catch(()=>null),response};
+};
+let learning=await learningCall("learning","PUT",undefined,{action:"tab",title:"Class 9 Notes",className:"9th"});
+assert.equal(learning.status,200,"owner can create a class-scoped learning section");
+const classTab=learning.data.id;
+learning=await learningCall("learning","PUT",undefined,{action:"item",tabId:classTab,title:"Physics notes",description:"Unit one",url:"https://example.org/physics.pdf"});
+assert.equal(learning.status,200,"owner can add a secure resource link");
+let studentLearning=await learningCall("learning","GET",student);
+assert.equal(studentLearning.data.tabs.length,1,"student sees the section assigned to their class");
+assert.equal(studentLearning.data.items[0].title,"Physics notes");
+const lowerTab=await learningCall("learning","PUT",undefined,{action:"tab",title:"Lower Class Notes",className:"8"});
+await learningCall("learning","PUT",undefined,{action:"item",tabId:lowerTab.data.id,title:"Private class notes",url:"https://example.org/private.pdf"});
+studentLearning=await learningCall("learning","GET",student);
+assert.equal(studentLearning.data.tabs.length,1,"student cannot see a different class's section");
+const bytes=new TextEncoder().encode("academy attachment");
+const uploaded=await learningCall("learning/upload","POST",undefined,{tabId:classTab,title:"Handout",description:"File test",file:{name:"handout.txt",bytes}});
+assert.equal(uploaded.status,200,"owner can upload a supported small file");
+const multipart=new FormData();
+multipart.set("tabId",classTab);multipart.set("title","Multipart handout");multipart.set("description","Auth parser check");
+multipart.set("file",new Blob(["multipart upload"]),"multipart.txt");
+const multipartResponse=await handlePortalAuth(new Request("https://portal.test/portal/api/learning/upload",{
+  method:"POST",headers:{origin:"https://portal.test",cookie:ownerCookie},body:multipart
+}),env,(request,bindings,user,body)=>handlePortalData(request,bindings,user,body));
+assert.equal(multipartResponse.status,200,"authenticated multipart upload passes through the portal parser");
+const studentFile=await learningCall("learning/file?id="+uploaded.data.id,"GET",student);
+assert.equal(studentFile.response.status,200,"student can download a file assigned to their class");
+assert.equal(await studentFile.response.text(),"academy attachment");
+assert.equal((await learningCall("learning/file?id="+uploaded.data.id,"GET",{role:"student",username:"student.lower",studentId:"s4"})).response.status,403,"student cannot download another class's file");
+assert.equal((await learningCall("learning/upload","POST",student,{tabId:classTab,title:"No",file:{name:"no.txt",bytes}})).status,403,"students cannot upload owner-managed learning resources");
+assert.equal((await learningCall("messages","POST",student,{text:"Please share tomorrow's homework."})).status,200,"student can message the owner");
+const ownerThreads=await learningCall("conversations","GET");
+assert.equal(ownerThreads.data.conversations[0].studentId,"s1","owner can see the student inbox");
+assert.equal((await learningCall("messages?studentId=s2","GET",{role:"student",username:"student.one",studentId:"s1"})).status,403,"student cannot open another student's conversation");
+assert.equal((await learningCall("messages","POST",undefined,{studentId:"s1",text:"We will share the notes."})).status,200,"owner can reply to the student");
+const ownThread=await learningCall("messages","GET",student);
+assert.equal(ownThread.data.messages.length,2,"student sees the private owner reply and their sent message");
+await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"learning",enabled:false});
+assert.equal((await learningCall("learning","GET",student)).status,403,"owner's checkbox blocks the learning page at the API");
+await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"learning",enabled:true});
+await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"conversation",enabled:false});
+assert.equal((await learningCall("messages","GET",student)).status,403,"owner's checkbox blocks student messaging at the API");
+await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"conversation",enabled:true});
 const studentReport=await call("tests/report?from="+date+"&to="+date, "GET", student);
 assert.equal(studentReport.status,200);
 assert.deepEqual(studentReport.data.rows.map(row=>row.studentId),["s1"],"student report is restricted to the signed-in student's own marks");

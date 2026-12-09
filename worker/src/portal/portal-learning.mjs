@@ -1,0 +1,256 @@
+import { portalFeatureAllowed, portalClasses } from "./portal-academics.mjs";
+
+let learningSchemaPromise;
+const maxFileBytes=1_000_000;
+const extensionTypes={
+  pdf:"application/pdf",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",txt:"text/plain",
+  docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation"
+};
+const learningSchema=`
+CREATE TABLE IF NOT EXISTS sfa_portal_learning_tabs (
+  id TEXT PRIMARY KEY,title TEXT NOT NULL,class_name TEXT NOT NULL DEFAULT '*',active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  position INTEGER NOT NULL DEFAULT 0,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_learning_items (
+  id TEXT PRIMARY KEY,tab_id TEXT NOT NULL REFERENCES sfa_portal_learning_tabs(id) ON DELETE CASCADE,title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',url TEXT,file_name TEXT,file_type TEXT,file_size INTEGER,file_data BLOB,
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS sfa_portal_learning_items_tab ON sfa_portal_learning_items(tab_id,active,title COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS sfa_portal_messages (
+  id TEXT PRIMARY KEY,student_id TEXT NOT NULL REFERENCES sfa_students(id) ON DELETE CASCADE,
+  sender_role TEXT NOT NULL CHECK(sender_role IN ('owner','student')),sender_username TEXT NOT NULL,message_text TEXT NOT NULL DEFAULT '',
+  file_name TEXT,file_type TEXT,file_size INTEGER,file_data BLOB,owner_read_at TEXT,student_read_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS sfa_portal_messages_thread ON sfa_portal_messages(student_id,id DESC);
+`;
+const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",...headers}});
+class LearningError extends Error{constructor(message,status=400){super(message);this.status=status;}}
+const fail=(message,status)=>{throw new LearningError(message,status);};
+const bind=(db,sql,...values)=>db.prepare(sql).bind(...values);
+const idFor=prefix=>prefix+"-"+crypto.randomUUID();
+
+async function ensureLearningSchema(db){
+  if(!learningSchemaPromise)learningSchemaPromise=Promise.resolve().then(async()=>{
+    for(const statement of learningSchema.split(";").map(value=>value.trim()).filter(Boolean))await db.prepare(statement).run();
+  }).catch(error=>{learningSchemaPromise=null;throw error;});
+  return learningSchemaPromise;
+}
+function cleanText(value,label,max,optional=false){
+  const text=typeof value==="string"?value.trim():"";
+  if(!text&&optional)return "";
+  if(!text||text.length>max||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text))fail(label+" is required and must be "+max+" characters or fewer.");
+  return text;
+}
+function safeLink(value){
+  if(!value)return null;
+  if(typeof value!=="string"||value.length>2048)fail("Resource links must be secure https links.");
+  let url;try{url=new URL(value);}catch{fail("Resource links must be secure https links.");}
+  if(url.protocol!=="https:"||url.username||url.password)fail("Resource links must be secure https links.");
+  return url.href;
+}
+function classScope(value){
+  const scope=typeof value==="string"?value:"*";
+  if(scope!=="*"&&!portalClasses.includes(scope))fail("Choose a valid academy class.");
+  return scope;
+}
+function fileRecord(file){
+  if(!file||!file.bytes)fail("Choose a file to upload.");
+  const bytes=file.bytes instanceof ArrayBuffer?new Uint8Array(file.bytes):file.bytes instanceof Uint8Array?file.bytes:null;
+  if(!bytes||!bytes.byteLength||bytes.byteLength>maxFileBytes)fail("Files must be between 1 byte and 1 MB. For larger books, add a secure https link.");
+  const name=typeof file.name==="string"?file.name.split(/[\\/]/).at(-1).replace(/[\x00-\x1f\x7f]/g,"").trim().slice(0,160):"";
+  const extension=name.includes(".")?name.split(".").at(-1).toLowerCase():"";
+  const type=extensionTypes[extension];
+  if(!name||!type)fail("Upload a PDF, image, text, DOCX, XLSX or PPTX file.");
+  const exact=bytes.slice();
+  return {name,type,size:bytes.byteLength,bytes:exact};
+}
+function fileHeaders(name,type,size){
+  const safe=name.replace(/["\\\r\n]/g,"_");
+  return {"Content-Type":"application/octet-stream","Content-Disposition":"attachment; filename=\""+safe+"\"; filename*=UTF-8''"+encodeURIComponent(name),
+    "Content-Length":String(size),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'"};
+}
+const owner=user=>user.role==="owner";
+async function studentRecord(db,user){
+  const id=user.studentId;
+  if(!id)fail("Student sign-in is not linked to a student record.",403);
+  const student=await bind(db,"SELECT id,name,class_name FROM sfa_students WHERE id=? AND active=1",id).first();
+  if(!student)fail("This student account is inactive.",403);
+  return student;
+}
+async function listLearning(db,user){
+  if(owner(user)){
+    const [tabs,items]=await Promise.all([
+      bind(db,"SELECT id,title,class_name AS className,active,position,created_at AS createdAt,updated_at AS updatedAt FROM sfa_portal_learning_tabs ORDER BY position,title COLLATE NOCASE").all(),
+      bind(db,`SELECT id,tab_id AS tabId,title,description,url,file_name AS fileName,file_type AS fileType,file_size AS fileSize,active,created_at AS createdAt,updated_at AS updatedAt
+        FROM sfa_portal_learning_items ORDER BY tab_id,title COLLATE NOCASE`).all()
+    ]);
+    return {owner:true,tabs:tabs.results,items:items.results.map(item=>({...item,fileUrl:item.fileName?"/portal/api/learning/file?id="+encodeURIComponent(item.id):null}))};
+  }
+  if(user.role!=="student")fail("Only students and the owner can open learning materials.",403);
+  if(!(await portalFeatureAllowed(db,user,"learning")))fail("The owner has disabled learning-material access.",403);
+  const student=await studentRecord(db,user);
+  const [tabs,items]=await Promise.all([
+    bind(db,"SELECT id,title,class_name AS className,position FROM sfa_portal_learning_tabs WHERE active=1 AND (class_name='*' OR class_name=?) ORDER BY position,title COLLATE NOCASE",student.class_name).all(),
+    bind(db,`SELECT r.id,r.tab_id AS tabId,r.title,r.description,r.url,r.file_name AS fileName,r.file_type AS fileType,r.file_size AS fileSize
+      FROM sfa_portal_learning_items r JOIN sfa_portal_learning_tabs t ON t.id=r.tab_id
+      WHERE r.active=1 AND t.active=1 AND (t.class_name='*' OR t.class_name=?) ORDER BY t.position,t.title COLLATE NOCASE,r.title COLLATE NOCASE`,student.class_name).all()
+  ]);
+  return {owner:false,student:{id:student.id,name:student.name,className:student.class_name},tabs:tabs.results,
+    items:items.results.map(item=>({...item,fileUrl:item.fileName?"/portal/api/learning/file?id="+encodeURIComponent(item.id):null}))};
+}
+async function saveLearning(db,user,body){
+  if(!owner(user))fail("Only the owner can manage learning materials.",403);
+  const actor=user.username||user.name||"owner";
+  if(body.action==="tab"){
+    const title=cleanText(body.title,"Section title",60),scope=classScope(body.className);
+    const active=body.active===false?0:1;
+    if(typeof body.id==="string"){
+      const result=await bind(db,"UPDATE sfa_portal_learning_tabs SET title=?,class_name=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,scope,active,body.id).run();
+      if(!result.meta?.changes)fail("Learning section not found.",404);
+      return {saved:true,id:body.id};
+    }
+    const id=idFor("learning");
+    const max=await bind(db,"SELECT COALESCE(MAX(position),0)+1 AS position FROM sfa_portal_learning_tabs").first();
+    await bind(db,"INSERT INTO sfa_portal_learning_tabs(id,title,class_name,active,position,created_by) VALUES(?,?,?,?,?,?)",id,title,scope,active,max.position,actor).run();
+    return {saved:true,id};
+  }
+  if(body.action==="item"){
+    const title=cleanText(body.title,"Material title",120),description=cleanText(body.description,"Description",2000,true),url=safeLink(body.url);
+    const active=body.active===false?0:1;
+    const tab=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id=?",body.tabId).first();
+    if(!tab)fail("Choose an existing learning section.");
+    if(typeof body.id==="string"){
+      const previous=await bind(db,"SELECT file_name FROM sfa_portal_learning_items WHERE id=? AND tab_id=?",body.id,tab.id).first();
+      if(!previous)fail("Learning material not found.",404);
+      if(!url&&!previous.file_name)fail("Add a secure link or upload a file.");
+      await bind(db,"UPDATE sfa_portal_learning_items SET title=?,description=?,url=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tab_id=?",title,description,url,active,body.id,tab.id).run();
+      return {saved:true,id:body.id};
+    }
+    if(!url)fail("Add a secure link. To upload a file, use the file upload control.");
+    const id=idFor("resource");
+    await bind(db,"INSERT INTO sfa_portal_learning_items(id,tab_id,title,description,url,active,created_by) VALUES(?,?,?,?,?,?,?)",id,tab.id,title,description,url,active,actor).run();
+    return {saved:true,id};
+  }
+  fail("Unknown learning-material action.");
+}
+async function uploadLearning(db,user,body){
+  if(!owner(user))fail("Only the owner can upload learning materials.",403);
+  const tab=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id=?",body.tabId).first();
+  if(!tab)fail("Choose an existing learning section.");
+  const title=cleanText(body.title,"Material title",120),description=cleanText(body.description,"Description",2000,true),file=fileRecord(body.file);
+  const id=idFor("resource"),actor=user.username||user.name||"owner";
+  await bind(db,`INSERT INTO sfa_portal_learning_items(id,tab_id,title,description,file_name,file_type,file_size,file_data,created_by)
+    VALUES(?,?,?,?,?,?,?,?,?)`,id,tab.id,title,description,file.name,file.type,file.size,file.bytes,actor).run();
+  return {saved:true,id};
+}
+async function getLearningFile(db,user,url){
+  const id=url.searchParams.get("id")||"";
+  if(id.length>160)fail("The file reference is invalid.");
+  const file=await bind(db,`SELECT r.file_name AS name,r.file_type AS type,r.file_size AS size,r.file_data AS data,t.class_name AS className,t.active AS tabActive,r.active
+    FROM sfa_portal_learning_items r JOIN sfa_portal_learning_tabs t ON t.id=r.tab_id WHERE r.id=?`,id).first();
+  if(!file?.data)fail("Learning file not found.",404);
+  if(!owner(user)){
+    if(user.role!=="student")fail("Only the owner and student can download learning files.",403);
+    if(!(await portalFeatureAllowed(db,user,"learning")))fail("The owner has disabled learning-material access.",403);
+    const student=await studentRecord(db,user);
+    if(!file.active||!file.tabActive||!(file.className==="*"||file.className===student.class_name))fail("This learning file is not available to your class.",403);
+  }
+  return new Response(file.data,{headers:fileHeaders(file.name,file.type,file.size)});
+}
+async function conversationList(db,user){
+  if(!owner(user))fail("Only the owner can view all student conversations.",403);
+  const rows=await bind(db,`SELECT s.id AS studentId,s.name,s.class_name AS className,
+      COUNT(m.id) AS messageCount,
+      SUM(CASE WHEN m.sender_role='student' AND m.owner_read_at IS NULL THEN 1 ELSE 0 END) AS unread,
+      MAX(m.id) AS lastId,
+      (SELECT message_text FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastMessage,
+      (SELECT file_name FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastFile,
+      (SELECT created_at FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastAt
+    FROM sfa_students s JOIN sfa_portal_messages m ON m.student_id=s.id
+    GROUP BY s.id ORDER BY lastAt DESC,s.class_name COLLATE NOCASE,s.name COLLATE NOCASE`).all();
+  return {conversations:rows.results.map(row=>({...row,unread:Number(row.unread||0)}))};
+}
+async function readThread(db,user,url){
+  let studentId;
+  if(owner(user)){
+    studentId=url.searchParams.get("studentId")||"";
+    if(studentId.length>160)fail("Choose a valid student conversation.");
+    const student=await bind(db,"SELECT id FROM sfa_students WHERE id=?",studentId).first();
+    if(!student)fail("Student not found.",404);
+  }else{
+    if(user.role!=="student")fail("Only the owner and students can use student conversations.",403);
+    if(!(await portalFeatureAllowed(db,user,"conversation")))fail("The owner has disabled student messages.",403);
+    studentId=(await studentRecord(db,user)).id;
+    const requested=url.searchParams.get("studentId");
+    if(requested&&requested!==studentId)fail("You can only open your own conversation.",403);
+  }
+  const data=await bind(db,`SELECT id,sender_role AS senderRole,sender_username AS senderUsername,message_text AS text,
+      file_name AS fileName,file_type AS fileType,file_size AS fileSize,owner_read_at AS ownerReadAt,student_read_at AS studentReadAt,created_at AS createdAt
+    FROM sfa_portal_messages WHERE student_id=? ORDER BY created_at DESC,id DESC LIMIT 100`,studentId).all();
+  const rows=data.results.reverse();
+  if(rows.length){
+    const ids=rows.map(row=>row.id),marks=ids.map(()=>"?").join(","),now=new Date().toISOString();
+    if(owner(user))await bind(db,`UPDATE sfa_portal_messages SET owner_read_at=? WHERE student_id=? AND sender_role='student' AND owner_read_at IS NULL AND id IN (${marks})`,now,studentId,...ids).run();
+    else await bind(db,`UPDATE sfa_portal_messages SET student_read_at=? WHERE student_id=? AND sender_role='owner' AND student_read_at IS NULL AND id IN (${marks})`,now,studentId,...ids).run();
+  }
+  return {studentId,messages:rows.map(row=>({...row,fileUrl:row.fileName?"/portal/api/messages/file?id="+encodeURIComponent(row.id):null}))};
+}
+async function sendMessage(db,user,body){
+  let studentId;
+  if(owner(user)){
+    studentId=typeof body.studentId==="string"?body.studentId:"";
+    const student=await bind(db,"SELECT id FROM sfa_students WHERE id=?",studentId).first();
+    if(!student)fail("Choose a valid student.");
+  }else{
+    if(user.role!=="student")fail("Only the owner and students can send student messages.",403);
+    if(!(await portalFeatureAllowed(db,user,"conversation")))fail("The owner has disabled student messages.",403);
+    studentId=(await studentRecord(db,user)).id;
+    if(body.studentId&&body.studentId!==studentId)fail("You can only message the academy owner in your own conversation.",403);
+  }
+  const text=cleanText(body.text,"Message",4000,true),file=body.file?fileRecord(body.file):null;
+  if(!text&&!file)fail("Write a message or attach a file.");
+  const senderRole=owner(user)?"owner":"student",sender=user.username||user.name||senderRole,id=idFor("message"),createdAt=new Date().toISOString();
+  await bind(db,`INSERT INTO sfa_portal_messages(id,student_id,sender_role,sender_username,message_text,file_name,file_type,file_size,file_data,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`,id,studentId,senderRole,sender,text,file?.name||null,file?.type||null,file?.size??null,file?.bytes||null,createdAt).run();
+  return {saved:true,id};
+}
+async function getMessageFile(db,user,url){
+  const id=url.searchParams.get("id")||"";
+  if(id.length>160)fail("The file reference is invalid.");
+  const row=await bind(db,"SELECT student_id AS studentId,file_name AS name,file_type AS type,file_size AS size,file_data AS data FROM sfa_portal_messages WHERE id=?",id).first();
+  if(!row?.data)fail("Message file not found.",404);
+  if(!owner(user)){
+    if(user.role!=="student")fail("Only the owner and conversation participant can download message files.",403);
+    if(!(await portalFeatureAllowed(db,user,"conversation")))fail("The owner has disabled student messages.",403);
+    if(row.studentId!==user.studentId)fail("You can only download files in your own conversation.",403);
+  }
+  return new Response(row.data,{headers:fileHeaders(row.name,row.type,row.size)});
+}
+
+export async function handlePortalLearning(request,env,user,body={}){
+  const url=new URL(request.url),path=url.pathname,method=request.method;
+  if(!["/portal/api/learning","/portal/api/learning/file","/portal/api/learning/upload","/portal/api/conversations","/portal/api/messages","/portal/api/messages/file"].includes(path))return null;
+  try{
+    await ensureLearningSchema(env.DB);
+    if(path==="/portal/api/learning"){
+      if(method==="GET")return json(await listLearning(env.DB,user));
+      if(method==="PUT")return json(await saveLearning(env.DB,user,body));
+    }
+    if(path==="/portal/api/learning/upload"&&method==="POST")return json(await uploadLearning(env.DB,user,body));
+    if(path==="/portal/api/learning/file"&&method==="GET")return await getLearningFile(env.DB,user,url);
+    if(path==="/portal/api/conversations"&&method==="GET")return json(await conversationList(env.DB,user));
+    if(path==="/portal/api/messages"&&method==="GET")return json(await readThread(env.DB,user,url));
+    if(path==="/portal/api/messages"&&method==="POST")return json(await sendMessage(env.DB,user,body));
+    if(path==="/portal/api/messages/file"&&method==="GET")return await getMessageFile(env.DB,user,url);
+    return json({error:"Method unavailable."},405);
+  }catch(error){
+    if(error instanceof LearningError)return json({error:error.message},error.status);
+    if(error?.message?.includes("UNIQUE constraint failed"))return json({error:"A section or resource with that name already exists."},409);
+    console.error("SFA portal learning operation failed",error?.message||"unknown error");
+    return json({error:"The portal could not complete this learning or message request. Check the database setup and try again."},500);
+  }
+}

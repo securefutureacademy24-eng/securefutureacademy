@@ -191,26 +191,38 @@ export async function handlePortalAuth(request, env, handleData) {
   if (request.method !== "GET") {
     if (!["POST", "PUT"].includes(request.method)) return portalJson({error: "Method unavailable."}, 405);
     if (request.headers.get("Origin") !== url.origin) return portalJson({error: "Open the dashboard and try again."}, 403);
-    if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type") || "")) {
+    const contentType=request.headers.get("Content-Type")||"";
+    const multipart=/^multipart\/form-data(?:\s*;|$)/i.test(contentType)&&request.method==="POST"&&
+      ["/portal/api/messages","/portal/api/learning/upload"].includes(path);
+    if (!/^application\/json(?:\s*;|$)/i.test(contentType)&&!multipart) {
       return portalJson({error: "Expected JSON."}, 415);
     }
     const reader = request.body?.getReader();
     if (!reader) return portalJson({error: "Missing request data."}, 400);
-    const decoder = new TextDecoder();
     let size = 0;
-    let text = "";
+    const chunks=[];
     while (true) {
       const {value, done} = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 64000) {
+      if (size > (multipart?1_100_000:64000)) {
         await reader.cancel();
-        return portalJson({error: "Request is too large."}, 413);
+        return portalJson({error: multipart?"Each upload must be 1 MB or smaller.":"Request is too large."}, 413);
       }
-      text += decoder.decode(value, {stream: true});
+      chunks.push(value);
     }
-    try { body = JSON.parse(text + decoder.decode()); }
-    catch { return portalJson({error: "Invalid request data."}, 400); }
+    const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+    if(multipart){
+      try{
+        const form=await new Request(request.url,{method:request.method,headers:request.headers,body:bytes}).formData();
+        const file=form.get("file");
+        body={studentId:form.get("studentId"),text:form.get("text"),tabId:form.get("tabId"),title:form.get("title"),description:form.get("description"),
+          file:file&&typeof file.arrayBuffer==="function"?{name:file.name,type:file.type,size:file.size,bytes:await file.arrayBuffer()}:null};
+      }catch{return portalJson({error:"The uploaded form or file could not be read."},400);}
+    }else{
+      try { body = JSON.parse(new TextDecoder().decode(bytes)); }
+      catch { return portalJson({error: "Invalid request data."}, 400); }
+    }
   }
 
   if (path === "/portal/api/login" && request.method === "POST") return portalLogin(request, env, body);

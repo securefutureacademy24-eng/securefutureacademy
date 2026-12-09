@@ -1,5 +1,6 @@
 import { prepareCredentialChange, changeOwnerPassword } from "./portal-auth.mjs";
 import { handlePortalAcademics, portalClasses, portalFeatureAllowed } from "./portal-academics.mjs";
+import { handlePortalLearning } from "./portal-learning.mjs";
 
 class PortalInputError extends Error {
   constructor(message, status = 400) {
@@ -343,6 +344,8 @@ export async function handlePortalData(request, env, user, body) {
   const db = env.DB;
   try {
     if (!user || !["owner","teacher","helper","student"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
+    const learning = await handlePortalLearning(request, env, user, body);
+    if (learning) return learning;
     const academic = await handlePortalAcademics(request, env, user, body);
     if (academic) return academic;
     if (user.role !== "owner" && action === "attendance" && !(await portalFeatureAllowed(db,user,"attendance"))) {

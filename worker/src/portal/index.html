@@ -36,6 +36,7 @@
     .page-head p{color:var(--muted);margin-top:.35rem}
     .card{background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:1.1rem;min-width:0;box-shadow:var(--shadow);animation:rise-in .22s ease-out both}
     .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;min-width:0}
+    .grid-two{display:grid;grid-template-columns:minmax(15rem,.8fr) minmax(0,1.2fr);gap:1rem;align-items:start}
     .toolbar,.actions{display:flex;align-items:end;gap:.7rem;flex-wrap:wrap}
     .toolbar{margin-bottom:.2rem}
     .toolbar .field{flex:1 1 11rem;max-width:22rem}
@@ -124,6 +125,7 @@
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
     @media print{@page{size:A4 portrait;margin:10mm}body>*{display:none!important}#print-root{display:block!important;position:static!important;color:#111;background:#fff;font:12pt/1.4 Georgia,serif;padding:0}#print-root .academic-report-sheet{width:auto;min-height:268mm;padding:5mm 4mm 22mm;border:0;box-shadow:none;break-after:page;page-break-after:always}#print-root .academic-report-sheet:last-child{break-after:auto;page-break-after:auto}#print-root .academic-report-head{gap:12px;padding-bottom:10px;margin-bottom:12px}#print-root .academic-report-head img{width:22mm;height:22mm}#print-root .academic-report-head h1{font-size:19pt}#print-root .academic-report-head p{font-size:10pt}#print-root .academic-report-title{font-size:15pt}#print-root .academic-report-meta{font-size:9pt}#print-root .academic-report-table{font-size:8pt}#print-root .academic-report-table th,#print-root .academic-report-table td{padding:4px 5px}#print-root .academic-report-footer{left:4mm;right:4mm;bottom:5mm}#print-root img{object-fit:cover}}
     @media(max-width:39rem){
+      .grid-two{grid-template-columns:minmax(0,1fr)}
       .top-inner{align-items:flex-start}
       .identity{gap:.35rem}
       .identity span{display:none}
@@ -157,7 +159,8 @@
     const navItems = [
       ["attendance", "Attendance"], ["teachers", "Teachers"], ["students", "Students"],
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
-      ["tests", "Test marks"], ["results", "My results"], ["owner", "Owner controls"]
+      ["tests", "Test marks"], ["results", "My results"], ["learning", "Learning materials"],
+      ["conversation", "Messages to owner"], ["inbox", "Student inbox"], ["owner", "Owner controls"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
     const state = { user: null, view: "attendance", access: {}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
@@ -238,6 +241,13 @@
         throw error;
       }
       return payload || {};
+    }
+
+    async function uploadRequest(path, form) {
+      const response = await fetch("/portal/api" + path, {method:"POST",credentials:"same-origin",cache:"no-store",body:form});
+      const payload=await response.json().catch(()=>null);
+      if(!response.ok)throw new Error(payload?.error||"Upload failed. Please try again.");
+      return payload||{};
     }
 
     function button(label, css, listener, options = {}) {
@@ -363,7 +373,7 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","students","tests"]:helper?["attendance"]:student?["results"]:[];
+      const roleViews=teacher?["attendance","students","tests"]:helper?["attendance"]:student?["results","learning","conversation"]:[];
       const availableNav = isOwner() ? navItems : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
@@ -388,7 +398,8 @@
       }
       ({ attendance: renderAttendance, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
-        tests: renderTests, results: renderStudentResults, owner: renderOwnerControls }[state.view] || renderAttendance)();
+        tests: renderTests, results: renderStudentResults, learning: renderLearning, conversation: renderStudentConversation,
+        inbox: renderStudentInbox, owner: renderOwnerControls }[state.view] || renderAttendance)();
       main.focus({ preventScroll: true });
     }
 
@@ -960,6 +971,87 @@
       void load();
     }
 
+    async function renderLearningAdmin(status){
+      const data=await request("/learning");
+      const section=make("section",{class:"card stack"},make("h2",{},"Learning materials"),
+        make("p",{class:"muted"},"Create class sections, then add secure web links or upload files up to 1 MB. Students only see sections assigned to their class."));
+      const tabForm=make("form",{class:"toolbar"});
+      const classChoices=[["*","All classes"],...academyClasses.map(name=>[name,name])];
+      const tabTitle=textInput("title","",{required:true,maxlength:"60",placeholder:"e.g. Smart syllabus"});
+      const classSelect=dropdown("className",classChoices,"*");
+      tabForm.append(field("Section name",tabTitle),field("Visible to",classSelect),make("button",{type:"submit",class:"button primary"},"Add section"));
+      tabForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/learning","PUT",{action:"tab",title:tabTitle.value,className:classSelect.value});navigate("owner");}catch(error){showNote(status,error.message,"error");}});
+      const tabRows=data.tabs.map(tab=>[tab.title,tab.className==="*"?"All classes":tab.className,activePill(tab.active),make("div",{class:"actions"},
+        button("Edit section","small",()=>modal("Edit learning section",[field("Section name",textInput("title",tab.title,{required:true,maxlength:"60"})),field("Visible to",dropdown("className",classChoices,tab.className)),tickbox("Active","active",Boolean(tab.active))],async form=>{
+          await request("/learning","PUT",{action:"tab",id:tab.id,title:value(form,"title"),className:value(form,"className"),active:form.has("active")});navigate("owner");
+        }))) ]);
+      section.append(tabForm,table(["Section","Class access","Status","Actions"],tabRows,"No sections yet."));
+      const choices=data.tabs.map(tab=>[tab.id,tab.title+(tab.className==="*"?" · all classes":" · "+tab.className)]);
+      if(choices.length){
+        const linkForm=make("form",{class:"card stack"},make("h3",{},"Add a web resource"),make("p",{class:"muted"},"For larger books and videos, add an https link."),
+          field("Section",dropdown("tabId",choices)),field("Title",textInput("title","",{required:true,maxlength:"120"})),
+          field("Description",textInput("description","",{maxlength:"2000"})),field("Secure https link",textInput("url","",{type:"url",required:true,placeholder:"https://…"})),
+          make("button",{type:"submit",class:"button"},"Add link"));
+        linkForm.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(linkForm);try{await request("/learning","PUT",{action:"item",tabId:f.get("tabId"),title:f.get("title"),description:f.get("description"),url:f.get("url")});navigate("owner");}catch(error){showNote(status,error.message,"error");}});
+        const fileForm=make("form",{class:"card stack"},make("h3",{},"Upload a file"),make("p",{class:"muted"},"PDF, images, text, DOCX, XLSX and PPTX are supported; limit 1 MB per file."),
+          field("Section",dropdown("tabId",choices)),field("Title",textInput("title","",{required:true,maxlength:"120"})),
+          field("Description",textInput("description","",{maxlength:"2000"})),field("File",make("input",{type:"file",name:"file",required:true,accept:".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx"})),
+          make("button",{type:"submit",class:"button"},"Upload file"));
+        fileForm.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(fileForm);try{await uploadRequest("/learning/upload",f);navigate("owner");}catch(error){showNote(status,error.message,"error");}});
+        section.append(linkForm,fileForm);
+      }
+      const itemRows=data.items.map(item=>[item.title,data.tabs.find(tab=>tab.id===item.tabId)?.title||"—",item.fileName?"File · "+item.fileName:make("a",{href:item.url,target:"_blank",rel:"noopener noreferrer"},"Open link"),activePill(item.active),button("Edit","small",()=>modal("Edit learning resource",[
+        field("Title",textInput("title",item.title,{required:true,maxlength:"120"})),field("Description",textInput("description",item.description||"",{maxlength:"2000"})),field("Secure https link",textInput("url",item.url||"",{type:"url"})),tickbox("Active","active",Boolean(item.active))
+      ],async form=>{await request("/learning","PUT",{action:"item",id:item.id,tabId:item.tabId,title:value(form,"title"),description:value(form,"description"),url:value(form,"url"),active:form.has("active")});navigate("owner");}))]);
+      section.append(make("h3",{},"Current resources"),table(["Title","Section","Resource","Status","Action"],itemRows,"No resources yet."));
+      return section;
+    }
+
+    async function renderLearning(){
+      const status=note();main.replaceChildren(header("Learning materials","Class resources shared by Secure Future Academy."),status);
+      try{
+        const data=await request("/learning");
+        if(!data.tabs.length){main.append(make("div",{class:"card empty"},"No learning materials are available for your class yet."));return;}
+        const groups=data.tabs.map(tab=>{
+          const resources=data.items.filter(item=>item.tabId===tab.id).map(item=>make("article",{class:"card stack"},make("h3",{},item.title),item.description&&make("p",{class:"muted"},item.description),
+            item.fileUrl?make("a",{class:"button",href:item.fileUrl},"Download "+(item.fileName||"file")):item.url?make("a",{class:"button",href:item.url,target:"_blank",rel:"noopener noreferrer"},"Open resource"):null));
+          return make("section",{class:"stack"},make("h2",{},tab.title),resources.length?resources:make("div",{class:"card empty"},"No resources in this section yet."));
+        });
+        main.append(make("div",{class:"stack"},groups));
+      }catch(error){showNote(status,error.message,"error");}
+    }
+
+    async function renderThread(container,studentId,isOwnerView){
+      const status=note(),thread=make("div",{class:"stack"});container.replaceChildren(header(isOwnerView?"Student conversation":"Messages to owner",isOwnerView?"Private messages from this student.":"Send a private message to the academy owner."),status,thread);
+      try{
+        const query=isOwnerView?"?studentId="+encodeURIComponent(studentId):"";
+        const result=await request("/messages"+query);
+        thread.append(...result.messages.map(item=>make("article",{class:"card stack"},make("div",{class:"actions"},pill(item.senderRole==="owner"?"Academy owner":"You"),make("span",{class:"muted"},displayTimestamp(item.createdAt))),
+          item.text&&make("p",{},item.text),item.fileUrl&&make("a",{class:"button",href:item.fileUrl},"Download "+item.fileName))));
+        if(!result.messages.length)thread.append(make("div",{class:"card empty"},"No messages yet."));
+        const form=make("form",{class:"card stack"},field("Message",make("textarea",{name:"text",rows:"3",maxlength:"4000",placeholder:"Write a message…"})),
+          field("Attach a file (optional)",make("input",{type:"file",name:"file",accept:".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx"})),
+          make("p",{class:"muted"},"Files must be 1 MB or smaller."),make("button",{type:"submit",class:"button primary"},"Send message"));
+        form.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(form);if(isOwnerView)f.set("studentId",studentId);const file=f.get("file");if(!(file instanceof File)||!file.size)f.delete("file");try{await uploadRequest("/messages",f);await renderThread(container,studentId,isOwnerView);}catch(error){showNote(status,error.message,"error");}});
+        thread.append(form);thread.scrollTop=thread.scrollHeight;
+      }catch(error){showNote(status,error.message,"error");}
+    }
+
+    async function renderStudentConversation(){if(isOwner())return renderStudentInbox();await renderThread(main,state.user.studentId,false);}
+    async function renderStudentInbox(){
+      const status=note(),list=make("div",{class:"stack"}),thread=make("div",{class:"stack"});
+      main.replaceChildren(header("Student inbox","Review and reply to private student conversations."),status,make("div",{class:"grid-two"},list,thread));
+      try{
+        const result=await request("/conversations");
+        if(!result.conversations.length)list.append(make("div",{class:"card empty"},"No student messages yet."));
+        for(const item of result.conversations){
+          const open=button(item.name+(item.unread?" · "+item.unread+" unread":""),"",()=>renderThread(thread,item.studentId,true));
+          list.append(make("article",{class:"card stack"},make("strong",{},item.name+" · "+item.className),item.lastMessage&&make("p",{class:"muted"},item.lastMessage),open));
+        }
+        if(result.conversations.length)await renderThread(thread,result.conversations[0].studentId,true);
+      }catch(error){showNote(status,error.message,"error");}
+    }
+
     async function renderOwnerControls() {
       const status=note(), body=make("div",{class:"stack"});
       main.replaceChildren(header("Owner controls","Manage portal access, test subjects, student enrollments, and owner sign-in."),status,body);
@@ -986,7 +1078,9 @@
           {label:"Attendance submission",help:"Teachers can submit and correct today only. Helpers can submit for any active teacher.",roles:{teacher:["teacher","attendance","Submit or correct today's list"],helper:["helper","attendance","Submit for any teacher"]}},
           {label:"Student directory",help:"Read-only classwise list of active student names and assigned teachers. Contact details and edits stay hidden.",roles:{teacher:["teacher","students","View all classes"]}},
           {label:"Test-mark entry",help:"Teacher role access is required first; each teacher must also be approved individually below. Prior-date edits remain audited.",roles:{teacher:["teacher","tests","Open test marks"]}},
-          {label:"Student results",help:"Students see only their own test marks and filtered reports.",roles:{student:["student","results","View own results"]}}
+          {label:"Student results",help:"Students see only their own test marks and filtered reports.",roles:{student:["student","results","View own results"]}},
+          {label:"Learning materials",help:"Students can view resources assigned to their class. The owner manages sections, links and uploaded files.",roles:{student:["student","learning","Open class learning materials"]}},
+          {label:"Messages with owner",help:"Students can privately message the owner and share small files. The owner can review and reply to every student thread.",roles:{student:["student","conversation","Message the owner and share files"]}}
         ];
         const roleCell=(row,role)=>{
           const grant=row.roles[role];
@@ -1022,7 +1116,8 @@
           await request("/owner/password","PUT",{currentPassword:values.get("currentPassword"),newPassword:values.get("newPassword")});
           state.user=null;state.roster={teachers:[],students:[],helpers:[]};showLogin("Password changed. Sign in again with your new password.");
         }catch(error){showNote(status,error.message,"error");}});
-        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,passForm,passwordForm);
+        const learningAdmin=await renderLearningAdmin(status);
+        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,learningAdmin,passForm,passwordForm);
       }catch(error){showNote(status,error.message,"error");}
     }
 
