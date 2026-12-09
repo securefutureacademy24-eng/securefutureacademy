@@ -36,6 +36,7 @@ jobs:
           node --check worker/dist/index.mjs
           node scripts/check-public-safety.mjs
           node scripts/test-academics.mjs
+          node scripts/test-notification-config.mjs
 
       - name: Check Cloudflare deployment secrets
         env:

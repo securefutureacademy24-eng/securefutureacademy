@@ -48,8 +48,9 @@ node scripts/build-worker.mjs
 node --check worker/dist/index.mjs
 node scripts/check-public-safety.mjs
 node scripts/test-academics.mjs
+node scripts/test-notification-config.mjs
 ```
 
 The Pages output is in `dist/`. The generated Worker bundle is in `worker/dist/`. Neither is committed; GitHub Actions rebuilds them from the tracked source.
 
-Scheduled notifications are not activated by this deployment. The production Worker currently has no Cron trigger; configure the schedule only after checking the dashboard's notification switches and confirming the intended SMS/WhatsApp channels.
+The Worker runs on a ten-minute Cron so the 4:30 p.m. Pakistan-time attendance reminder and its 20-minute repeats are not missed. Automatic parent notices and teacher reminders still require the Owner to enable each SMS or WhatsApp switch in the dashboard; new installations default those switches off. Existing saved switch choices are preserved. WhatsApp also needs a live provider, and SMS needs a live sender configuration. Draft WhatsApp remains manual and never sends on its own. The Owner receives a one-time alert for each teacher still missing attendance at 4:30 p.m. through each enabled, ready reminder channel.

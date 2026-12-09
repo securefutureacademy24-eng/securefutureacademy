@@ -7,7 +7,7 @@ const notificationFields = {
   absences: ["student", "date"], reminders: ["teacher", "date"]
 };
 
-async function notificationSettings(env) {
+export async function notificationSettings(env) {
   // Create only the new settings table so existing deployments need no roster reseed.
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS sfa_notification_settings (id INTEGER PRIMARY KEY CHECK(id=1), settings_json TEXT NOT NULL)").run();
   const row = await env.DB.prepare("SELECT settings_json FROM sfa_notification_settings WHERE id=1").first();
@@ -18,12 +18,11 @@ async function notificationSettings(env) {
     stored.weekly = {sms: false, whatsapp: false};
     return stored;
   }
-  const whatsapp = env.SFA_SEND === "live";
   return {
     startDate: env.SFA_START_DATE || pakistanTime(Date.now()).day,
     templates: {...notificationDefaults},
-    absences: {sms: false, whatsapp, draft: true},
-    reminders: {sms: false, whatsapp, draft: true},
+    absences: {sms: false, whatsapp: false, draft: true},
+    reminders: {sms: false, whatsapp: false, draft: true},
     weekly: {sms: false, whatsapp: false}
   };
 }
