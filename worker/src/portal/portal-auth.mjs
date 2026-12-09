@@ -116,6 +116,7 @@ function portalIdentity(account) {
 }
 
 async function portalSession(request, env) {
+  await env.DB.prepare("SELECT 1 AS portal_db_health").first();
   const token = portalToken(request);
   if (!token) return null;
   const session = await env.DB.prepare(

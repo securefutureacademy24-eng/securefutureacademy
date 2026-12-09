@@ -79,7 +79,7 @@ jobs:
               const response = await fetch(url, { headers: { "Accept": "application/json", "Cache-Control": "no-cache" } });
               const body = await response.json().catch(() => null);
               if (response.status === 200 && body && body.user === null) {
-                console.log("Production portal API is reachable and returned an anonymous session.");
+              console.log("Production portal API and its D1 health query succeeded; anonymous session returned.");
                 process.exit(0);
               }
               last = `HTTP ${response.status}: ${JSON.stringify(body).slice(0, 240)}`;

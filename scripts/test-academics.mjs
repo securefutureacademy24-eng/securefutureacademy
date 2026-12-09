@@ -44,6 +44,9 @@ assert.equal(ownerLogin.status,200,"owner can sign in before changing the initia
 const ownerCookie=ownerLogin.headers.get("Set-Cookie").split(";")[0];
 const ownerSession=await handlePortalAuth(new Request("https://portal.test/portal/api/session",{headers:{cookie:ownerCookie}}),env,async()=>new Response("{}"));
 assert.equal((await ownerSession.json()).user.role,"owner","owner session can be read after the credential table is created");
+const unavailableDb={...env,DB:{prepare(sql){assert.equal(sql,"SELECT 1 AS portal_db_health");return {async first(){throw new Error("database unavailable")}};}}};
+await assert.rejects(()=>handlePortalAuth(new Request("https://portal.test/portal/api/session"),unavailableDb,async()=>new Response("{}")),/database unavailable/,
+  "anonymous session health checks must query D1 instead of only checking that a binding exists");
 const call=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
   const request=new Request("https://portal.test/portal/api/"+path,{method});
   const result=await handlePortalAcademics(request,env,user,body);
