@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { changeOwnerPassword, handlePortalAuth } from "../worker/src/portal/portal-auth.mjs";
+import { handlePortalAcademics } from "../worker/src/portal/portal-academics.mjs";
+
+class BoundStatement {
+  constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
+  bind(...values) { return new BoundStatement(this.db,this.sql,values); }
+  first() { return this.db.prepare(this.sql).get(...this.values) ?? null; }
+  all() { return {results:this.db.prepare(this.sql).all(...this.values)}; }
+  run() { const result=this.db.prepare(this.sql).run(...this.values); return {meta:{changes:Number(result.changes)}}; }
+}
+class LocalD1 {
+  constructor() { this.sqlite=new DatabaseSync(":memory:"); }
+  prepare(sql) { return new BoundStatement(this.sqlite,sql); }
+  exec(sql) { this.sqlite.exec(sql); }
+  batch(statements) {
+    this.sqlite.exec("BEGIN");
+    try { const result=statements.map(statement=>statement.run()); this.sqlite.exec("COMMIT"); return result; }
+    catch(error) { this.sqlite.exec("ROLLBACK"); throw error; }
+  }
+}
+
+const db=new LocalD1();
+db.exec(`CREATE TABLE sfa_portal_sessions(token_hash TEXT PRIMARY KEY,username TEXT NOT NULL,auth_stamp TEXT NOT NULL,expires_at INTEGER NOT NULL);
+  CREATE TABLE sfa_portal_attempts(bucket_key TEXT PRIMARY KEY,expires_at INTEGER NOT NULL,attempts INTEGER NOT NULL);`);
+db.exec(`CREATE TABLE sfa_teachers(id TEXT PRIMARY KEY,name TEXT,active INTEGER);
+  CREATE TABLE sfa_students(id TEXT PRIMARY KEY,name TEXT,class_name TEXT,teacher_id TEXT,active INTEGER);
+  INSERT INTO sfa_teachers VALUES('t1','Teacher One',1),('t2','Teacher Two',1);
+  INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1),('s3','Student Other Subject','9th','t1',1),('s4','Student Lower Class','8','t1',1);`);
+const env={DB:db,SFA_OWNER_PASSWORD:"original-owner-password"};
+const call=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
+  const request=new Request("https://portal.test/portal/api/"+path,{method});
+  const result=await handlePortalAcademics(request,env,user,body);
+  assert.ok(result instanceof Response,"expected API response");
+  return {status:result.status,data:await result.json()};
+};
+const yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);
+const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(yesterday);
+
+let result=await call("owner","PUT",undefined,{action:"subject",name:"Statistics"});
+assert.equal(result.status,200);
+const subject=(await call("owner")).data.subjects[0];
+for(const studentId of ["s1","s2"]) assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId,subjectIds:[subject.id]})).status,200);
+await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s3",subjectIds:[]});
+for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
+
+const teacher={role:"teacher",username:"teacher.one",teacherId:"t1"};
+await call("owner","PUT",undefined,{action:"testPermission",teacherId:"t1",enabled:false});
+assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher)).status,403,"revoking one teacher does not grant access to another");
+assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"teacher.two",teacherId:"t2"})).status,200,"other permitted teachers retain access");
+await call("owner","PUT",undefined,{action:"testPermission",teacherId:"t1",enabled:true});
+let listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher);
+assert.equal(listing.status,200);
+assert.deepEqual(listing.data.students.map(student=>student.id),["s1","s2"],"test roster includes all class students enrolled in the subject");
+assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"unapproved",teacherId:"missing"})).status,403);
+
+let saved=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",41],["s2",37]]});
+assert.equal(saved.status,200);
+saved=await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",42],["s2",37]]});
+assert.equal(saved.status,200,"a second owner-authorized teacher can revise a prior date");
+await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42],["s2",37]]});
+listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id);
+assert.equal(listing.data.marks.s1,42);
+assert.ok(listing.data.audit.some(row=>row.studentName==="Student One"&&row.changedBy==="teacher.two"&&row.previousMarks===41&&row.newMarks===42));
+assert.ok(listing.data.audit.some(row=>row.studentName==="Test total marks"&&row.previousMarks===50&&row.newMarks===60),"total-mark corrections are audited too");
+
+assert.equal((await call("tests","PUT",teacher,{date,className:"8",subjectId:subject.id,totalMarks:50,marks:[]})).status,400,"non-test-session class is rejected server-side");
+assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",60],["s2",37]]})).status,400,"marks above total are rejected server-side");
+assert.equal((await call("owner","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teacher cannot change owner settings");
+
+await assert.rejects(()=>changeOwnerPassword(env,{currentPassword:"wrong",newPassword:"new-owner-passphrase"}),/Current password/);
+await changeOwnerPassword(env,{currentPassword:"original-owner-password",newPassword:"new-owner-passphrase"});
+const login=async password=>handlePortalAuth(new Request("https://portal.test/portal/api/login",{
+  method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username:"owner",password})
+}),env,async()=>new Response("{}"));
+assert.equal((await login("original-owner-password")).status,401,"old password is no longer valid after change");
+assert.equal((await login("new-owner-passphrase")).status,200,"owner can sign in with the changed password");
+
+db.sqlite.close();
+console.log("Academic portal checks passed: owner controls, multi-teacher grants, per-student subjects, mark edits, audit and server validation.");

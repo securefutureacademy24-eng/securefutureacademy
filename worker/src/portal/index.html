@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Attendance | Secure Future Academy</title>
   <style>
-    :root{font-family:"Segoe UI",system-ui,sans-serif;color:#182b30;background:#edf3f2;font-size:16px;line-height:1.5;--ink:#182b30;--muted:#4d6469;--line:#cfdcda;--paper:#fff;--accent:#176456;--accent-dark:#10483e;--accent-soft:#e4f2ed;--danger:#8c3431;--danger-soft:#fbe9e7}
+    :root{font-family:"Segoe UI",system-ui,sans-serif;color:#172840;background:#f3f6fa;font-size:16px;line-height:1.5;--ink:#172840;--muted:#586b7f;--line:#d6dfeb;--paper:#fff;--accent:#153b83;--accent-dark:#102d64;--accent-soft:#e8effb;--gold:#c79b26;--danger:#8c3431;--danger-soft:#fbe9e7;--shadow:0 10px 30px #16365d0c}
     *{box-sizing:border-box}
     [hidden]{display:none!important}
     body{margin:0;min-height:100vh}
@@ -19,21 +19,22 @@
     h1{font-size:clamp(1.8rem,5vw,2.75rem);letter-spacing:-.045em;line-height:1.12}
     h2{font-size:1.22rem;letter-spacing:-.025em}
     h3{font-size:1rem}
-    .top{background:#122d30;color:white}
+    .top{background:linear-gradient(112deg,#0e2345,#173c7a 70%,#214b88);color:white;box-shadow:0 4px 18px #102b5630}
     .top-inner{max-width:75rem;margin:auto;padding:1.3rem clamp(1rem,4vw,2rem);display:flex;align-items:center;justify-content:space-between;gap:1rem}
-    .brand{font-weight:680;letter-spacing:-.035em;font-size:clamp(1rem,3vw,1.22rem);display:flex;align-items:center;gap:.72rem}
-    .brand-mark{width:1.92rem;height:1.92rem;background:#b7ebcd;color:#122d30;display:grid;place-items:center;font-weight:800;border-radius:7px;letter-spacing:-.1em;font-size:.88rem;flex:none}
+    .brand{font-weight:720;letter-spacing:-.035em;font-size:clamp(1rem,3vw,1.22rem);display:flex;align-items:center;gap:.78rem}
+    .brand img{width:3rem;height:3rem;object-fit:cover;border:2px solid #d5ad43;border-radius:50%;background:#e9ffff;box-shadow:0 2px 12px #071b3c55;flex:none}
+    .brand-copy{display:grid;line-height:1.25}.brand-copy small{font-size:.74rem;font-weight:450;letter-spacing:.04em;color:#d8e5f7;margin-top:.18rem}
     .identity{font-size:.9rem;display:flex;align-items:center;justify-content:flex-end;gap:.75rem;flex-wrap:wrap}
     .identity span{color:#d8e8e6}
     .identity button{background:transparent;color:#fff;border-color:#809592;white-space:nowrap}
-    .nav-wrap{background:#f8fbfa;border-bottom:1px solid var(--line)}
+    .nav-wrap{background:#fff;border-bottom:1px solid var(--line);box-shadow:0 3px 12px #16365d08}
     .nav{margin:auto;max-width:75rem;display:flex;gap:.24rem;overflow:auto;padding:0 clamp(.65rem,4vw,2rem)}
     .nav button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:.94rem;padding:.8rem .8rem .65rem;white-space:nowrap}
-    .nav button[aria-current="page"]{color:var(--accent-dark);border-bottom-color:var(--accent);background:var(--accent-soft);font-weight:700}
+    .nav button[aria-current="page"]{color:var(--accent-dark);border-bottom-color:var(--gold);background:var(--accent-soft);font-weight:700}
     .workspace{max-width:75rem;margin:auto;padding:clamp(1.15rem,4vw,2.6rem) clamp(1rem,4vw,2rem) 3rem}
     .page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;margin-bottom:1.45rem;flex-wrap:wrap}
     .page-head p{color:var(--muted);margin-top:.35rem}
-    .card{background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:1.1rem;min-width:0}
+    .card{background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:1.1rem;min-width:0;box-shadow:var(--shadow);animation:rise-in .22s ease-out both}
     .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;min-width:0}
     .toolbar,.actions{display:flex;align-items:end;gap:.7rem;flex-wrap:wrap}
     .toolbar{margin-bottom:.2rem}
@@ -47,7 +48,8 @@
     select{appearance:none;padding-right:2rem;background-image:linear-gradient(45deg,transparent 50%,#41625e 50%),linear-gradient(135deg,#41625e 50%,transparent 50%);background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;background-size:5px 5px;background-repeat:no-repeat}
     input[type=checkbox]{width:1.15rem;min-height:1.15rem;accent-color:var(--accent);margin:0;flex:none}
     .check{display:flex;gap:.55rem;align-items:flex-start}
-    .button{border:1px solid #97afaa;border-radius:7px;background:white;color:var(--ink);min-height:2.45rem;padding:.48rem .78rem;font-weight:650;font-size:.9rem}
+    .button{border:1px solid #aebdd0;border-radius:8px;background:white;color:var(--ink);min-height:2.45rem;padding:.48rem .78rem;font-weight:650;font-size:.9rem;transition:background .16s ease,color .16s ease,border-color .16s ease,transform .16s ease,box-shadow .16s ease}
+    .button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 12px #153b831a}
     .button:hover:not(:disabled){background:#edf5f2}
     .button.primary{background:var(--accent);color:white;border-color:var(--accent)}
     .button.primary:hover:not(:disabled){background:var(--accent-dark)}
@@ -97,6 +99,10 @@
     .fields{display:grid;gap:.74rem;grid-template-columns:repeat(2,minmax(0,1fr))}
     .wide{grid-column:1 / -1}
     .spacer{height:.25rem}
+    .site-footer{max-width:75rem;margin:auto;padding:1.15rem clamp(1rem,4vw,2rem) 1.8rem;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;color:var(--muted);font-size:.84rem}
+    @keyframes rise-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+    @media print{body>*{display:none!important}#print-root{display:block!important;position:static!important;color:#111;background:#fff;font:12pt/1.4 Georgia,serif;padding:0}#print-root h1{font-size:22pt}#print-root .print-head{display:flex;align-items:center;gap:12px;border-bottom:2px solid #c79b26;padding-bottom:12px;margin-bottom:20px}#print-root img{width:68px;height:68px;object-fit:cover;border-radius:50%}#print-root table{white-space:normal;margin-top:18px}#print-root th,#print-root td{border:1px solid #777;padding:7px;color:#111;background:white}#print-root .print-meta{margin-top:8px}}
     @media(max-width:39rem){
       .top-inner{align-items:flex-start}
       .identity{gap:.35rem}
@@ -112,12 +118,13 @@
 <body>
   <header class="top">
     <div class="top-inner">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">SF</span>Secure Future Academy</div>
+      <div class="brand"><img src="{{ACADEMY_LOGO}}" alt="Secure Future Academy emblem"><span class="brand-copy">Secure Future Academy<small>Hadi Town · Sialkot</small></span></div>
       <div id="identity" class="identity"></div>
     </div>
   </header>
   <div id="navigation" class="nav-wrap" hidden></div>
   <main id="main" class="workspace" tabindex="-1"></main>
+  <footer class="site-footer"><span>Secure Future Academy · Hadi Town, Sialkot</span><span>Attendance &amp; learning portal</span></footer>
   <div id="dialog-root"></div>
   <noscript><p class="workspace">Enable JavaScript to use the attendance portal.</p></noscript>
   <script type="module">
@@ -126,9 +133,11 @@
     const navigation = document.querySelector("#navigation");
     const dialogRoot = document.querySelector("#dialog-root");
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+    const academyClasses = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
     const navItems = [
       ["attendance", "Attendance"], ["teachers", "Teachers"], ["students", "Students"],
-      ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"]
+      ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
+      ["tests", "Test marks"], ["owner", "Owner controls"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper" };
     const state = { user: null, view: "attendance", roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
@@ -269,6 +278,17 @@
       make("tbody", {}, rows.map(row => make("tr", {}, row.map(cell => make("td", {}, cell ?? "—"))))))));
     }
 
+    function downloadCsv(filename, headings, rows) {
+      const safe = value => {
+        let text = String(value ?? "");
+        if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
+        return '"' + text.replace(/"/g,'""') + '"';
+      };
+      const content = [headings,...rows].map(row=>row.map(safe).join(",")).join("\r\n");
+      const url=URL.createObjectURL(new Blob(["\uFEFF"+content],{type:"text/csv;charset=utf-8"}));
+      const link=make("a",{href:url,download:filename});document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+    }
+
     async function refreshRoster() {
       const data = await request("/roster");
       state.roster = {
@@ -313,10 +333,12 @@
     }
 
     function navigate(view) {
-      state.view = isOwner() ? view : "attendance";
-      navigation.hidden = !isOwner();
+      const teacher = state.user?.role === "teacher";
+      state.view = isOwner() ? view : teacher && ["attendance","tests"].includes(view) ? view : "attendance";
+      navigation.hidden = !isOwner() && !teacher;
+      const availableNav = isOwner() ? navItems : navItems.filter(([id]) => ["attendance","tests"].includes(id));
       navigation.replaceChildren(make("nav", { class: "nav", "aria-label": "Attendance portal" },
-        navItems.map(([id, label]) => button(label, "", () => navigate(id), { "aria-current": state.view === id ? "page" : null }))));
+        availableNav.map(([id, label]) => button(label, "", () => navigate(id), { "aria-current": state.view === id ? "page" : null }))));
       identity.replaceChildren(
         make("span", {}, state.user.name + " · " + (roles[state.user.role] || "")),
         button("Sign out", "small", async event => {
@@ -329,7 +351,8 @@
           }
         }));
       ({ attendance: renderAttendance, teachers: renderTeachers, students: renderStudents,
-        helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging }[state.view] || renderAttendance)();
+        helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
+        tests: renderTests, owner: renderOwnerControls }[state.view] || renderAttendance)();
       main.focus({ preventScroll: true });
     }
 
@@ -549,7 +572,8 @@
       const guardian = textInput("guardianPhone", student?.guardianPhone || "", { type: "tel", placeholder: "+92 3XX XXX XXXX" });
       modal(student ? "Edit student" : "Add student", [
         field("Full name", textInput("name", student?.name, { required: true })),
-        field("Class", textInput("class_name", student?.class_name, { required: true, placeholder: "For example, 5" })),
+        field("Class", dropdown("class_name", [["","Choose a class"],...academyClasses.map(name => [name, name])],
+          academyClasses.includes(student?.class_name) ? student.class_name : "", { required: true })),
         field("Assigned teacher", dropdown("teacher_id", teacherOptions(true, "Choose a teacher"), student?.teacher_id, { required: true })),
         phoneField("Student phone", "studentPhone", student?.studentPhone),
         field("Guardian name", textInput("guardianName", student?.guardianName)),
@@ -590,8 +614,7 @@
       const students = dropdown("studentId", [["", "All students"], ...byName(state.roster.students).map(student => [
         student.id, student.name + " (" + student.class_name + " · " + teacherName(student.teacher_id) + ")"
       ])]);
-      const classes = dropdown("className", [["", "All classes"], ...[...new Set(state.roster.classes || state.roster.students.map(s => s.class_name))]
-        .sort(collator.compare).map(className => [className, className])]);
+      const classes = dropdown("className", [["", "All classes"], ...academyClasses.map(className => [className, className])]);
       const teachers = dropdown("teacherId", teacherOptions(true, "All teachers"));
       const form = make("form", { class: "toolbar card" }, field("From", from), field("To", to), field("Student", students),
         field("Class", classes), field("Teacher", teachers), make("button", { class: "button primary", type: "submit" }, "Apply filters"),
@@ -646,6 +669,173 @@
       }
       form.addEventListener("submit", load);
       void load();
+    }
+
+    function renderTests() {
+      const status = note();
+      const date = textInput("date", today(), {type:"date", max:today(), required:true});
+      const className = dropdown("className", ["Pre 9th","9th","10th","11th","12th","Extra"].map(item=>[item,item]));
+      const subjectId = dropdown("subjectId", [["","Loading subjects…"]], "");
+      const total = textInput("totalMarks", "100", {type:"number", min:"0.01", max:"100000", step:"any", required:true});
+      const roster = make("div", {class:"stack"});
+      const audit = make("div", {class:"stack"});
+      const save = make("button", {type:"submit", class:"button primary"}, "Save test marks");
+      let model = {subjects:[],students:[],marks:{},audit:[]};
+      let auditRows=[],auditOffset=0,auditHasMore=false;
+      const historyActions=isOwner()?make("div",{class:"actions"},button("Download loaded history CSV","",()=>downloadCsv("SFA-test-mark-history.csv",
+        ["Changed (Pakistan time)","Date","Class","Subject","Student","Changed by","Previous marks","New marks","Total marks"],
+        auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.previousMarks??"New",row.newMarks,row.totalMarks]))),button("Load older changes","",loadOlder)):null;
+      const exportButton=isOwner()?button("Download result CSV","",()=>downloadCsv("SFA-test-"+className.value+"-"+date.value+".csv",
+        ["Academy","Test date","Class","Subject","Total marks","Student","Obtained marks","Percentage"],
+        model.students.map(student=>["Secure Future Academy",date.value,className.value,subjectId.selectedOptions[0]?.textContent,total.value,student.name,model.marks?.[student.id]??"",model.marks?.[student.id]==null?"":(Number(model.marks[student.id])/Number(total.value)*100).toFixed(2)+"%"])),{disabled:true}):null;
+      const printButton=isOwner()?button("Print / Save PDF","",()=>printTestResults(model,{date:date.value,className:className.value,subject:subjectId.selectedOptions[0]?.textContent,total:total.value}),{disabled:true}):null;
+      const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Total marks",total)), roster, save);
+      main.replaceChildren(header("Test session marks", "Record and revise dated subject results. Only enrolled students in the selected class appear.",exportButton,printButton),
+        make("div", {class:"stack"}, status, form, make("details", {class:"card"},make("summary",{},"Complete change history · loaded in pages of 500"),audit,historyActions)));
+      let loadToken=0;
+      function fillAudit() {
+        audit.replaceChildren(table(["Changed (Pakistan time)","Date","Class","Subject","Student","Changed by","Previous","New","Total"],
+          auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.previousMarks??"New",row.newMarks,row.totalMarks]),"No test mark changes yet."));
+        if(historyActions?.lastChild)historyActions.lastChild.disabled=!auditHasMore;
+      }
+      async function loadOlder(){
+        if(!auditHasMore)return;
+        const previous=historyActions.lastChild;previous.disabled=true;
+        try{
+          const params=new URLSearchParams({date:date.value,className:className.value,subjectId:subjectId.value,auditOffset:String(auditOffset+500)});
+          const history=await request("/tests?"+params);
+          auditRows.push(...(history.audit||[]));auditOffset=history.auditOffset||0;auditHasMore=Boolean(history.auditHasMore);fillAudit();
+        }catch(error){showNote(status,error.message,"error");}
+        finally{if(historyActions.lastChild)historyActions.lastChild.disabled=!auditHasMore;}
+      }
+      async function load() {
+        const token=++loadToken;
+        showNote(status,"Loading the subject roster…"); save.disabled=true;
+        try {
+          const params=new URLSearchParams({date:date.value,className:className.value,subjectId:subjectId.value});
+          model=await request("/tests?"+params);
+          if(token!==loadToken)return;
+          auditRows=model.audit||[];auditOffset=model.auditOffset||0;auditHasMore=Boolean(model.auditHasMore);fillAudit();
+          const currentSubject=subjectId.value;
+          subjectId.replaceChildren(...[["","Select subject"],...(model.subjects||[]).map(item=>[item.id,item.name])]
+            .map(([id,label])=>make("option",{value:id},label)));
+          if((model.subjects||[]).some(item=>item.id===currentSubject))subjectId.value=currentSubject;
+          else subjectId.value=model.subjects?.[0]?.id||"";
+          if(subjectId.value!==currentSubject&&subjectId.value){await load();return;}
+          if(!model.canEdit){showNote(status,"The owner has not granted test-mark access to this account.","error");return;}
+          if(!model.subjects?.length){showNote(status,"No subjects are active. Ask the owner to add subjects in Owner controls.","error");return;}
+          if(!model.students?.length){roster.replaceChildren(make("div",{class:"card empty"},"No active students in "+className.value+" are enrolled in this subject."));showNote(status,"");return;}
+          total.value=String(model.test?.totalMarks||total.value||100);
+          roster.replaceChildren(make("div",{class:"card stack"},make("h2",{},"Student marks"),
+            make("p",{class:"muted"},model.students.length+" students · save creates an auditable test record; editing keeps the prior value in history."),
+            ...model.students.map(student=>make("label",{class:"toolbar"},make("span",{},student.name+" · "+student.class_name),
+              textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:true,"aria-label":"Obtained marks for "+student.name})))));
+          showNote(status,model.test?"Existing test loaded. Editing marks will be recorded in owner change history.":"New test. Enter marks for each listed student.","success");
+          save.disabled=false;
+          if(exportButton)exportButton.disabled=false;
+          if(printButton)printButton.disabled=false;
+        }catch(error){
+          if(token===loadToken) {
+            showNote(status,error.message,"error");
+            roster.replaceChildren(); fillAudit();
+          }
+        }
+      }
+      form.addEventListener("submit",async event=>{
+        event.preventDefault(); save.disabled=true; showNote(status,"Saving and recording the change history…");
+        try{
+          const marks=model.students.map(student=>[student.id,Number(form.elements["marks-"+student.id].value)]);
+          await request("/tests","PUT",{date:date.value,className:className.value,subjectId:subjectId.value,totalMarks:total.value,marks});
+          showNote(status,"Test marks saved. The owner can review the full change history.","success");
+          await load();
+        }catch(error){showNote(status,error.message,"error");save.disabled=false;}
+      });
+      for(const input of [date,className,subjectId])input.addEventListener("change",load);
+      void load();
+    }
+
+    async function renderOwnerControls() {
+      const status=note(), body=make("div",{class:"stack"});
+      main.replaceChildren(header("Owner controls","Manage portal access, test subjects, student enrollments, and owner sign-in."),status,body);
+      try{
+        const settings=await request("/owner");
+        const activeSubjects=settings.subjects.filter(item=>item.active);
+        const permissions=new Set(settings.permissions.filter(item=>item.permission==="test_marks").map(item=>item.teacherId));
+        const tabMap=new Map(settings.tabs.map(item=>[item.role+"|"+item.tabId,Boolean(item.enabled)]));
+        const subjectName=id=>settings.subjects.find(subject=>subject.id===id)?.name||id;
+        const subjectForm=make("form",{class:"toolbar card"});
+        const subjectInput=textInput("subject","",{required:true,maxlength:"60",placeholder:"e.g. Mathematics"});
+        subjectForm.append(make("div",{class:"stack"},make("h2",{},"Subject catalogue"),make("p",{class:"muted"},"Add each subject once, then assign it to individual students. The test screen filters students by their own subject list."),make("div",{class:"toolbar"},field("New subject",subjectInput),make("button",{type:"submit",class:"button primary"},"Add subject")),table(["Subject","Status","Actions"],settings.subjects.map(subject=>[subject.name,activePill(subject.active),make("div",{class:"actions"},button("Edit","small",()=>editSubject(subject)),button(subject.active?"Deactivate":"Activate",subject.active?"danger small":"small",async()=>{
+          await request("/owner","PUT",{action:"subject",id:subject.id,name:subject.name,active:!subject.active});navigate("owner");
+        }))]),"No subjects created yet.")));
+        subjectForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/owner","PUT",{action:"subject",name:subjectInput.value});navigate("owner");}catch(error){showNote(status,error.message,"error");}});
+        const permissionRows=teachersFor(true).map(teacher=>[teacher.name,activePill(teacher.active),tickbox("Can enter and edit test marks","enabled",permissions.has(teacher.id),"Includes previous-date mark corrections."),button("Save access","small",async event=>{
+          const checkbox=event.currentTarget.closest("tr").querySelector("input[type=checkbox]");
+          event.currentTarget.disabled=true;
+          try{await request("/owner","PUT",{action:"testPermission",teacherId:teacher.id,enabled:checkbox.checked});showNote(status,"Updated test-mark access for "+teacher.name,"success");}
+          catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
+        })]);
+        const permissionTable=make("div",{class:"card stack"},make("h2",{},"Teacher permissions"),make("p",{class:"muted"},"Teacher attendance stays limited to today. Test permission is separate and can be granted to any number of teachers."),table(["Teacher","Status","Test-mark access","Action"],permissionRows,"No teachers yet."));
+        const tabRows=[...["teacher","helper"].map(role=>[role,"attendance",role==="teacher"?"Teacher attendance":"Helper attendance",tabMap.get(role+"|attendance")??true])].map(([role,tabId,label,enabled])=>[
+            role==="teacher"?"Teacher":"Helper",label,tickbox("Enabled","enabled",enabled),button("Save tab access","small",async event=>{
+              const checkbox=event.currentTarget.closest("tr").querySelector("input[type=checkbox]");event.currentTarget.disabled=true;
+              try{await request("/owner","PUT",{action:"tab",role,tabId,enabled:checkbox.checked});
+                showNote(status,"Updated "+label.toLowerCase()+" access.","success");
+              }catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
+            })
+          ]);
+        const accessTable=make("div",{class:"card stack"},make("h2",{},"Tab access by staff role"),make("p",{class:"muted"},"These switches enforce tab access in the Worker API. Individual test-mark grants are managed by teacher below."),table(["Role","Tab","Access","Action"],tabRows,"No access rules."));
+        const students=settings.students;
+        const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Student subject enrollment"),make("p",{class:"muted"},"Only students enrolled in the selected subject will be shown to teachers for that test."),table(["Student","Class","Assigned subjects","Action"],students.filter(s=>["Pre 9th","9th","10th","11th","12th","Extra"].includes(s.className)).map(student=>[
+          student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings))
+        ]),"No test-session students found."));
+        const dayStats=academyClasses.map(className=>[className,state.roster.students.filter(student=>student.active&&student.class_name===className).length]);
+        const overview=make("div",{class:"card stack"},make("h2",{},"Academy class listing"),make("p",{class:"muted"},"The roster editor uses this fixed dropdown for every new and updated student record."),table(["Class","Active students","Test session"],dayStats.map(([name,count])=>[name,count,["Extra","Pre 9th","9th","10th","11th","12th"].includes(name)?pill("Eligible"):pill("Not eligible")]),"No students in the roster."));
+        const passwordForm=make("form",{class:"card stack"},make("h2",{},"Change owner password"),make("p",{class:"muted"},"Password changes are stored as a salted password hash. Saving signs out all owner sessions."),
+          field("Current password",textInput("currentPassword","",{type:"password",autocomplete:"current-password",required:true})),
+          field("New password",textInput("newPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
+          field("Confirm new password",textInput("confirmPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
+          make("button",{type:"submit",class:"button primary"},"Change password"));
+        passwordForm.addEventListener("submit",async event=>{event.preventDefault();const values=new FormData(passwordForm);if(values.get("newPassword")!==values.get("confirmPassword")){showNote(status,"The new password entries do not match.","error");return;}try{
+          await request("/owner/password","PUT",{currentPassword:values.get("currentPassword"),newPassword:values.get("newPassword")});
+          state.user=null;state.roster={teachers:[],students:[],helpers:[]};showLogin("Password changed. Sign in again with your new password.");
+        }catch(error){showNote(status,error.message,"error");}});
+        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,passwordForm);
+      }catch(error){showNote(status,error.message,"error");}
+    }
+
+    function editTestSubjects(student,subjects,settings){
+      const selected=new Set(student.subjectIds||[]);
+      const choices=subjects.map(subject=>tickbox(subject.name,"subject-"+subject.id,selected.has(subject.id)));
+      modal("Test subjects · "+student.name,choices,form=>request("/owner","PUT",{
+        action:"studentSubjects",studentId:student.id,subjectIds:subjects.filter(subject=>form.has("subject-"+subject.id)).map(subject=>subject.id)
+      }));
+    }
+
+    function editSubject(subject){
+      modal("Edit subject",[field("Subject name",textInput("name",subject.name,{required:true,maxlength:"60"})),
+        tickbox("Active subject","active",Boolean(subject.active),"Inactive subjects are hidden from new tests but existing records are retained.")],form=>request("/owner","PUT",{
+          action:"subject",id:subject.id,name:value(form,"name"),active:form.has("active")
+        }));
+    }
+
+    function printTestResults(model,details){
+      if(!model.students?.length)return;
+      const root=make("section",{id:"print-root"});
+      const brand=document.querySelector(".brand img").cloneNode();
+      const heading=make("div",{class:"print-head"},brand,make("div",{},make("h1",{},"Secure Future Academy"),make("p",{},"Hadi Town · Sialkot")));
+      const title=make("h2",{},"Test result");
+      const meta=make("p",{class:"print-meta"},"Date: "+displayDate(details.date)+" · Class: "+details.className+" · Subject: "+details.subject+" · Total marks: "+details.total);
+      const results=table(["Student","Obtained marks","Percentage"],model.students.map(student=>{
+        const obtained=Number(model.marks?.[student.id]??0);
+        return [student.name,obtained,Number(details.total)>0?(obtained/Number(details.total)*100).toFixed(2)+"%":"—"];
+      }),"No student results.");
+      root.append(heading,title,meta,results,make("p",{class:"print-meta"},"Secure Future Academy · Official academic record"));
+      document.body.append(root);
+      const cleanup=()=>root.remove();
+      window.addEventListener("afterprint",cleanup,{once:true});
+      window.print();
+      setTimeout(cleanup,1200);
     }
 
     function renderControls() {

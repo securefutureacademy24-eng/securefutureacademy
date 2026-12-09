@@ -32,6 +32,10 @@ Teacher requests are restricted in both the UI and Worker API to Pakistan-local 
 
 The Worker configuration in `wrangler.jsonc` binds `DB` to the existing database ID. Do not create a new database or run roster-seed SQL against production during deployment.
 
+The owner dashboard uses the fixed class list `Nursery`, `Prep`, `Extra`, `1`–`8`, `Pre 9th`, and `9th`–`12th`. Test-session entry is limited to `Extra` and `Pre 9th` through `12th`. The owner adds subjects, assigns subjects to each student, grants test-mark access to any number of teachers, and can review mark corrections with the actor and timestamp. Test marks can be corrected for prior dates; attendance date rules are unchanged.
+
+The first visit to **Test marks** or **Owner controls** creates the additive academic tables if needed. The matching schema is documented in `database/migrations/0003-academic-portal.sql`; it does not seed, rewrite, or delete the existing roster. The owner password page verifies the current password, stores a salted hash in D1, and invalidates existing owner sessions. Keep the initial `SFA_OWNER_PASSWORD` Worker secret configured.
+
 ## Build locally
 
 Requires Node.js 22 or newer:
@@ -41,6 +45,7 @@ node scripts/build-pages.mjs
 node scripts/build-worker.mjs
 node --check worker/dist/index.mjs
 node scripts/check-public-safety.mjs
+node scripts/test-academics.mjs
 ```
 
 The Pages output is in `dist/`. The generated Worker bundle is in `worker/dist/`. Neither is committed; GitHub Actions rebuilds them from the tracked source.

@@ -5,6 +5,7 @@ const portalSessionSeconds = 8 * 60 * 60;
 const portalUsername = /^[a-z0-9][a-z0-9._-]{2,39}$/;
 const portalIterations = 100000;
 const portalSecretMinimum = 7;
+let ownerCredentialSchema;
 
 function portalJson(value, status = 200, extraHeaders = {}) {
   return Response.json(value, {
@@ -84,7 +85,15 @@ function portalToken(request) {
 
 async function portalAccount(env, username) {
   if (username === "owner") {
-    return {username, name: "Academy Owner", role: "owner", password_hash: await portalDigest(env.SFA_OWNER_PASSWORD)};
+    if (!ownerCredentialSchema) ownerCredentialSchema = Promise.resolve().then(()=>env.DB.exec(`CREATE TABLE IF NOT EXISTS sfa_portal_owner_credentials (
+      username TEXT PRIMARY KEY CHECK(username='owner'), salt TEXT NOT NULL, password_hash TEXT NOT NULL,
+      changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`)).catch(error => { ownerCredentialSchema = null; throw error; });
+    await ownerCredentialSchema;
+    const saved = await env.DB.prepare("SELECT salt,password_hash FROM sfa_portal_owner_credentials WHERE username='owner'").first();
+    return saved
+      ? {username, name: "Academy Owner", role: "owner", salt: saved.salt, password_hash: saved.password_hash}
+      : {username, name: "Academy Owner", role: "owner", salt: null, password_hash: await portalDigest(env.SFA_OWNER_PASSWORD)};
   }
   return env.DB.prepare(
     "SELECT u.* FROM sfa_portal_users u WHERE u.username = ? AND u.active = 1 AND " +
@@ -130,7 +139,8 @@ async function portalLogin(request, env, body) {
   }
 
   const account = await portalAccount(env, username);
-  const hash = username === "owner" ? await portalDigest(password) : await portalHash(password, account?.salt || "sfa-unused-login-salt");
+  const hash = account?.salt ? await portalHash(password, account.salt)
+    : username === "owner" ? await portalDigest(password) : await portalHash(password, account?.salt || "sfa-unused-login-salt");
   if (!account || !equalHex(hash, account.password_hash)) {
     return portalJson({error: "Invalid username or password."}, 401);
   }
@@ -143,6 +153,21 @@ async function portalLogin(request, env, body) {
       .bind(await portalDigest(token), username, account.password_hash, now + portalSessionSeconds * 1000)
   ]);
   return portalJson({user: portalIdentity(account)}, 200, {"Set-Cookie": portalSetCookie(token, portalSessionSeconds)});
+}
+
+export async function changeOwnerPassword(env, body) {
+  const current = typeof body?.currentPassword === "string" ? body.currentPassword : "";
+  const next = typeof body?.newPassword === "string" ? body.newPassword : "";
+  if (next.length < portalSecretMinimum || next.length > 160) throw credentialError("Use a new password with 7–160 characters.");
+  const account = await portalAccount(env, "owner");
+  const currentHash = account.salt ? await portalHash(current, account.salt) : await portalDigest(current);
+  if (!current || !equalHex(currentHash, account.password_hash)) throw credentialError("Current password is incorrect.");
+  const salt = portalRandom(24);
+  const passwordHash = await portalHash(next, salt);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO sfa_portal_owner_credentials(username,salt,password_hash) VALUES('owner',?,?) ON CONFLICT(username) DO UPDATE SET salt=excluded.salt,password_hash=excluded.password_hash,changed_at=CURRENT_TIMESTAMP").bind(salt,passwordHash),
+    env.DB.prepare("DELETE FROM sfa_portal_sessions WHERE username='owner'")
+  ]);
 }
 
 export async function handlePortalAuth(request, env, handleData) {

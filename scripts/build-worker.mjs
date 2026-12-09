@@ -2,14 +2,17 @@ import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 
 const portalDir = "worker/src/portal/";
-const [source, auth, data, messaging, html, notifications] = await Promise.all([
+const [source, auth, data, messaging, html, notifications, academics, logo] = await Promise.all([
   fs.readFile("worker/src/automation.mjs", "utf8"),
-  ...["portal-auth.mjs", "portal-data.mjs", "portal-messaging.mjs", "index.html", "portal-notifications.mjs"]
-    .map(file => fs.readFile(portalDir + file, "utf8"))
+  ...["portal-auth.mjs", "portal-data.mjs", "portal-messaging.mjs", "index.html", "portal-notifications.mjs", "portal-academics.mjs"]
+    .map(file => fs.readFile(portalDir + file, "utf8")),
+  fs.readFile(portalDir + "academy-logo.jpg")
 ]);
 
+const portalHtml = html.replace("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"));
+
 const sha = value => createHash("sha256").update(value).digest("base64");
-const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
+const scripts = [...portalHtml.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
 if (!scripts.length) throw new Error("No portal script found");
 const csp = "default-src 'none'; script-src " + scripts
   .map(script => "'sha256-" + sha(script[1].replace(/\r\n?/g, "\n")) + "'").join(" ") +
@@ -61,9 +64,9 @@ replace('  if (!env.YCLOUD_API_KEY || !event.id) {\n    console.info("SFA outbou
   if (!config.configured || config.sandbox || !event.id) {
     console.info("SFA outbound test needs a production sender and live event ID. Use the dashboard test for sandbox senders.");`);
 
-const units = [auth, data, messaging, notifications]
-  .map(code => code.replace(/^import .*from "\.\/portal-auth\.mjs";\s*/m, "").replace(/^export /gm, ""));
-worker += "\n\nconst portalDocument = " + JSON.stringify(html) + ";\nconst portalCSP = " + JSON.stringify(csp) + ";\n\n" + units.join("\n");
+const units = [auth, data, messaging, notifications, academics]
+  .map(code => code.replace(/^import .*from "\.\/[^\"]+";\s*/gm, "").replace(/^export /gm, ""));
+worker += "\n\nconst portalDocument = " + JSON.stringify(portalHtml) + ";\nconst portalCSP = " + JSON.stringify(csp) + ";\n\n" + units.join("\n");
 await fs.mkdir("worker/dist", { recursive: true });
 await fs.writeFile("worker/dist/index.mjs", worker);
 console.log("Built worker/dist/index.mjs with portal UI, API, and D1-backed handlers.");

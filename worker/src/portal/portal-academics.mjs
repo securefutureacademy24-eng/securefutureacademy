@@ -1,0 +1,234 @@
+const eligibleClasses = ["Pre 9th", "9th", "10th", "11th", "12th", "Extra"];
+const classes = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
+let schemaPromise;
+
+class AcademicError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+const academicFail = (message, status) => { throw new AcademicError(message, status); };
+const academicBind = (db, sql, ...args) => db.prepare(sql).bind(...args);
+const academicJson = (value, status = 200) => Response.json(value, {status, headers:{"Cache-Control":"no-store"}});
+const owner = user => user.role === "owner";
+const validDate = value => {
+  if (typeof value !== "string" || !/^20\d\d-\d\d-\d\d$/.test(value)) academicFail("Enter a valid test date.");
+  const date = new Date(value + "T00:00:00Z");
+  if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0,10) !== value) academicFail("Enter a valid test date.");
+  if (value > new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())) academicFail("Test date cannot be in the future.");
+  return value;
+};
+const schema = `
+CREATE TABLE IF NOT EXISTS sfa_portal_subjects (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_student_subjects (
+  student_id TEXT NOT NULL REFERENCES sfa_students(id) ON DELETE CASCADE,
+  subject_id TEXT NOT NULL REFERENCES sfa_portal_subjects(id) ON DELETE CASCADE,
+  PRIMARY KEY(student_id,subject_id)
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_teacher_permissions (
+  teacher_id TEXT NOT NULL REFERENCES sfa_teachers(id) ON DELETE CASCADE,
+  permission TEXT NOT NULL,
+  granted_by TEXT NOT NULL,
+  changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(teacher_id,permission)
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_tests (
+  id TEXT PRIMARY KEY, test_date TEXT NOT NULL, class_name TEXT NOT NULL, subject_id TEXT NOT NULL REFERENCES sfa_portal_subjects(id),
+  total_marks REAL NOT NULL CHECK(total_marks > 0), created_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(test_date,class_name,subject_id)
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_test_marks (
+  test_id TEXT NOT NULL REFERENCES sfa_portal_tests(id) ON DELETE CASCADE,
+  student_id TEXT NOT NULL REFERENCES sfa_students(id), obtained REAL NOT NULL CHECK(obtained >= 0),
+  updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(test_id,student_id)
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_test_audit (
+  id INTEGER PRIMARY KEY, test_id TEXT NOT NULL, test_date TEXT NOT NULL, class_name TEXT NOT NULL, subject_name TEXT NOT NULL,
+  student_id TEXT NOT NULL, student_name TEXT NOT NULL, changed_by TEXT NOT NULL, previous_marks REAL, new_marks REAL NOT NULL,
+  total_marks REAL NOT NULL, changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_tab_settings (
+  role TEXT NOT NULL CHECK(role IN ('teacher','helper','student')), tab_id TEXT NOT NULL,
+  enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(role,tab_id)
+);
+`;
+async function ensureSchema(db) {
+  if (!schemaPromise) schemaPromise = Promise.resolve().then(()=>db.exec(schema)).catch(error => { schemaPromise = null; throw error; });
+  return schemaPromise;
+}
+const permitted = async (db, user) => owner(user) || (user.role === "teacher" && Boolean(await academicBind(db,
+  "SELECT 1 FROM sfa_portal_teacher_permissions WHERE teacher_id=? AND permission='test_marks'", user.teacherId).first()));
+export async function portalFeatureAllowed(db,user,tabId){
+  await ensureSchema(db);
+  if(user.role==="owner")return true;
+  const row=await academicBind(db,"SELECT enabled FROM sfa_portal_tab_settings WHERE role=? AND tab_id=?",user.role,tabId).first();
+  return row?Boolean(row.enabled):tabId==="attendance";
+}
+
+async function testRoster(db, className, subjectId) {
+  return (await academicBind(db, `SELECT s.id,s.name,s.class_name FROM sfa_students s
+    JOIN sfa_portal_student_subjects ss ON ss.student_id=s.id
+    JOIN sfa_portal_subjects p ON p.id=ss.subject_id AND p.active=1
+    WHERE s.class_name=? COLLATE NOCASE AND s.active=1 AND p.id=? ORDER BY s.name COLLATE NOCASE`, className, subjectId).all()).results;
+}
+
+async function getTests(db, url, user) {
+  const date = url.searchParams.get("date") || "";
+  const className = url.searchParams.get("className") || "";
+  const subjectId = url.searchParams.get("subjectId") || "";
+  const subjects = (await academicBind(db, "SELECT id,name FROM sfa_portal_subjects WHERE active=1 ORDER BY name COLLATE NOCASE").all()).results;
+  let students = [];
+  let test = null;
+  let marks = {};
+  if (date && className && subjectId) {
+    validDate(date);
+    if (!eligibleClasses.includes(className)) academicFail("Tests are limited to Pre 9th, 9th, 10th, 11th, 12th and Extra.");
+    students = await testRoster(db, className, subjectId);
+    test = await academicBind(db, `SELECT t.*,s.name AS subject_name FROM sfa_portal_tests t
+      JOIN sfa_portal_subjects s ON s.id=t.subject_id WHERE t.test_date=? AND t.class_name=? AND t.subject_id=?`, date,className,subjectId).first();
+    if (test) {
+      const prior = await academicBind(db, "SELECT student_id,obtained FROM sfa_portal_test_marks WHERE test_id=?", test.id).all();
+      marks = Object.fromEntries(prior.results.map(row => [row.student_id, row.obtained]));
+    }
+  }
+  const auditOffsetRaw=Number(url.searchParams.get("auditOffset")||0);
+  if(!Number.isInteger(auditOffsetRaw)||auditOffsetRaw<0||auditOffsetRaw>1000000) academicFail("Invalid change-history page.");
+  let audit = [];
+  let auditHasMore=false;
+  if (owner(user)) {
+    const history = await academicBind(db, `SELECT id,test_date AS date,class_name AS className,subject_name AS subjectName,
+      student_name AS studentName,changed_by AS changedBy,previous_marks AS previousMarks,new_marks AS newMarks,
+      total_marks AS totalMarks,changed_at AS changedAt FROM sfa_portal_test_audit ORDER BY id DESC LIMIT 501 OFFSET ?`,auditOffsetRaw).all();
+    audit=history.results.slice(0,500);
+    auditHasMore=history.results.length>500;
+  }
+  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,audit,auditOffset:auditOffsetRaw,auditHasMore,canEdit:await permitted(db,user)};
+}
+
+async function saveTest(db,user,body) {
+  if (!(await permitted(db,user))) academicFail("The owner has not granted test-mark access to this teacher.",403);
+  const testDate=validDate(body.date);
+  const className=body.className;
+  if (!eligibleClasses.includes(className)) academicFail("Tests are limited to Pre 9th, 9th, 10th, 11th, 12th and Extra.");
+  const subject=await academicBind(db,"SELECT id,name FROM sfa_portal_subjects WHERE id=? AND active=1",body.subjectId).first();
+  if(!subject) academicFail("Choose an active subject.");
+  const total=Number(body.totalMarks);
+  if(!Number.isFinite(total)||total<=0||total>100000) academicFail("Total marks must be greater than zero and no more than 100,000.");
+  const students=await testRoster(db,className,subject.id);
+  if(!students.length) academicFail("No active students in this class are enrolled in this subject.");
+  if(!Array.isArray(body.marks)||body.marks.length!==students.length) academicFail("Enter an obtained mark for every student enrolled in this subject.");
+  const map=new Map();
+  for(const row of body.marks){
+    if(!Array.isArray(row)||row.length!==2||typeof row[0]!=="string"||map.has(row[0])) academicFail("The marks list is invalid. Reload and try again.");
+    const obtained=Number(row[1]);
+    if(!Number.isFinite(obtained)||obtained<0||obtained>total) academicFail("Obtained marks must be between 0 and total marks.");
+    map.set(row[0],obtained);
+  }
+  if(students.some(student=>!map.has(student.id))||map.size!==students.length) academicFail("The subject roster changed. Reload and enter marks again.",409);
+  const previousTest=await academicBind(db,"SELECT id FROM sfa_portal_tests WHERE test_date=? AND class_name=? COLLATE NOCASE AND subject_id=?",testDate,className,subject.id).first();
+  const testId=previousTest?.id||"test-"+crypto.randomUUID();
+  const previousTotal=previousTest?await academicBind(db,"SELECT total_marks FROM sfa_portal_tests WHERE id=?",testId).first():null;
+  const actor=user.username||user.name;
+  const now=new Date().toISOString();
+  const statements=[academicBind(db,`INSERT INTO sfa_portal_tests(id,test_date,class_name,subject_id,total_marks,created_by,updated_at)
+    VALUES(?,?,?,?,?,?,?) ON CONFLICT(test_date,class_name,subject_id) DO UPDATE SET total_marks=excluded.total_marks,updated_at=excluded.updated_at`,testId,testDate,className,subject.id,total,actor,now)];
+  const oldRows=previousTest?await academicBind(db,"SELECT student_id,obtained FROM sfa_portal_test_marks WHERE test_id=?",testId).all():{results:[]};
+  const oldMap=new Map(oldRows.results.map(row=>[row.student_id,row.obtained]));
+  if(previousTotal&&Number(previousTotal.total_marks)!==total) statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
+    (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,"","Test total marks",actor,Number(previousTotal.total_marks),total,total,now));
+  for(const student of students){
+    const obtained=map.get(student.id);
+    const previous=oldMap.get(student.id);
+    statements.push(academicBind(db,`INSERT INTO sfa_portal_test_marks(test_id,student_id,obtained,updated_by,updated_at) VALUES(?,?,?,?,?)
+      ON CONFLICT(test_id,student_id) DO UPDATE SET obtained=excluded.obtained,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,testId,student.id,obtained,actor,now));
+    if(previous===undefined||Number(previous)!==obtained) statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
+      (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,student.id,student.name,actor,previous??null,obtained,total,now));
+  }
+  await db.batch(statements);
+  return {saved:true,testId,changed:statements.length-1};
+}
+
+async function ownerSettings(db, method, body, user) {
+  if(method==="GET"){
+    const [subjects,permissions,tabs,students]=await Promise.all([
+      academicBind(db,"SELECT id,name,active FROM sfa_portal_subjects ORDER BY active DESC,name COLLATE NOCASE").all(),
+      academicBind(db,"SELECT teacher_id AS teacherId,permission FROM sfa_portal_teacher_permissions").all(),
+      academicBind(db,"SELECT role,tab_id AS tabId,enabled FROM sfa_portal_tab_settings ORDER BY role,tab_id").all(),
+      academicBind(db,`SELECT s.id,s.name,s.class_name AS className,group_concat(ss.subject_id) AS subjectIds
+        FROM sfa_students s LEFT JOIN sfa_portal_student_subjects ss ON ss.student_id=s.id
+        GROUP BY s.id ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE`).all()
+    ]);
+    return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[]})),classes};
+  }
+  const action=body.action;
+  if(action==="subject"){
+    const name=typeof body.name==="string"?body.name.trim().replace(/\s+/g," "):"";
+    if(!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)) academicFail("Subject name is required and must be 60 characters or fewer.");
+    if(typeof body.id==="string"){
+      await academicBind(db,"UPDATE sfa_portal_subjects SET name=?,active=? WHERE id=?",name,body.active===false?0:1,body.id).run();
+      return {saved:true};
+    }
+    const id="subject-"+crypto.randomUUID();
+    await academicBind(db,"INSERT INTO sfa_portal_subjects(id,name) VALUES(?,?)",id,name).run();
+    return {saved:true,id};
+  }
+  if(action==="testPermission"){
+    const teacher=await academicBind(db,"SELECT id FROM sfa_teachers WHERE id=?",body.teacherId).first();
+    if(!teacher) academicFail("Choose an existing teacher.");
+    if(body.enabled===true) await academicBind(db,"INSERT INTO sfa_portal_teacher_permissions(teacher_id,permission,granted_by) VALUES(?,'test_marks',?) ON CONFLICT(teacher_id,permission) DO UPDATE SET granted_by=excluded.granted_by,changed_at=CURRENT_TIMESTAMP",teacher.id,user.username||user.name).run();
+    else await academicBind(db,"DELETE FROM sfa_portal_teacher_permissions WHERE teacher_id=? AND permission='test_marks'",teacher.id).run();
+    return {saved:true};
+  }
+  if(action==="tab"){
+    if(!["teacher","helper","student"].includes(body.role)||typeof body.tabId!=="string"||! /^[a-z][a-z0-9_-]{1,40}$/.test(body.tabId)||typeof body.enabled!=="boolean") academicFail("Choose a valid role, tab and access setting.");
+    await academicBind(db,"INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES(?,?,?,?) ON CONFLICT(role,tab_id) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",body.role,body.tabId,Number(body.enabled),user.username||user.name).run();
+    return {saved:true};
+  }
+  if(action==="studentSubjects"){
+    if(typeof body.studentId!=="string"||!Array.isArray(body.subjectIds)||body.subjectIds.length>100) academicFail("Student subject selection is invalid.");
+    const student=await academicBind(db,"SELECT id FROM sfa_students WHERE id=?",body.studentId).first();
+    if(!student) academicFail("Student not found.",404);
+    const ids=[...new Set(body.subjectIds)];
+    if(ids.some(id=>typeof id!=="string")) academicFail("Select valid subjects.");
+    const allowed=await academicBind(db,`SELECT id FROM sfa_portal_subjects WHERE active=1 AND id IN (${ids.map(()=>"?").join(",")||"NULL"})`,...ids).all();
+    if(allowed.results.length!==ids.length) academicFail("One or more selected subjects are unavailable.");
+    await db.batch([
+      academicBind(db,"DELETE FROM sfa_portal_student_subjects WHERE student_id=?",student.id),
+      ...ids.map(id=>academicBind(db,"INSERT INTO sfa_portal_student_subjects(student_id,subject_id) VALUES(?,?)",student.id,id))
+    ]);
+    return {saved:true};
+  }
+  academicFail("Unknown owner setting.");
+}
+
+export async function handlePortalAcademics(request,env,user,body){
+  const url=new URL(request.url);
+  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/owner") return null;
+  try{
+    await ensureSchema(env.DB);
+    if(url.pathname==="/portal/api/tests"){
+      if(request.method==="GET"){
+        if(!(await permitted(env.DB,user))) return academicJson({error:"The owner has not granted test-mark access to this teacher."},403);
+        return academicJson(await getTests(env.DB,url,user));
+      }
+      if(request.method==="PUT") return academicJson(await saveTest(env.DB,user,body));
+    }else{
+      if(!owner(user)) return academicJson({error:"Only the owner can control portal permissions and settings."},403);
+      if(request.method==="GET") return academicJson(await ownerSettings(env.DB,request.method,body,user));
+      if(request.method==="PUT") return academicJson(await ownerSettings(env.DB,request.method,body,user));
+    }
+    return academicJson({error:"Method unavailable."},405);
+  }catch(error){
+    if(error instanceof AcademicError) return academicJson({error:error.message},error.status);
+    if(error?.message?.includes("UNIQUE constraint failed")) return academicJson({error:"That subject already exists."},409);
+    console.error("SFA portal academic operation failed");
+    return academicJson({error:"The portal could not complete this request. Check the database setup and try again."},500);
+  }
+}
+
+export const portalClasses = classes;
+export const portalTestClasses = eligibleClasses;

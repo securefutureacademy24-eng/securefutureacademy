@@ -1,7 +1,11 @@
 import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 
-const source = await fs.readFile(new URL("../site/index.html", import.meta.url), "utf8");
+const [rawSource, logo] = await Promise.all([
+  fs.readFile(new URL("../worker/src/portal/index.html", import.meta.url), "utf8"),
+  fs.readFile(new URL("../worker/src/portal/academy-logo.jpg", import.meta.url))
+]);
+const source = rawSource.replace("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"));
 const scripts = [...source.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
 if (!scripts.length) throw new Error("Portal HTML has no inline script to secure.");
 

@@ -1,4 +1,5 @@
-import { prepareCredentialChange } from "./portal-auth.mjs";
+import { prepareCredentialChange, changeOwnerPassword } from "./portal-auth.mjs";
+import { handlePortalAcademics, portalClasses, portalFeatureAllowed } from "./portal-academics.mjs";
 
 class PortalInputError extends Error {
   constructor(message, status = 400) {
@@ -119,6 +120,7 @@ async function studentRecord(db, body) {
   const id = previous?.id || idFor("s");
   const name = requiredText(body.name, "Student name");
   const className = requiredText(body.class_name, "Class", 60);
+  if (!portalClasses.includes(className)) fail("Choose a class from the academy class list.");
   const teacher = await bind(db, "SELECT id,active FROM sfa_teachers WHERE id=?", body.teacher_id ?? "").first();
   if (!teacher) fail("Select a teacher.");
   const active = bool(body.active, previous?.active !== 0);
@@ -340,7 +342,17 @@ export async function handlePortalData(request, env, user, body) {
   const db = env.DB;
   try {
     if (!user || !["owner","teacher","helper"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
+    const academic = await handlePortalAcademics(request, env, user, body);
+    if (academic) return academic;
+    if (user.role !== "owner" && ["roster","attendance"].includes(action) && !(await portalFeatureAllowed(db,user,"attendance"))) {
+      return json({error:"The owner has disabled this tab for your account."},403);
+    }
     if (action === "roster" && method === "GET") return json(await getRoster(db, user));
+    if (url.pathname === "/portal/api/owner/password" && method === "PUT") {
+      if (user.role !== "owner") return json({error:"Only the owner can change the owner password."},403);
+      await changeOwnerPassword(env,body);
+      return json({saved:true,signInAgain:true});
+    }
     if (action === "attendance" && method === "GET") {
       const day = validDay(url.searchParams.get("date")).value;
       return json(await readAttendance(db, user, day, url.searchParams.get("teacherId")));
