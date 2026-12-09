@@ -36,10 +36,11 @@ replace('    if (path === "/" && request.method === "GET") {', `    if (path ===
         return await handlePortalAuth(request,env,(req,e,user,body) =>
           handlePortalMessaging(req,e,user,handlePortalData,body));
       } catch (error) {
-        const detail = String(error?.message || "").replace(/(?:\+?92)?0?\d{10,15}/g, "[phone]")
-          .replace(/\b[a-f0-9]{64}\b/gi, "[hash]")
-          .replace(/(password|secret|token)\s*[:=]\s*\S+/gi, "$1=[redacted]")
-          .replace(/[\r\n\t]+/g, " ").slice(0, 180);
+        const detail = String(error?.message || "").replace(/(?:[+]?[9]2)?[0]?[0-9]{10,15}/g, "[phone]")
+          .replace(/[a-f0-9]{64}/gi, "[hash]")
+          .replace(/(password|secret|token)[ ]*[:=][ ]*[^ ]+/gi, "$1=[redacted]")
+          .split(String.fromCharCode(13)).join(" ").split(String.fromCharCode(10)).join(" ")
+          .split(String.fromCharCode(9)).join(" ").slice(0, 180);
         console.error("SFA portal request failed", {
           path,
           errorName: String(error?.name || "Error").slice(0, 40),
