@@ -27,6 +27,9 @@ jobs:
       - name: Build Pages output
         run: node scripts/build-pages.mjs
 
+      - name: Check Pages API routing
+        run: node scripts/test-pages-router.mjs
+
       - name: Build and check Worker output
         run: |
           node scripts/build-worker.mjs
@@ -64,3 +67,26 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Verify production portal API
+        run: |
+          node --input-type=module <<'NODE'
+          const url = "https://securefutureacademy.pages.dev/portal/api/session";
+          let last = "no response";
+          for (let attempt = 1; attempt <= 20; attempt++) {
+            try {
+              const response = await fetch(url, { headers: { "Accept": "application/json", "Cache-Control": "no-cache" } });
+              const body = await response.json().catch(() => null);
+              if (response.status === 200 && body && body.user === null) {
+                console.log("Production portal API is reachable and returned an anonymous session.");
+                process.exit(0);
+              }
+              last = `HTTP ${response.status}: ${JSON.stringify(body).slice(0, 240)}`;
+            } catch (error) {
+              last = error instanceof Error ? error.message : String(error);
+            }
+            await new Promise(resolve => setTimeout(resolve, 3000));
+          }
+          console.error(`Production portal API smoke check failed: ${last}`);
+          process.exit(1);
+          NODE

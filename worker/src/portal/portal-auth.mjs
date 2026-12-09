@@ -6,6 +6,7 @@ const portalUsername = /^[a-z0-9][a-z0-9._-]{2,39}$/;
 const portalIterations = 100000;
 const portalSecretMinimum = 7;
 let ownerCredentialSchema;
+let studentCredentialSchema;
 
 function portalJson(value, status = 200, extraHeaders = {}) {
   return Response.json(value, {
@@ -95,14 +96,26 @@ async function portalAccount(env, username) {
       ? {username, name: "Academy Owner", role: "owner", salt: saved.salt, password_hash: saved.password_hash}
       : {username, name: "Academy Owner", role: "owner", salt: null, password_hash: await portalDigest(env.SFA_OWNER_PASSWORD)};
   }
-  return env.DB.prepare(
+  const staff = await env.DB.prepare(
     "SELECT u.* FROM sfa_portal_users u WHERE u.username = ? AND u.active = 1 AND " +
     "(u.role = 'helper' OR EXISTS(SELECT 1 FROM sfa_teachers t WHERE t.id = u.teacher_id AND t.active = 1))"
+  ).bind(username).first();
+  if (staff) return staff;
+  if (!studentCredentialSchema) studentCredentialSchema = Promise.resolve().then(()=>env.DB.exec(`CREATE TABLE IF NOT EXISTS sfa_portal_student_users (
+    username TEXT PRIMARY KEY, student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE,
+    salt TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`)).catch(error=>{studentCredentialSchema=null;throw error;});
+  await studentCredentialSchema;
+  return env.DB.prepare(
+    "SELECT u.username,s.name,'student' AS role,s.id AS student_id,NULL AS teacher_id,u.salt,u.password_hash " +
+    "FROM sfa_portal_student_users u JOIN sfa_students s ON s.id=u.student_id " +
+    "WHERE u.username=? AND u.active=1 AND s.active=1"
   ).bind(username).first();
 }
 
 function portalIdentity(account) {
-  return {username: account.username, name: account.name, role: account.role, teacherId: account.teacher_id};
+  return {username: account.username, name: account.name, role: account.role, teacherId: account.teacher_id, studentId: account.student_id};
 }
 
 async function portalSession(request, env) {

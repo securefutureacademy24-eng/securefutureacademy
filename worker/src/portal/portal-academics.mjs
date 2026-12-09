@@ -53,6 +53,18 @@ CREATE TABLE IF NOT EXISTS sfa_portal_tab_settings (
   enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(role,tab_id)
 );
+CREATE TABLE IF NOT EXISTS sfa_portal_student_users (
+  username TEXT PRIMARY KEY, student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE,
+  salt TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_academic_settings (
+  setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+INSERT INTO sfa_portal_academic_settings(setting_key,setting_value,updated_by) VALUES('pass_percent','40','system')
+  ON CONFLICT(setting_key) DO NOTHING;
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('student','results',1,'system')
+  ON CONFLICT(role,tab_id) DO NOTHING;
 `;
 async function ensureSchema(db) {
   if (!schemaPromise) schemaPromise = Promise.resolve().then(()=>db.exec(schema)).catch(error => { schemaPromise = null; throw error; });
@@ -107,6 +119,48 @@ async function getTests(db, url, user) {
   return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,audit,auditOffset:auditOffsetRaw,auditHasMore,canEdit:await permitted(db,user)};
 }
 
+async function getTestReport(db, url, user) {
+  if (!owner(user) && user.role !== "student") academicFail("Only the owner or signed-in student can view test-session reports.", 403);
+  if (user.role === "student" && !(await portalFeatureAllowed(db,user,"results"))) academicFail("The owner has disabled student results access.",403);
+  const from = validDate(url.searchParams.get("from") || "");
+  const to = validDate(url.searchParams.get("to") || "");
+  if (from > to) academicFail("The start date must be on or before the end date.");
+  const span = (Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000;
+  if (span > 3660) academicFail("Choose a date range of ten years or less.");
+  const className = url.searchParams.get("className") || "";
+  const requestedStudent = url.searchParams.get("studentId") || "";
+  if (user.role === "student" && requestedStudent && requestedStudent !== user.studentId) academicFail("You can only view your own marks.",403);
+  const studentId = user.role === "student" ? user.studentId : requestedStudent;
+  const subjectId = url.searchParams.get("subjectId") || "";
+  if (className && !eligibleClasses.includes(className)) academicFail("Choose an eligible test-session class.");
+  if (studentId.length > 160 || subjectId.length > 160) academicFail("The report filter is invalid.");
+
+  const filters = ["t.test_date BETWEEN ? AND ?"];
+  const values = [from, to];
+  if (className) { filters.push("t.class_name=? COLLATE NOCASE"); values.push(className); }
+  if (studentId) { filters.push("m.student_id=?"); values.push(studentId); }
+  if (subjectId) { filters.push("t.subject_id=?"); values.push(subjectId); }
+  const result = await academicBind(db, `SELECT t.id AS testId,t.test_date AS date,t.class_name AS className,
+    t.total_marks AS totalMarks,t.subject_id AS subjectId,p.name AS subjectName,
+    m.student_id AS studentId,s.name AS studentName,m.obtained AS obtained
+    FROM sfa_portal_tests t JOIN sfa_portal_subjects p ON p.id=t.subject_id
+    JOIN sfa_portal_test_marks m ON m.test_id=t.id JOIN sfa_students s ON s.id=m.student_id
+    WHERE ${filters.join(" AND ")}
+    ORDER BY t.test_date DESC,t.class_name COLLATE NOCASE,p.name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 10001`, ...values).all();
+  if (result.results.length > 10000) academicFail("This report has more than 10,000 mark rows. Narrow the date range or select a class or student.", 413);
+  const students = [...new Map(result.results.map(row => [row.studentId, {id:row.studentId,name:row.studentName,className:row.className}])).values()]
+    .sort((a,b)=>a.className.localeCompare(b.className)||a.name.localeCompare(b.name));
+  const tests = [...new Map(result.results.map(row => [row.testId, {id:row.testId,date:row.date,className:row.className,
+    subjectId:row.subjectId,subjectName:row.subjectName,totalMarks:Number(row.totalMarks)}])).values()]
+    .sort((a,b)=>a.date.localeCompare(b.date)||a.subjectName.localeCompare(b.subjectName));
+  const subjects=user.role==="student"
+    ? (await academicBind(db,`SELECT DISTINCT p.id,p.name,p.active FROM sfa_portal_subjects p
+        JOIN sfa_portal_student_subjects ss ON ss.subject_id=p.id WHERE ss.student_id=? ORDER BY p.name COLLATE NOCASE`,studentId).all()).results
+    : (await academicBind(db,"SELECT id,name,active FROM sfa_portal_subjects ORDER BY name COLLATE NOCASE").all()).results;
+  const setting=await academicBind(db,"SELECT setting_value FROM sfa_portal_academic_settings WHERE setting_key='pass_percent'").first();
+  return {rows:result.results.map(row=>({...row,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained)})),students,tests,subjects,passPercent:Number(setting?.setting_value||40)};
+}
+
 async function saveTest(db,user,body) {
   if (!(await permitted(db,user))) academicFail("The owner has not granted test-mark access to this teacher.",403);
   const testDate=validDate(body.date);
@@ -152,17 +206,45 @@ async function saveTest(db,user,body) {
   return {saved:true,testId,changed:statements.length-1};
 }
 
+async function saveStudentLogin(db,body) {
+  const studentId=typeof body.studentId==="string"?body.studentId:"";
+  const username=typeof body.username==="string"?body.username.trim().toLowerCase():"";
+  const active=body.active!==false;
+  if(!studentId||! /^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)||username==="owner") academicFail("Enter a student username with 3–40 lowercase letters, numbers, dots, hyphens or underscores.");
+  const student=await academicBind(db,"SELECT id,active FROM sfa_students WHERE id=?",studentId).first();
+  if(!student||!student.active) academicFail("Student login can only be set for an active student.");
+  const existing=await academicBind(db,"SELECT username FROM sfa_portal_student_users WHERE student_id=?",studentId).first();
+  const staff=await academicBind(db,"SELECT username FROM sfa_portal_users WHERE username=?",username).first();
+  const other=await academicBind(db,"SELECT student_id FROM sfa_portal_student_users WHERE username=?",username).first();
+  if(staff||(other&&other.student_id!==studentId)) academicFail("That username is already assigned.",409);
+  const password=body.password;
+  if((!existing||typeof password==="string"&&password.length>0)&&
+    (typeof password!=="string"||password.length<7||password.length>160)) academicFail("Use a student password with 7–160 characters.");
+  if(!existing&&!active) academicFail("Create the student login before disabling it.");
+  if(!password){await academicBind(db,"UPDATE sfa_portal_student_users SET active=?,updated_at=CURRENT_TIMESTAMP WHERE student_id=?",Number(active),studentId).run();return {saved:true};}
+  const salt=Array.from(crypto.getRandomValues(new Uint8Array(24)),byte=>byte.toString(16).padStart(2,"0")).join("");
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+  const hash=Array.from(new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:new TextEncoder().encode(salt),iterations:100000},key,256)),byte=>byte.toString(16).padStart(2,"0")).join("");
+  await academicBind(db,`INSERT INTO sfa_portal_student_users(username,student_id,salt,password_hash,active) VALUES(?,?,?,?,?)
+    ON CONFLICT(student_id) DO UPDATE SET username=excluded.username,salt=excluded.salt,password_hash=excluded.password_hash,active=excluded.active,updated_at=CURRENT_TIMESTAMP`,username,studentId,salt,hash,Number(active)).run();
+  await academicBind(db,"DELETE FROM sfa_portal_sessions WHERE username=?",existing?.username||username).run();
+  return {saved:true};
+}
+
 async function ownerSettings(db, method, body, user) {
   if(method==="GET"){
-    const [subjects,permissions,tabs,students]=await Promise.all([
+    const [subjects,permissions,tabs,students,studentLogins,passSetting]=await Promise.all([
       academicBind(db,"SELECT id,name,active FROM sfa_portal_subjects ORDER BY active DESC,name COLLATE NOCASE").all(),
       academicBind(db,"SELECT teacher_id AS teacherId,permission FROM sfa_portal_teacher_permissions").all(),
       academicBind(db,"SELECT role,tab_id AS tabId,enabled FROM sfa_portal_tab_settings ORDER BY role,tab_id").all(),
       academicBind(db,`SELECT s.id,s.name,s.class_name AS className,group_concat(ss.subject_id) AS subjectIds
         FROM sfa_students s LEFT JOIN sfa_portal_student_subjects ss ON ss.student_id=s.id
-        GROUP BY s.id ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE`).all()
+        GROUP BY s.id ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE`).all(),
+      academicBind(db,"SELECT student_id AS studentId,username,active FROM sfa_portal_student_users").all(),
+      academicBind(db,"SELECT setting_value FROM sfa_portal_academic_settings WHERE setting_key='pass_percent'").first()
     ]);
-    return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[]})),classes};
+    const loginMap=new Map(studentLogins.results.map(login=>[login.studentId,login]));
+    return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,passPercent:Number(passSetting?.setting_value||40),students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[],login:loginMap.get(student.id)||null})),classes};
   }
   const action=body.action;
   if(action==="subject"){
@@ -202,12 +284,19 @@ async function ownerSettings(db, method, body, user) {
     ]);
     return {saved:true};
   }
+  if(action==="studentLogin") return saveStudentLogin(db,body);
+  if(action==="passPercent"){
+    const value=Number(body.value);
+    if(!Number.isFinite(value)||value<1||value>100) academicFail("Passing threshold must be between 1% and 100%.");
+    await academicBind(db,"UPDATE sfa_portal_academic_settings SET setting_value=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE setting_key='pass_percent'",String(value),user.username||user.name).run();
+    return {saved:true,passPercent:value};
+  }
   academicFail("Unknown owner setting.");
 }
 
 export async function handlePortalAcademics(request,env,user,body){
   const url=new URL(request.url);
-  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/owner") return null;
+  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/owner"&&url.pathname!=="/portal/api/tests/report") return null;
   try{
     await ensureSchema(env.DB);
     if(url.pathname==="/portal/api/tests"){
@@ -216,6 +305,8 @@ export async function handlePortalAcademics(request,env,user,body){
         return academicJson(await getTests(env.DB,url,user));
       }
       if(request.method==="PUT") return academicJson(await saveTest(env.DB,user,body));
+    }else if(url.pathname==="/portal/api/tests/report"){
+      if(request.method==="GET") return academicJson(await getTestReport(env.DB,url,user));
     }else{
       if(!owner(user)) return academicJson({error:"Only the owner can control portal permissions and settings."},403);
       if(request.method==="GET") return academicJson(await ownerSettings(env.DB,request.method,body,user));

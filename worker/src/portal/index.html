@@ -100,9 +100,27 @@
     .wide{grid-column:1 / -1}
     .spacer{height:.25rem}
     .site-footer{max-width:75rem;margin:auto;padding:1.15rem clamp(1rem,4vw,2rem) 1.8rem;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;color:var(--muted);font-size:.84rem}
+    .report-tools{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
+    .report-preview-list{display:grid;gap:1rem;justify-items:center}
+    .academic-report-sheet{position:relative;isolation:isolate;overflow:hidden;width:min(100%,820px);min-height:1120px;padding:34px 38px 88px;background:#fff;border:1px solid #d6dfeb;box-shadow:0 8px 28px #16365d16;color:#172840}
+    .academic-report-sheet:before{content:"SECURE FUTURE ACADEMY  ·  OFFICIAL ACADEMIC RECORD";position:absolute;z-index:-1;left:8%;top:47%;width:84%;text-align:center;color:#153b830c;font-weight:800;font-size:30px;letter-spacing:.08em;transform:rotate(-32deg)}
+    .academic-report-head{display:flex;align-items:center;gap:18px;border-bottom:3px solid #c79b26;padding-bottom:18px;margin-bottom:16px}
+    .academic-report-head img{width:80px;height:80px;object-fit:cover;border-radius:50%;border:2px solid #c79b26;background:#e9ffff;flex:none}
+    .academic-report-head h1{font:700 25px/1.15 "Segoe UI",system-ui,sans-serif;letter-spacing:-.03em;color:#153b83}
+    .academic-report-head p{font:14px/1.4 "Segoe UI",system-ui,sans-serif;color:#586b7f;margin-top:5px}
+    .academic-report-title{text-align:center;margin:18px 0 12px;font:700 20px/1.3 "Segoe UI",system-ui,sans-serif;color:#172840}
+    .academic-report-meta{display:flex;gap:8px 22px;flex-wrap:wrap;padding:10px 12px;background:#f5f8fc;border:1px solid #d6dfeb;border-radius:6px;font:12px/1.45 "Segoe UI",system-ui,sans-serif;margin-bottom:14px}
+    .academic-report-table{width:100%;border-collapse:collapse;white-space:normal;font:11px/1.35 "Segoe UI",system-ui,sans-serif}
+    .academic-report-table th,.academic-report-table td{border:1px solid #cbd5e1;padding:7px 8px;color:#172840;vertical-align:middle;overflow-wrap:anywhere}
+    .academic-report-table th{background:#e8effb;color:#153b83;font-weight:700}
+    .academic-report-table tbody tr:nth-child(even){background:#f8fafc}
+    .academic-report-note{font:11px/1.5 "Segoe UI",system-ui,sans-serif;color:#586b7f;margin-top:12px}
+    .academic-report-footer{position:absolute;left:38px;right:38px;bottom:25px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-top:1px solid #cbd5e1;padding-top:10px;font:11px/1.3 "Segoe UI",system-ui,sans-serif;color:#586b7f}
+    .academic-report-signature{text-align:center;min-width:185px;color:#172840}.academic-report-signature:before{content:"";display:block;border-top:1px solid #344054;margin-bottom:5px}
+    #print-root{display:none}
     @keyframes rise-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-    @media print{body>*{display:none!important}#print-root{display:block!important;position:static!important;color:#111;background:#fff;font:12pt/1.4 Georgia,serif;padding:0}#print-root h1{font-size:22pt}#print-root .print-head{display:flex;align-items:center;gap:12px;border-bottom:2px solid #c79b26;padding-bottom:12px;margin-bottom:20px}#print-root img{width:68px;height:68px;object-fit:cover;border-radius:50%}#print-root table{white-space:normal;margin-top:18px}#print-root th,#print-root td{border:1px solid #777;padding:7px;color:#111;background:white}#print-root .print-meta{margin-top:8px}}
+    @media print{@page{size:A4 portrait;margin:10mm}body>*{display:none!important}#print-root{display:block!important;position:static!important;color:#111;background:#fff;font:12pt/1.4 Georgia,serif;padding:0}#print-root .academic-report-sheet{width:auto;min-height:268mm;padding:5mm 4mm 22mm;border:0;box-shadow:none;break-after:page;page-break-after:always}#print-root .academic-report-sheet:last-child{break-after:auto;page-break-after:auto}#print-root .academic-report-head{gap:12px;padding-bottom:10px;margin-bottom:12px}#print-root .academic-report-head img{width:22mm;height:22mm}#print-root .academic-report-head h1{font-size:19pt}#print-root .academic-report-head p{font-size:10pt}#print-root .academic-report-title{font-size:15pt}#print-root .academic-report-meta{font-size:9pt}#print-root .academic-report-table{font-size:8pt}#print-root .academic-report-table th,#print-root .academic-report-table td{padding:4px 5px}#print-root .academic-report-footer{left:4mm;right:4mm;bottom:5mm}#print-root img{object-fit:cover}}
     @media(max-width:39rem){
       .top-inner{align-items:flex-start}
       .identity{gap:.35rem}
@@ -137,9 +155,9 @@
     const navItems = [
       ["attendance", "Attendance"], ["teachers", "Teachers"], ["students", "Students"],
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
-      ["tests", "Test marks"], ["owner", "Owner controls"]
+      ["tests", "Test marks"], ["results", "My results"], ["owner", "Owner controls"]
     ];
-    const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper" };
+    const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
     const state = { user: null, view: "attendance", roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today() };
     const isOwner = () => state.user?.role === "owner";
 
@@ -320,9 +338,9 @@
           });
           state.user = result.user || (await request("/session")).user;
           if (!state.user) throw new Error("Sign-in did not start a session. Please try again.");
-          await refreshRoster();
+          if(state.user.role!=="student")await refreshRoster();
           state.teacherId = state.user.teacherId || "";
-          navigate("attendance");
+          navigate(state.user.role==="student"?"results":"attendance");
         } catch (error) {
           showNote(status, error.message, "error");
         } finally {
@@ -334,9 +352,10 @@
 
     function navigate(view) {
       const teacher = state.user?.role === "teacher";
-      state.view = isOwner() ? view : teacher && ["attendance","tests"].includes(view) ? view : "attendance";
-      navigation.hidden = !isOwner() && !teacher;
-      const availableNav = isOwner() ? navItems : navItems.filter(([id]) => ["attendance","tests"].includes(id));
+      const student = state.user?.role === "student";
+      state.view = isOwner() ? view : student ? "results" : teacher && ["attendance","tests"].includes(view) ? view : "attendance";
+      navigation.hidden = !isOwner() && !teacher && !student;
+      const availableNav = isOwner() ? navItems : student ? navItems.filter(([id])=>id==="results") : navItems.filter(([id]) => ["attendance","tests"].includes(id));
       navigation.replaceChildren(make("nav", { class: "nav", "aria-label": "Attendance portal" },
         availableNav.map(([id, label]) => button(label, "", () => navigate(id), { "aria-current": state.view === id ? "page" : null }))));
       identity.replaceChildren(
@@ -352,7 +371,7 @@
         }));
       ({ attendance: renderAttendance, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
-        tests: renderTests, owner: renderOwnerControls }[state.view] || renderAttendance)();
+        tests: renderTests, results: renderStudentResults, owner: renderOwnerControls }[state.view] || renderAttendance)();
       main.focus({ preventScroll: true });
     }
 
@@ -625,7 +644,7 @@
         }));
       const status = note();
       const results = make("div", { class: "stack" });
-      main.replaceChildren(header("Reports", "Filter recorded attendance and see which lists are missing."),
+        main.replaceChildren(header("Reports", "Filter recorded attendance and see which lists are missing.", isOwner() ? button("Test results", "primary", renderTestReports) : null),
         make("div", { class: "stack" }, form, status, results));
       let requestId = 0;
       async function load(event) {
@@ -669,6 +688,162 @@
       }
       form.addEventListener("submit", load);
       void load();
+    }
+
+    function renderTestReports() {
+      if (!isOwner()) return renderReports();
+      const end = today();
+      const start = offset(end, -29);
+      const from = textInput("from", start, {type:"date", max:end, required:true});
+      const to = textInput("to", end, {type:"date", max:end, required:true});
+      const mode = dropdown("mode", [["individual","Student report"],["class","Whole class report"]], "individual");
+      const className = dropdown("className", ["Pre 9th","9th","10th","11th","12th","Extra"].map(name=>[name,name]));
+      const student = dropdown("studentId", [["","Select student"],...byName(state.roster.students).map(item=>[item.id,item.name+" ("+item.class_name+")"])]);
+      const subject = dropdown("subjectId", [["","All subjects"]]);
+      const form = make("form",{class:"toolbar card"},field("Report",mode),field("Class",className),field("Student",student),
+        field("Subject",subject),field("From",from),field("To",to),make("button",{type:"submit",class:"button primary"},"Apply filters"));
+      const status=note();
+      const tools=make("div",{class:"report-tools"},
+        button("Download PNG","",()=>exportAcademicReport("png"),{disabled:true}),
+        button("Print / Save PDF","",()=>exportAcademicReport("pdf"),{disabled:true}),
+        button("Attendance reports","",renderReports));
+      const results=make("div",{class:"stack"});
+      main.replaceChildren(header("Test-session reports","Download owner reports for the eligible classes. Student pages show 10 tests each; class pages show 3 test sessions per page."),form,status,tools,results);
+      let requestId=0;
+      const setFilters=()=>{
+        const individual=mode.value==="individual";
+        className.closest(".field").hidden=individual;
+        student.closest(".field").hidden=!individual;
+      };
+      setFilters();
+      mode.addEventListener("change",setFilters);
+      async function load(event){
+        event?.preventDefault();
+        if(from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
+        if(mode.value==="individual"&&!student.value){showNote(status,"Choose a student for an individual report.","error");return;}
+        const token=++requestId;
+        tools.querySelectorAll("button").forEach((item,index)=>{if(index<2)item.disabled=true;});
+        results.replaceChildren();
+        showNote(status,"Loading test results…");
+        try{
+          const params=new URLSearchParams({from:from.value,to:to.value});
+          if(mode.value==="class")params.set("className",className.value);
+          else params.set("studentId",student.value);
+          if(subject.value)params.set("subjectId",subject.value);
+          const data=await request("/tests/report?"+params);
+          if(token!==requestId)return;
+          const selectedSubject=subject.value;
+          const subjectOptions=[["","All subjects"],...(data.subjects||[]).map(item=>[item.id,item.name+(!item.active?" · inactive":"")])];
+          subject.replaceChildren(...subjectOptions.map(([value,label])=>{
+            const option=document.createElement("option");option.value=value;option.textContent=label;option.selected=value===selectedSubject;return option;
+          }));
+          const pages=buildAcademicReportPages(data,{mode:mode.value,studentId:student.value,className:className.value,subjectName:subject.selectedOptions[0]?.textContent,from:from.value,to:to.value});
+          results.className="report-preview-list";
+          results.replaceChildren(...pages);
+          tools.querySelectorAll("button").forEach((item,index)=>{if(index<2)item.disabled=!pages.length;});
+          showNote(status,pages.length?`${data.rows.length} marks · ${data.tests.length} test sessions · ${pages.length} report page${pages.length===1?"":"s"}.`:"No marks match this report selection.",pages.length?"success":"");
+        }catch(error){if(token===requestId)showNote(status,error.message,"error");}
+      }
+      form.addEventListener("submit",load);
+      from.addEventListener("change",()=>form.requestSubmit());
+      to.addEventListener("change",()=>form.requestSubmit());
+      subject.addEventListener("change",()=>form.requestSubmit());
+      void load();
+    }
+
+    const academicReportExportStyle=`*{box-sizing:border-box}body{margin:0;background:#fff;font-family:Arial,sans-serif;color:#172840}.academic-report-sheet{position:relative;overflow:hidden;width:820px;min-height:1120px;padding:34px 38px 88px;background:#fff;color:#172840}.academic-report-sheet:before{content:"SECURE FUTURE ACADEMY  ·  OFFICIAL ACADEMIC RECORD";position:absolute;left:8%;top:47%;width:84%;text-align:center;color:#153b830c;font-weight:800;font-size:30px;letter-spacing:.08em;transform:rotate(-32deg)}.academic-report-head{display:flex;align-items:center;gap:18px;border-bottom:3px solid #c79b26;padding-bottom:18px;margin-bottom:16px;position:relative}.academic-report-head img{width:80px;height:80px;object-fit:cover;border-radius:50%;border:2px solid #c79b26}.academic-report-head h1{font-size:25px;color:#153b83;margin:0}.academic-report-head p{font-size:14px;color:#586b7f;margin:5px 0 0}.academic-report-title{text-align:center;margin:18px 0 12px;font-size:20px}.academic-report-meta{display:flex;gap:8px 22px;flex-wrap:wrap;padding:10px 12px;background:#f5f8fc;border:1px solid #d6dfeb;margin-bottom:14px}.academic-report-table{width:100%;border-collapse:collapse;white-space:normal;font-size:11px}.academic-report-table th,.academic-report-table td{border:1px solid #cbd5e1;padding:7px 8px;text-align:left;overflow-wrap:anywhere}.academic-report-table th{background:#e8effb;color:#153b83}.academic-report-table tbody tr:nth-child(even){background:#f8fafc}.academic-report-note{font-size:11px;color:#586b7f;margin-top:12px}.academic-report-footer{position:absolute;left:38px;right:38px;bottom:25px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-top:1px solid #cbd5e1;padding-top:10px;font-size:11px;color:#586b7f}.academic-report-signature{text-align:center;min-width:185px;color:#172840}.academic-report-signature:before{content:"";display:block;border-top:1px solid #344054;margin-bottom:5px}`;
+
+    function buildAcademicReportPages(data,filters){
+      const rows=data.rows||[],tests=data.tests||[],students=data.students||[];
+      if(!rows.length)return [];
+      const logo=document.querySelector(".brand img")?.src||"";
+      const pageGroups=[];
+      if(filters.mode==="individual"){
+        const student=students.find(item=>item.id===filters.studentId);
+        const studentRows=rows.filter(row=>row.studentId===filters.studentId).sort((a,b)=>b.date.localeCompare(a.date)||a.subjectName.localeCompare(b.subjectName));
+        for(let i=0;i<studentRows.length;i+=10)pageGroups.push({student,rows:studentRows.slice(i,i+10),page:i/10+1,pages:Math.ceil(studentRows.length/10)});
+      }else{
+        const classRows=rows.filter(row=>row.className===filters.className);
+        const classTests=tests.filter(test=>classRows.some(row=>row.testId===test.id)).sort((a,b)=>a.date.localeCompare(b.date)||a.subjectName.localeCompare(b.subjectName));
+        const classStudents=students.filter(item=>item.className===filters.className);
+        for(let i=0;i<classTests.length;i+=3)pageGroups.push({tests:classTests.slice(i,i+3),students:classStudents,page:i/3+1,pages:Math.ceil(classTests.length/3),rows:classRows});
+      }
+      return pageGroups.map(group=>{
+        const sheet=make("article",{class:"academic-report-sheet"});
+        const logoImg=document.createElement("img");logoImg.src=logo;logoImg.alt="Secure Future Academy emblem";
+        const head=make("header",{class:"academic-report-head"},logoImg,make("div",{},make("h1",{},"Secure Future Academy"),make("p",{},"Hadi Town · Sialkot")));
+        const title=filters.mode==="individual"?"Student Performance Report":"Whole Class Performance Report";
+        const heading=make("h2",{class:"academic-report-title"},title);
+        const subjectLabel=filters.subjectName||"All subjects";
+        const meta=make("div",{class:"academic-report-meta"},
+          make("span",{},"Class: "+(filters.mode==="individual"?group.student?.className||"—":filters.className)),
+          ...(filters.mode==="individual"?[make("span",{},"Student: "+(group.student?.name||"—"))]:[]),
+          make("span",{},"Subject: "+subjectLabel),make("span",{},"Period: "+displayDate(filters.from)+" – "+displayDate(filters.to)),
+          ...(group.pages>1?[make("span",{},"Page: "+group.page+" of "+group.pages)]:[]));
+        let tableEl;
+        if(filters.mode==="individual"){
+          tableEl=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},... ["#","Date","Subject","Obtained","Total","Percentage"].map(x=>make("th",{},x)))),
+            make("tbody",{},...group.rows.map((row,index)=>make("tr",{},make("td",{},String((group.page-1)*10+index+1)),make("td",{},displayDate(row.date)),make("td",{},row.subjectName),make("td",{},String(row.obtained)),make("td",{},String(row.totalMarks)),make("td",{},((row.obtained/row.totalMarks)*100).toFixed(2)+"%")))));
+        }else{
+          const testByStudent=new Map(group.rows.map(row=>[row.studentId+"/"+row.testId,row]));
+          const columns=[make("th",{},"Student"),...group.tests.map(test=>make("th",{},displayDate(test.date)+" · "+test.subjectName+" ("+test.totalMarks+")"))];
+          tableEl=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},...columns)),make("tbody",{},...group.students.map(item=>make("tr",{},make("td",{},item.name),...group.tests.map(test=>{const row=testByStudent.get(item.id+"/"+test.id);return make("td",{},row?row.obtained+" / "+row.totalMarks:"—");})))));
+        }
+        const footer=make("footer",{class:"academic-report-footer"},make("span",{},"Secure Future Academy · Official academic record"),make("span",{class:"academic-report-signature"},"Owner’s Signature"));
+        sheet.append(head,heading,meta,tableEl,make("p",{class:"academic-report-note"},"Generated from saved test marks. Percentages are calculated from obtained marks and the recorded total."),footer);
+        return sheet;
+      });
+    }
+
+    async function exportAcademicReport(format){
+      const sheets=[...document.querySelectorAll(".report-preview-list .academic-report-sheet")];
+      if(!sheets.length)return;
+      if(format==="pdf"){
+        const root=make("div",{id:"print-root"});root.append(...sheets.map(sheet=>sheet.cloneNode(true)));document.body.append(root);
+        const cleanup=()=>root.remove();window.addEventListener("afterprint",cleanup,{once:true});window.print();return;
+      }
+      const logoSrc=document.querySelector(".brand img")?.src||"";
+      for(let index=0;index<sheets.length;index++){
+        const sheet=sheets[index].cloneNode(true);const image=sheet.querySelector(".academic-report-head img");if(image)image.src=logoSrc;
+        const width=820,height=Math.max(1120,Math.ceil(sheets[index].scrollHeight));
+        const xhtml=`<div xmlns="http://www.w3.org/1999/xhtml"><style>${academicReportExportStyle}</style>${sheet.outerHTML}</div>`;
+        const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width*2}" height="${height*2}" viewBox="0 0 ${width} ${height}"><foreignObject width="${width}" height="${height}">${xhtml}</foreignObject></svg>`;
+        const url="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
+        await new Promise((resolve,reject)=>{
+          const img=new Image();img.onload=()=>{try{const canvas=document.createElement("canvas");canvas.width=width*2;canvas.height=height*2;canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);canvas.toBlob(blob=>{if(!blob){reject(new Error("PNG export failed."));return;}const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download="secure-future-academy-test-report-page-"+(index+1)+".png";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1500);resolve();},"image/png");}catch(error){reject(error);}};img.onerror=()=>reject(new Error("This browser could not render the report image."));img.src=url;
+        });
+      }
+    }
+
+    async function renderStudentResults(){
+      const end=today(),start=offset(end,-29);
+      const from=textInput("from",start,{type:"date",max:end,required:true});
+      const to=textInput("to",end,{type:"date",max:end,required:true});
+      const subject=dropdown("subjectId",[["","All subjects"]]);
+      const form=make("form",{class:"toolbar card"},field("From",from),field("To",to),field("Subject",subject),make("button",{type:"submit",class:"button primary"},"Apply filters"));
+      const status=note(),metrics=make("div",{class:"metrics"}),tools=make("div",{class:"report-tools"},button("Download my report PNG","",()=>exportAcademicReport("png"),{disabled:true}),button("Print / Save my report PDF","",()=>exportAcademicReport("pdf"),{disabled:true}));
+      const results=make("div",{class:"stack"});
+      main.replaceChildren(header("My test results","View only your own recorded marks. Filter by date range or subject, and see your passed and poor test counts."),form,status,metrics,tools,results);
+      let requestId=0;
+      async function load(event){
+        event?.preventDefault();
+        if(from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
+        const token=++requestId;showNote(status,"Loading your test results…");
+        tools.querySelectorAll("button").forEach(item=>item.disabled=true);
+        try{
+          const params=new URLSearchParams({from:from.value,to:to.value});if(subject.value)params.set("subjectId",subject.value);
+          const data=await request("/tests/report?"+params);if(token!==requestId)return;
+          const selected=subject.value;
+          subject.replaceChildren(...[["","All subjects"],...(data.subjects||[]).map(item=>[item.id,item.name])].map(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;option.selected=value===selected;return option;}));
+          const rows=data.rows||[],passPercent=Number(data.passPercent||40),passed=rows.filter(row=>row.totalMarks>0&&row.obtained/row.totalMarks*100>=passPercent).length,poor=rows.length-passed;
+          const values=[["Total tests",rows.length],["Passed tests",passed],["Poor tests",poor],["Pass threshold",passPercent+"%"]];
+          metrics.replaceChildren(...values.map(([label,value])=>make("div",{class:"metric"},make("strong",{},value),make("span",{},label))));
+          const pages=buildAcademicReportPages(data,{mode:"individual",studentId:state.user.studentId,subjectName:subject.selectedOptions[0]?.textContent||"All subjects",from:from.value,to:to.value});
+          results.className="report-preview-list";results.replaceChildren(...pages);tools.querySelectorAll("button").forEach(item=>item.disabled=!pages.length);
+          showNote(status,rows.length?`${rows.length} test result${rows.length===1?"":"s"}. A test is passed at ${passPercent}% or above; anything below is counted as poor.`:"No test results match these filters.",rows.length?"success":"");
+        }catch(error){if(token===requestId){showNote(status,error.message,"error");metrics.replaceChildren();results.replaceChildren();}}
+      }
+      form.addEventListener("submit",load);from.addEventListener("change",()=>form.requestSubmit());to.addEventListener("change",()=>form.requestSubmit());subject.addEventListener("change",()=>form.requestSubmit());void load();
     }
 
     function renderTests() {
@@ -776,8 +951,9 @@
           catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
         })]);
         const permissionTable=make("div",{class:"card stack"},make("h2",{},"Teacher permissions"),make("p",{class:"muted"},"Teacher attendance stays limited to today. Test permission is separate and can be granted to any number of teachers."),table(["Teacher","Status","Test-mark access","Action"],permissionRows,"No teachers yet."));
-        const tabRows=[...["teacher","helper"].map(role=>[role,"attendance",role==="teacher"?"Teacher attendance":"Helper attendance",tabMap.get(role+"|attendance")??true])].map(([role,tabId,label,enabled])=>[
-            role==="teacher"?"Teacher":"Helper",label,tickbox("Enabled","enabled",enabled),button("Save tab access","small",async event=>{
+        const tabRows=[["teacher","attendance","Teacher attendance",tabMap.get("teacher|attendance")??true],["helper","attendance","Helper attendance",tabMap.get("helper|attendance")??true],
+          ["student","results","Student results",tabMap.get("student|results")??true]].map(([role,tabId,label,enabled])=>[
+            role==="teacher"?"Teacher":role==="helper"?"Helper":"Student",label,tickbox("Enabled","enabled",enabled),button("Save tab access","small",async event=>{
               const checkbox=event.currentTarget.closest("tr").querySelector("input[type=checkbox]");event.currentTarget.disabled=true;
               try{await request("/owner","PUT",{action:"tab",role,tabId,enabled:checkbox.checked});
                 showNote(status,"Updated "+label.toLowerCase()+" access.","success");
@@ -786,9 +962,11 @@
           ]);
         const accessTable=make("div",{class:"card stack"},make("h2",{},"Tab access by staff role"),make("p",{class:"muted"},"These switches enforce tab access in the Worker API. Individual test-mark grants are managed by teacher below."),table(["Role","Tab","Access","Action"],tabRows,"No access rules."));
         const students=settings.students;
-        const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Student subject enrollment"),make("p",{class:"muted"},"Only students enrolled in the selected subject will be shown to teachers for that test."),table(["Student","Class","Assigned subjects","Action"],students.filter(s=>["Pre 9th","9th","10th","11th","12th","Extra"].includes(s.className)).map(student=>[
-          student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings))
+        const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Student subject enrollment and sign-ins"),make("p",{class:"muted"},"Only students enrolled in the selected subject are included in tests. Student sign-ins can view only their own marks and reports."),table(["Student","Class","Assigned subjects","Student login","Actions"],students.filter(s=>["Pre 9th","9th","10th","11th","12th","Extra"].includes(s.className)).map(student=>[
+          student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",make("div",{class:"actions"},button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings)),button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student)))
         ]),"No test-session students found."));
+        const passForm=make("form",{class:"toolbar card"},make("div",{class:"stack"},make("h2",{},"Test pass threshold"),make("p",{class:"muted"},"Student dashboards count a result as passed when its percentage is at or above this threshold; lower results count as poor."),field("Passing percentage",textInput("value",String(settings.passPercent||40),{type:"number",min:"1",max:"100",step:"0.1",required:true})),make("button",{type:"submit",class:"button primary"},"Save threshold")));
+        passForm.addEventListener("submit",async event=>{event.preventDefault();try{const result=await request("/owner","PUT",{action:"passPercent",value:Number(new FormData(passForm).get("value"))});showNote(status,"Student pass threshold set to "+result.passPercent+"%.","success");}catch(error){showNote(status,error.message,"error");}});
         const dayStats=academyClasses.map(className=>[className,state.roster.students.filter(student=>student.active&&student.class_name===className).length]);
         const overview=make("div",{class:"card stack"},make("h2",{},"Academy class listing"),make("p",{class:"muted"},"The roster editor uses this fixed dropdown for every new and updated student record."),table(["Class","Active students","Test session"],dayStats.map(([name,count])=>[name,count,["Extra","Pre 9th","9th","10th","11th","12th"].includes(name)?pill("Eligible"):pill("Not eligible")]),"No students in the roster."));
         const passwordForm=make("form",{class:"card stack"},make("h2",{},"Change owner password"),make("p",{class:"muted"},"Password changes are stored as a salted password hash. Saving signs out all owner sessions."),
@@ -800,7 +978,7 @@
           await request("/owner/password","PUT",{currentPassword:values.get("currentPassword"),newPassword:values.get("newPassword")});
           state.user=null;state.roster={teachers:[],students:[],helpers:[]};showLogin("Password changed. Sign in again with your new password.");
         }catch(error){showNote(status,error.message,"error");}});
-        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,passwordForm);
+        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,passForm,passwordForm);
       }catch(error){showNote(status,error.message,"error");}
     }
 
@@ -810,6 +988,18 @@
       modal("Test subjects · "+student.name,choices,form=>request("/owner","PUT",{
         action:"studentSubjects",studentId:student.id,subjectIds:subjects.filter(subject=>form.has("subject-"+subject.id)).map(subject=>subject.id)
       }));
+    }
+
+    function editStudentLogin(student){
+      const current=student.login;
+      const suggestion=("stu-"+student.id).toLowerCase().replace(/[^a-z0-9._-]/g,"").slice(0,40);
+      modal(current?"Manage student sign-in · "+student.name:"Create student sign-in · "+student.name,[
+        field("Username",textInput("username",current?.username||suggestion,{required:true,minlength:"3",maxlength:"40",pattern:"[a-zA-Z0-9._-]{3,40}",autocomplete:"off"})),
+        field(current?"Reset password (optional)":"Temporary password",textInput("password","",{type:"password",minlength:"7",maxlength:"160",autocomplete:"new-password",required:!current}),current?"Leave blank to keep the existing password.":"At least 7 characters; share it with this student directly."),
+        tickbox("Allow this student to sign in","active",current?Boolean(current.active):true)
+      ],async form=>{
+        await request("/owner","PUT",{action:"studentLogin",studentId:student.id,username:value(form,"username"),password:value(form,"password"),active:form.has("active")});
+      });
     }
 
     function editSubject(subject){
@@ -1058,9 +1248,9 @@
     try {
       state.user = (await request("/session")).user || null;
       if (state.user) {
-        await refreshRoster();
+        if(state.user.role!=="student")await refreshRoster();
         state.teacherId = state.user.teacherId || "";
-        navigate("attendance");
+        navigate(state.user.role==="student"?"results":"attendance");
       } else showLogin();
     } catch (error) {
       showLogin(error.message);

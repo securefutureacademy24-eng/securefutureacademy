@@ -341,7 +341,7 @@ export async function handlePortalData(request, env, user, body) {
   const method = request.method;
   const db = env.DB;
   try {
-    if (!user || !["owner","teacher","helper"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
+    if (!user || !["owner","teacher","helper","student"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
     const academic = await handlePortalAcademics(request, env, user, body);
     if (academic) return academic;
     if (user.role !== "owner" && ["roster","attendance"].includes(action) && !(await portalFeatureAllowed(db,user,"attendance"))) {

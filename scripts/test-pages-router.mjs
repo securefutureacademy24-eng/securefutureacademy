@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+
+const source = await fs.readFile(new URL("../dist/_worker.js", import.meta.url), "utf8");
+const moduleUrl = "data:text/javascript;base64," + Buffer.from(source).toString("base64");
+const { default: worker } = await import(moduleUrl);
+const assets = {
+  async fetch(request) {
+    return new Response(new URL(request.url).pathname, { status: 200 });
+  }
+};
+
+let forwardedPath = "";
+const backend = {
+  async fetch(request) {
+    forwardedPath = new URL(request.url).pathname;
+    return Response.json({ user: null });
+  }
+};
+
+let response = await worker.fetch(new Request("https://portal.test/portal"), { ASSETS: assets });
+assert.equal(response.status, 200);
+assert.equal(await response.text(), "/");
+
+response = await worker.fetch(new Request("https://portal.test/portal/api/session"), { ASSETS: assets, SFA_BACKEND: backend });
+assert.equal(response.status, 200);
+assert.equal(forwardedPath, "/portal/api/session");
+assert.deepEqual(await response.json(), { user: null });
+
+response = await worker.fetch(new Request("https://portal.test/portal/api/session"), { ASSETS: assets });
+assert.equal(response.status, 503);
+assert.match((await response.json()).error, /service is not connected/i);
+
+console.log("Pages router checks passed: portal asset, API service binding, and missing-binding response.");
