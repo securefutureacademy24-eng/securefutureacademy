@@ -622,12 +622,19 @@
       const teacher = dropdown("teacherId", teacherOptions(true, "All teachers"));
       const rows = make("div");
       const add = button("Add student", "primary", () => editStudent(), { disabled: !teachersFor().length });
-      main.replaceChildren(header("Students", "Manage class assignments and contacts for absence notices.", add),
+      let visibleRoster=[];
+      const exportRecords=button("Download student records CSV","",()=>downloadCsv("Secure-Future-Academy-student-records.csv",
+        ["Student ID","Student","Class","Assigned teacher","Student phone","Guardian name","Guardian phone","Guardian number verified","Active"],
+        visibleRoster.map(student=>[student.id,student.name,student.class_name,teacherName(student.teacher_id),student.studentPhone,student.guardianName,
+          student.guardianPhone,student.guardianApproved?"Yes":"No",student.active?"Yes":"No"])),{disabled:true});
+      main.replaceChildren(header("Students", "Manage class assignments and contacts for absence notices.", add,exportRecords),
         make("div", { class: "stack" }, make("div", { class: "toolbar card" }, field("Search students", search), field("Teacher", teacher)), rows));
       function update() {
         const term = search.value.trim().toLowerCase();
         const view = roster.filter(student => (!teacher.value || student.teacher_id === teacher.value) &&
           (!term || [student.name, student.class_name].some(value => value.toLowerCase().includes(term))));
+        visibleRoster=view;
+        exportRecords.disabled=!view.length;
         rows.replaceChildren(table(["Name", "Class", "Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], view.map(student => [
           student.name, student.class_name, teacherName(student.teacher_id), student.guardianPhone || "—",
           student.guardianApproved ? pill("Verified", "good") : pill(student.guardianPhone ? "Unverified" : "No contact"),

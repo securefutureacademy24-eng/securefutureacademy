@@ -15,6 +15,7 @@ assert.ok(page.includes('<meta name="viewport" content="width=device-width,initi
 assert.ok(page.includes('.nav{margin:auto;max-width:75rem;display:flex;gap:.24rem;overflow:auto;'), "portal navigation remains horizontally scrollable on narrow screens");
 assert.ok(page.includes('.table-scroll{overflow:auto;'), "wide management tables scroll within their cards on narrow screens");
 assert.ok(page.includes('button("Download attendance CSV"'), "owner can download the filtered attendance records");
+assert.ok(page.includes('button("Download student records CSV"'), "owner can download the filtered student roster");
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(source).toString("base64");
 const { default: worker } = await import(moduleUrl);
 const assets = {
