@@ -33,6 +33,11 @@ db.exec(`CREATE TABLE sfa_portal_sessions(token_hash TEXT PRIMARY KEY,username T
 db.exec(`CREATE TABLE sfa_teachers(id TEXT PRIMARY KEY,name TEXT,active INTEGER);
   CREATE TABLE sfa_students(id TEXT PRIMARY KEY,name TEXT,class_name TEXT,teacher_id TEXT,active INTEGER);
   CREATE TABLE sfa_portal_users(username TEXT PRIMARY KEY,name TEXT,role TEXT,teacher_id TEXT,salt TEXT,password_hash TEXT,active INTEGER);
+  CREATE TABLE sfa_submissions(day TEXT NOT NULL,teacher_id TEXT NOT NULL,marks_json TEXT NOT NULL,submitted_by_helper INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,teacher_id));
+  CREATE TABLE sfa_day_controls(day TEXT NOT NULL,target TEXT NOT NULL,enabled INTEGER NOT NULL,changed_at TEXT,PRIMARY KEY(day,target));
+  CREATE TABLE sfa_portal_roster_snapshot(day TEXT NOT NULL,teacher_id TEXT NOT NULL,student_id TEXT NOT NULL,student_name TEXT NOT NULL,class_name TEXT NOT NULL,teacher_name TEXT NOT NULL,PRIMARY KEY(day,teacher_id,student_id));
+  CREATE TABLE sfa_portal_attendance_audit(id INTEGER PRIMARY KEY,day TEXT NOT NULL,teacher_id TEXT NOT NULL,username TEXT NOT NULL,action TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE sfa_outbound(message_key TEXT PRIMARY KEY,status TEXT NOT NULL);
   INSERT INTO sfa_teachers VALUES('t1','Teacher One',1),('t2','Teacher Two',1);
   INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1),('s3','Student Other Subject','9th','t1',1),('s4','Student Lower Class','8','t1',1);`);
 const env={DB:db,SFA_OWNER_PASSWORD:"original-owner-password"};
@@ -61,6 +66,44 @@ const call=async(path,method="GET",user={role:"owner",username:"owner"},body={})
 };
 const yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);
 const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(yesterday);
+const shiftDay=(value,offset)=>new Date(Date.parse(value+"T00:00:00Z")+offset*86_400_000).toISOString().slice(0,10);
+const pakistanToday=new Date(Date.now()+18_000_000).toISOString().slice(0,10);
+const teachingDay=(offset)=>{let value=shiftDay(pakistanToday,offset);while(new Date(value+"T00:00:00Z").getUTCDay()===0)value=shiftDay(value,offset<0?-1:1);return value;};
+const attendanceCall=async(method,day,user,body={})=>{
+  const url=new URL("https://portal.test/portal/api/attendance");
+  if(method==="GET"){url.searchParams.set("date",day);url.searchParams.set("teacherId",user.teacherId||"t1");}
+  const response=await handlePortalData(new Request(url,{method}),env,user,{date:day,teacherId:user.teacherId||"t1",...body});
+  return {status:response.status,data:await response.json()};
+};
+const teacher={role:"teacher",username:"teacher.one",teacherId:"t1"};
+const attendanceMarks=[["s1","P"],["s3","A"],["s4","P"]];
+const attendanceYesterday=teachingDay(-1),attendanceFuture=teachingDay(1);
+db.prepare("INSERT INTO sfa_submissions(day,teacher_id,marks_json,submitted_by_helper) VALUES(?,?,?,0)")
+  .bind(attendanceYesterday,"t1",JSON.stringify([["s1","P"]])).run();
+assert.equal((await attendanceCall("GET",attendanceYesterday,teacher)).status,403,"teachers cannot view a previous day's attendance");
+assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["s1","A"]]})).status,403,"teachers cannot correct a previous day's attendance");
+assert.equal((await attendanceCall("GET",attendanceFuture,teacher)).status,403,"teachers cannot view a future attendance date");
+assert.equal((await attendanceCall("POST",attendanceFuture,teacher,{marks:attendanceMarks})).status,403,"teachers cannot submit attendance for a future date");
+const ownerHistoricalAttendance=await attendanceCall("GET",attendanceYesterday,{role:"owner",username:"owner",teacherId:"t1"});
+assert.equal(ownerHistoricalAttendance.status,200,"owner can view an earlier attendance record");
+assert.equal(ownerHistoricalAttendance.data.submitted,true);
+const ownerHistoricalCorrection=await attendanceCall("POST",attendanceYesterday,{role:"owner",username:"owner",teacherId:"t1"},{marks:[["s1","A"]]});
+assert.equal(ownerHistoricalCorrection.status,200,"owner can correct a previous day's attendance");
+assert.equal(ownerHistoricalCorrection.data.corrected,true);
+assert.equal(db.prepare("SELECT username || ':' || action AS event FROM sfa_portal_attendance_audit WHERE day=? AND teacher_id=?").bind(attendanceYesterday,"t1").first().event,"owner:correct","owner attendance corrections record the actor, date, teacher and action");
+if(new Date(pakistanToday+"T00:00:00Z").getUTCDay()!==0){
+  const todaySubmission=await attendanceCall("POST",pakistanToday,teacher,{marks:attendanceMarks});
+  assert.equal(todaySubmission.status,200,todaySubmission.data.error||"teacher can submit today's complete attendance list");
+  assert.equal(todaySubmission.data.corrected,false);
+  const todayCorrection=await attendanceCall("POST",pakistanToday,teacher,{marks:[["s1","A"],["s3","P"],["s4","A"]]});
+  assert.equal(todayCorrection.status,200,"teacher can correct today's attendance and resubmit");
+  assert.equal(todayCorrection.data.corrected,true);
+  assert.deepEqual(db.prepare("SELECT username || ':' || action AS event FROM sfa_portal_attendance_audit WHERE day=? AND teacher_id=? ORDER BY id").bind(pakistanToday,"t1").all().results.map(row=>row.event),["teacher.one:submit","teacher.one:correct"],"teacher attendance submissions and corrections retain who changed the list");
+  const todayRead=await attendanceCall("GET",pakistanToday,teacher);
+  assert.deepEqual(todayRead.data.marks,[["s1","A"],["s3","P"],["s4","A"]],"today's correction is returned to the teacher");
+}else{
+  assert.equal((await attendanceCall("POST",pakistanToday,teacher,{marks:attendanceMarks})).status,400,"Sunday remains report-only");
+}
 
 let result=await call("owner","PUT",undefined,{action:"subject",name:"Statistics"});
 assert.equal(result.status,200);
@@ -69,7 +112,6 @@ for(const studentId of ["s1","s2"]) assert.equal((await call("owner","PUT",undef
 await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s3",subjectIds:[]});
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
-const teacher={role:"teacher",username:"teacher.one",teacherId:"t1"};
 let roleAccess=await call("access","GET",teacher);
 assert.deepEqual(roleAccess.data.features,{attendance:true,students:true,tests:true},"teacher access is explicit and defaults to attendance, classwise directory and test tab");
 const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
