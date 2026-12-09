@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sfa-attendance-test",
+  "main": "worker/dist/index.mjs",
+  "compatibility_date": "2026-11-19",
+  "workers_dev": true,
+  "keep_vars": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sfa-attendance",
+      "database_id": "4456c0ac-f108-4e0d-9c49-92bfe81b339a"
+    }
+  ]
+}

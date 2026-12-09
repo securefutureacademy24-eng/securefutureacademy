@@ -337,14 +337,19 @@
       const visibleTeachers = teachersFor();
       const chosenTeacher = state.user.teacherId || state.teacherId || visibleTeachers[0]?.id || "";
       const teacherSelect = dropdown("teacherId", teacherOptions(false, null), chosenTeacher, { "aria-label": "Teacher" });
-      const dateInput = textInput("date", state.date, { type: "date", max: today(), required: true });
+      const teacherIsLimitedToToday = state.user.role === "teacher";
+      const dateInput = textInput("date", teacherIsLimitedToToday ? today() : state.date, {
+        type: "date", min: teacherIsLimitedToToday ? today() : undefined, max: today(),
+        disabled: teacherIsLimitedToToday, required: true
+      });
       const status = note();
       const groups = make("div", { class: "stack" });
       const submit = button("Submit attendance", "primary", save);
       const counters = make("span", { class: "absence-count", "aria-live": "polite" });
       const saveArea = make("div", { class: "attendance-save", hidden: true }, counters, submit);
       const toolbar = make("div", { class: "toolbar card" }, field("Attendance date", dateInput,
-        "Missed a school day? Select its past date and submit that attendance list."));
+        teacherIsLimitedToToday ? "Teachers can submit and correct today's attendance only." :
+          "Missed a school day? Select its past date and submit that attendance list."));
       if (state.user.role !== "teacher") toolbar.append(field("Teacher", teacherSelect));
       else toolbar.append(make("p", { class: "muted" }, teacherName(chosenTeacher)));
       main.replaceChildren(header("Attendance", "Mark each student present or absent, then submit the complete list."),
@@ -360,7 +365,8 @@
       function count() {
         const absent = [...selection.values()].filter(value => value === "A").length;
         counters.textContent = selection.size + " of " + roster.length + " marked · " + absent + " absent";
-        submit.disabled = selection.size !== roster.length || roster.length === 0 || (alreadySubmitted && !isOwner());
+        submit.disabled = selection.size !== roster.length || roster.length === 0 ||
+          (alreadySubmitted && !isOwner() && state.user.role !== "teacher");
       }
 
       async function load() {
@@ -391,7 +397,7 @@
             showNote(status, prior.submitted ? "Attendance was previously submitted for this date." : "");
             return;
           }
-          const locked = alreadySubmitted && !isOwner();
+          const locked = alreadySubmitted && !isOwner() && state.user.role !== "teacher";
           const classes = [...new Set(roster.map(student => student.class_name))].sort(collator.compare);
           for (const className of classes) {
             const students = roster.filter(student => student.class_name === className);
@@ -440,7 +446,7 @@
         } catch (error) {
           showNote(status, error.message, "error");
         } finally {
-          dateInput.disabled = false;
+          dateInput.disabled = teacherIsLimitedToToday;
           teacherSelect.disabled = false;
           count();
         }
@@ -490,7 +496,7 @@
       autocomplete: "off", autocapitalize: "none", pattern: "[A-Za-z0-9._\\-]{3,40}", ...options
     }));
     const phoneField = (label, name, phone = "", help) => field(label, textInput(name, phone, {
-      type: "tel", placeholder: "+923001234567", autocomplete: "off"
+      type: "tel", placeholder: "+92 3XX XXX XXXX", autocomplete: "off"
     }), help);
 
     function editTeacher(teacher) {
@@ -540,7 +546,7 @@
     }
 
     function editStudent(student) {
-      const guardian = textInput("guardianPhone", student?.guardianPhone || "", { type: "tel", placeholder: "+923001234567" });
+      const guardian = textInput("guardianPhone", student?.guardianPhone || "", { type: "tel", placeholder: "+92 3XX XXX XXXX" });
       modal(student ? "Edit student" : "Add student", [
         field("Full name", textInput("name", student?.name, { required: true })),
         field("Class", textInput("class_name", student?.class_name, { required: true, placeholder: "For example, 5" })),

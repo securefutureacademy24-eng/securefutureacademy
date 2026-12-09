@@ -1,9 +1,9 @@
+dist/
+worker/dist/
 node_modules/
 .wrangler/
 .dev.vars
 .env
 .env.*
 !.env.example
-dist/
 .openai/
-

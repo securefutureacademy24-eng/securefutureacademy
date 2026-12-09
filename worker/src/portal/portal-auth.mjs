@@ -1,0 +1,191 @@
+
+const portalEncoder = new TextEncoder();
+const portalCookie = "sfa_session";
+const portalSessionSeconds = 8 * 60 * 60;
+const portalUsername = /^[a-z0-9][a-z0-9._-]{2,39}$/;
+const portalIterations = 100000;
+const portalSecretMinimum = 7;
+
+function portalJson(value, status = 200, extraHeaders = {}) {
+  return Response.json(value, {
+    status,
+    headers: {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...extraHeaders}
+  });
+}
+
+function portalHex(bytes) {
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function portalRandom(length) {
+  return portalHex(crypto.getRandomValues(new Uint8Array(length)));
+}
+
+async function portalDigest(value) {
+  return portalHex(await crypto.subtle.digest("SHA-256", portalEncoder.encode(value)));
+}
+
+async function portalHash(password, salt) {
+  const key = await crypto.subtle.importKey("raw", portalEncoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    {name: "PBKDF2", hash: "SHA-256", salt: portalEncoder.encode(salt), iterations: portalIterations}, key, 256
+  );
+  return portalHex(bits);
+}
+
+function equalHex(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let different = 0;
+  for (let i = 0; i < left.length; i++) different |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return different === 0;
+}
+
+function credentialError(message) {
+  const error = new Error(message);
+  error.status = 400;
+  error.expose = true;
+  return error;
+}
+
+export async function prepareCredentialChange(db, {username, name, role, teacherId = null, password, active}) {
+  if (typeof username !== "string" || !portalUsername.test(username) || username === "owner") {
+    throw credentialError("Use a username with 3–40 lowercase letters, numbers, dots, hyphens or underscores.");
+  }
+  if (!["teacher", "helper"].includes(role) || (role === "teacher" && !teacherId)) {
+    throw credentialError("Invalid staff role.");
+  }
+  const previous = await db.prepare("SELECT username, role, teacher_id FROM sfa_portal_users WHERE username = ?")
+    .bind(username).first();
+  if (previous && (previous.role !== role || (previous.teacher_id ?? null) !== teacherId)) {
+    throw credentialError("That username is already assigned.");
+  }
+
+  if (password === undefined || password === "") {
+    if (!previous) throw credentialError("Enter a password for this new login.");
+    return db.prepare("UPDATE sfa_portal_users SET name=?, active=? WHERE username=? AND role=?")
+      .bind(name, Number(active), username, role);
+  }
+  if (typeof password !== "string" || password.length < 7 || password.length > 160) {
+    throw credentialError("Use a password with 7–160 characters.");
+  }
+  const salt = portalRandom(24);
+  const hash = await portalHash(password, salt);
+  return db.prepare(
+    "INSERT INTO sfa_portal_users(username,name,role,teacher_id,salt,password_hash,active) VALUES (?,?,?,?,?,?,?) " +
+    "ON CONFLICT(username) DO UPDATE SET name=excluded.name,salt=excluded.salt,password_hash=excluded.password_hash,active=excluded.active " +
+    "WHERE sfa_portal_users.role=excluded.role AND sfa_portal_users.teacher_id IS excluded.teacher_id"
+  ).bind(username, name, role, teacherId, salt, hash, Number(active));
+}
+
+function portalToken(request) {
+  const match = /(?:^|;\s*)sfa_session=([a-f0-9]{64})(?:;|$)/.exec(request.headers.get("Cookie") || "");
+  return match?.[1] || null;
+}
+
+async function portalAccount(env, username) {
+  if (username === "owner") {
+    return {username, name: "Academy Owner", role: "owner", password_hash: await portalDigest(env.SFA_OWNER_PASSWORD)};
+  }
+  return env.DB.prepare(
+    "SELECT u.* FROM sfa_portal_users u WHERE u.username = ? AND u.active = 1 AND " +
+    "(u.role = 'helper' OR EXISTS(SELECT 1 FROM sfa_teachers t WHERE t.id = u.teacher_id AND t.active = 1))"
+  ).bind(username).first();
+}
+
+function portalIdentity(account) {
+  return {username: account.username, name: account.name, role: account.role, teacherId: account.teacher_id};
+}
+
+async function portalSession(request, env) {
+  const token = portalToken(request);
+  if (!token) return null;
+  const session = await env.DB.prepare(
+    "SELECT username, auth_stamp FROM sfa_portal_sessions WHERE token_hash=? AND expires_at>?"
+  ).bind(await portalDigest(token), Date.now()).first();
+  if (!session) return null;
+  const account = await portalAccount(env, session.username);
+  return account && equalHex(account.password_hash, session.auth_stamp) ? portalIdentity(account) : null;
+}
+
+function portalSetCookie(token = "", age = 0) {
+  return portalCookie + "=" + token + "; Path=/portal; Max-Age=" + age + "; Secure; HttpOnly; SameSite=Strict";
+}
+
+async function portalLogin(request, env, body) {
+  const username = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (!portalUsername.test(username) || !password || password.length > 160) {
+    return portalJson({error: "Invalid username or password."}, 401);
+  }
+  const now = Date.now();
+  const ip = request.headers.get("CF-Connecting-IP") || "local";
+  const bucket = Math.floor(now / 600000);
+  const key = await portalDigest(ip + "\n" + bucket);
+  const attempt = await env.DB.prepare(
+    "INSERT INTO sfa_portal_attempts(bucket_key,expires_at,attempts) VALUES(?,?,1) " +
+    "ON CONFLICT(bucket_key) DO UPDATE SET attempts=attempts+1 RETURNING attempts"
+  ).bind(key, (bucket + 1) * 600000).first();
+  if (attempt.attempts > 12) {
+    return portalJson({error: "Too many sign-in attempts. Try again in a few minutes."}, 429);
+  }
+
+  const account = await portalAccount(env, username);
+  const hash = username === "owner" ? await portalDigest(password) : await portalHash(password, account?.salt || "sfa-unused-login-salt");
+  if (!account || !equalHex(hash, account.password_hash)) {
+    return portalJson({error: "Invalid username or password."}, 401);
+  }
+
+  const token = portalRandom(32);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sfa_portal_sessions WHERE expires_at <= ?").bind(now),
+    env.DB.prepare("DELETE FROM sfa_portal_attempts WHERE expires_at <= ?").bind(now),
+    env.DB.prepare("INSERT INTO sfa_portal_sessions(token_hash,username,auth_stamp,expires_at) VALUES(?,?,?,?)")
+      .bind(await portalDigest(token), username, account.password_hash, now + portalSessionSeconds * 1000)
+  ]);
+  return portalJson({user: portalIdentity(account)}, 200, {"Set-Cookie": portalSetCookie(token, portalSessionSeconds)});
+}
+
+export async function handlePortalAuth(request, env, handleData) {
+  if (!env.DB || typeof env.SFA_OWNER_PASSWORD !== "string" ||
+      env.SFA_OWNER_PASSWORD.length < portalSecretMinimum || env.SFA_OWNER_PASSWORD.length > 160) {
+    return portalJson({error: "Ask the academy owner to finish dashboard setup."}, 503);
+  }
+  const url = new URL(request.url);
+  const path = url.pathname;
+  let body;
+  if (request.method !== "GET") {
+    if (!["POST", "PUT"].includes(request.method)) return portalJson({error: "Method unavailable."}, 405);
+    if (request.headers.get("Origin") !== url.origin) return portalJson({error: "Open the dashboard and try again."}, 403);
+    if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type") || "")) {
+      return portalJson({error: "Expected JSON."}, 415);
+    }
+    const reader = request.body?.getReader();
+    if (!reader) return portalJson({error: "Missing request data."}, 400);
+    const decoder = new TextDecoder();
+    let size = 0;
+    let text = "";
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 64000) {
+        await reader.cancel();
+        return portalJson({error: "Request is too large."}, 413);
+      }
+      text += decoder.decode(value, {stream: true});
+    }
+    try { body = JSON.parse(text + decoder.decode()); }
+    catch { return portalJson({error: "Invalid request data."}, 400); }
+  }
+
+  if (path === "/portal/api/login" && request.method === "POST") return portalLogin(request, env, body);
+  if (path === "/portal/api/logout" && request.method === "POST") {
+    const token = portalToken(request);
+    if (token) await env.DB.prepare("DELETE FROM sfa_portal_sessions WHERE token_hash=?").bind(await portalDigest(token)).run();
+    return portalJson({}, 200, {"Set-Cookie": portalSetCookie()});
+  }
+  const user = await portalSession(request, env);
+  if (path === "/portal/api/session" && request.method === "GET") return portalJson({user});
+  if (!user) return portalJson({error: "Sign in to continue."}, 401);
+  return handleData(request, env, user, body);
+}

@@ -1,32 +1,48 @@
-# Secure Future Academy portal deployment
+# Secure Future Academy attendance portal
 
-This repository deploys the attendance portal UI to the existing Cloudflare Pages project `securefutureacademy`. A push to `main` builds `site/index.html` and deploys it to `https://securefutureacademy.pages.dev` with Wrangler.
+This public repository contains the portal UI and Worker code. A push to `main` builds and deploys both the Cloudflare Pages project `securefutureacademy` and the existing Worker `sfa-attendance-test`. The Worker reads and writes the existing D1 database `sfa-attendance` through the `DB` binding. Roster rows and contact data are not stored in this repository.
 
 ## One-time Cloudflare setup
 
-The Pages project was created with Direct Upload, so it cannot be converted to Cloudflare's Git integration. GitHub Actions performs the Pages deployment instead.
+The existing Pages project must keep its Production service binding `SFA_BACKEND` pointing to Worker `sfa-attendance-test`. The Worker deployment configuration keeps the existing `DB` binding to D1 database `sfa-attendance`.
 
-1. In Cloudflare Pages, open **securefutureacademy → Settings → Functions → Service bindings**.
-2. For the **Production** environment, add a service binding named `SFA_BACKEND` targeting the existing Worker `sfa-attendance-test`.
-3. Save the binding and redeploy once. The Pages `_worker.js` forwards `/portal/api/*` requests to that Worker. The Worker already owns the D1 binding `DB` for database `sfa-attendance`; the Pages site does not receive direct database access.
-4. In Cloudflare, create an API token with only **Account → Cloudflare Pages → Edit** permission for this account. Do not put the token in source code.
-5. In this GitHub repository, open **Settings → Secrets and variables → Actions** and add:
-   - `CLOUDFLARE_API_TOKEN`: the scoped token
-   - `CLOUDFLARE_ACCOUNT_ID`: this Cloudflare account's ID
-6. Push to `main`. The `Deploy Pages` workflow builds and deploys the project. A manual run is also available under **Actions**.
+Add these Worker secrets in Cloudflare **Workers & Pages → sfa-attendance-test → Settings → Variables and Secrets**:
 
-The service binding is the database connection path: Pages receives the HTTP request and passes it to the authenticated attendance Worker, which reads and writes the existing D1 database. No roster, database export, student contact data, or provider credentials are stored in this repository.
+- `SFA_ACADEMY_NUMBER`: academy WhatsApp number in international format
+- `SFA_OWNER_NUMBER`: owner number in international format
 
-## Local build
+Keep provider credentials and webhook signing keys in Cloudflare secrets. Never add them or student/parent contacts to GitHub. Existing runtime variables and secrets are retained during Worker deployment.
 
-Requires Node.js 20 or newer:
+## GitHub Actions secrets
+
+The existing Pages deployment secrets remain required:
+
+- `CLOUDFLARE_API_TOKEN`: Account-scoped Pages Edit token
+- `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account ID
+
+The combined deployment also requires:
+
+- `CLOUDFLARE_WORKER_API_TOKEN`: a token limited to deploying Worker `sfa-attendance-test`
+
+The Worker token is intentionally separate from the Pages token. The deployment workflow checks for all three secrets, builds and deploys the Worker first, then deploys the Pages site. A missing secret fails the deployment instead of leaving a half-updated portal.
+
+## Attendance rules and database
+
+Teacher requests are restricted in both the UI and Worker API to Pakistan-local today. Teachers may correct today's submission; prior and future dates are rejected. Owner historical reports and edits remain available. SQL schema migrations are documented in `database/migrations/`; they are not automatically applied by deployment, so the existing D1 data is retained.
+
+The Worker configuration in `wrangler.jsonc` binds `DB` to the existing database ID. Do not create a new database or run roster-seed SQL against production during deployment.
+
+## Build locally
+
+Requires Node.js 22 or newer:
 
 ```sh
 node scripts/build-pages.mjs
+node scripts/build-worker.mjs
+node --check worker/dist/index.mjs
+node scripts/check-public-safety.mjs
 ```
 
-The deployable output is generated in `dist/`. Do not edit generated files there; edit `site/index.html` and rebuild.
+The Pages output is in `dist/`. The generated Worker bundle is in `worker/dist/`. Neither is committed; GitHub Actions rebuilds them from the tracked source.
 
-## Database schema notes
-
-`database/migrations/0001-portal-auth.sql` and `0002-portal-data.sql` document the portal's added auth/audit tables. The active Worker also initializes the notification and phone-queue tables when needed. These files are not automatically run against production by the Pages workflow. The existing D1 database and data are retained.
+Scheduled notifications are not activated by this deployment. The production Worker currently has no Cron trigger; configure the schedule only after checking the dashboard's notification switches and confirming the intended SMS/WhatsApp channels.
