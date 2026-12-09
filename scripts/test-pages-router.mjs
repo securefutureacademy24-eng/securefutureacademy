@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import vm from "node:vm";
 
 const source = await fs.readFile(new URL("../dist/_worker.js", import.meta.url), "utf8");
-const page = await fs.readFile(new URL("../dist/index.html", import.meta.url), "utf8");
+const landing = await fs.readFile(new URL("../dist/index.html", import.meta.url), "utf8");
+const page = await fs.readFile(new URL("../dist/portal/index.html", import.meta.url), "utf8");
 const inlineScripts=[...page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
 assert.ok(inlineScripts.length,"portal includes its app script");
 for(const script of inlineScripts)new vm.Script("(async()=>{"+script[1]+"\n})");
@@ -41,9 +42,17 @@ const backend = {
   }
 };
 
-let response = await worker.fetch(new Request("https://portal.test/portal"), { ASSETS: assets });
+let response = await worker.fetch(new Request("https://portal.test/"), { ASSETS: assets });
 assert.equal(response.status, 200);
 assert.equal(await response.text(), "/");
+
+response = await worker.fetch(new Request("https://portal.test/portal"), { ASSETS: assets });
+assert.equal(response.status, 200);
+assert.equal(await response.text(), "/portal/index.html");
+
+response = await worker.fetch(new Request("https://portal.test/login_page"), { ASSETS: assets });
+assert.equal(response.status, 200);
+assert.equal(await response.text(), "/login_page/index.html");
 
 response = await worker.fetch(new Request("https://portal.test/portal/api/session"), { ASSETS: assets, SFA_BACKEND: backend });
 assert.equal(response.status, 200);

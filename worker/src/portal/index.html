@@ -35,7 +35,7 @@
     .nav button[aria-current="page"]{color:var(--accent-dark);border-bottom-color:var(--gold);background:linear-gradient(180deg,#edf3fc,#e5eefb);font-weight:700}
     body.portal-shell{display:grid;grid-template-columns:16rem minmax(0,1fr);grid-template-rows:auto 1fr auto;min-height:100vh}
     body.portal-shell .top{grid-column:1/-1;grid-row:1}
-    body.portal-shell .nav-wrap{grid-column:1;grid-row:2/4;align-self:stretch;background:linear-gradient(180deg,#fff 0%,#f7fafc 100%);border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0;transition:width .2s ease}
+    body.portal-shell .nav-wrap{position:sticky;top:0;grid-column:1;grid-row:2;align-self:start;height:100dvh;max-height:100dvh;overflow-y:auto;background:linear-gradient(180deg,#fff 0%,#f7fafc 100%);border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0;transition:width .2s ease}
     body.portal-shell .nav{display:grid;gap:.22rem;padding:1rem .7rem;max-width:none;overflow:auto}
     body.portal-shell .nav button{text-align:left;border:0;border-radius:10px;padding:.7rem .8rem;white-space:normal}
     body.portal-shell .nav button[aria-current="page"]{box-shadow:inset 3px 0 var(--gold),0 4px 12px #1b4a8112}
@@ -49,7 +49,7 @@
     body.portal-shell.sidebar-collapsed .nav button::after{content:attr(data-short);font-size:.82rem;font-weight:750}
     .sidebar-toggle{background:#fff;color:var(--accent-dark);border-color:#9bb0c7;min-width:2.5rem}
     .workspace{position:relative;isolation:isolate;max-width:75rem;margin:auto;padding:clamp(1.15rem,4vw,2.6rem) clamp(1rem,4vw,2rem) 3rem}
-    .workspace::before{content:"SFA";position:fixed;z-index:-1;left:54%;top:52%;transform:translate(-50%,-50%) rotate(-24deg);font-size:clamp(9rem,28vw,25rem);line-height:1;font-weight:850;letter-spacing:-.1em;color:#1c5a8b;opacity:.027;pointer-events:none;user-select:none}
+    .workspace::before{content:none}
     .page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;margin-bottom:1.45rem;flex-wrap:wrap}
     .page-head p{color:var(--muted);margin-top:.35rem}
     .card{position:relative;background:linear-gradient(155deg,#fff 0%,#fff 72%,#f8fbff 100%);border:1px solid #dbe5f0;border-radius:var(--radius);padding:1.15rem;min-width:0;box-shadow:var(--shadow);animation:rise-in .3s var(--ease) both;transition:box-shadow .2s ease,border-color .2s ease,transform .2s var(--ease)}
@@ -143,6 +143,7 @@
     .marks input:focus-visible+span{outline:3px solid #bc641e;outline-offset:2px}
     .marks input[value=P]:checked+span{background:#e0f3e8;border-color:#66a68e;color:#164d3c;font-weight:700}
     .marks input[value=A]:checked+span{background:var(--danger-soft);border-color:#c67c76;color:#7a2823;font-weight:700}
+    .marks input[value=L]:checked+span{background:#e5f5f2;border-color:#68a99b;color:#145847;font-weight:700}
     .attendance-save{display:flex;justify-content:space-between;align-items:center;gap:.7rem;flex-wrap:wrap;background:#f6faf8;padding:.8rem;border:1px solid var(--line);border-radius:9px}
     .absence-count{font-weight:650}
     .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.65rem}
@@ -165,8 +166,13 @@
     .owner-list-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.65rem;align-items:end}
     .report-preview-list{display:grid;gap:1rem;justify-items:center}
     .academic-report-sheet{position:relative;isolation:isolate;overflow:hidden;width:min(100%,820px);min-height:1120px;padding:34px 38px 88px;background:#fff;border:1px solid #d6dfeb;box-shadow:0 8px 28px #16365d16;color:#172840}
-    .academic-report-sheet:before{content:"SECURE FUTURE ACADEMY  ·  OFFICIAL ACADEMIC RECORD";position:absolute;z-index:-1;left:8%;top:47%;width:84%;text-align:center;color:#153b830c;font-weight:800;font-size:30px;letter-spacing:.08em;transform:rotate(-32deg)}
-    .academic-report-watermark{position:absolute;z-index:-1;left:50%;top:51%;width:min(64%,480px);aspect-ratio:1;object-fit:contain;transform:translate(-50%,-50%);opacity:.075;pointer-events:none}
+    .academic-report-sheet:before{content:"Secure Future Academy (03095219898)";position:absolute;z-index:0;left:0;top:48%;width:100%;text-align:center;color:#153b8313;font-weight:800;font-size:clamp(19px,3vw,30px);letter-spacing:.045em;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}
+    .academic-report-watermark{display:none}
+    .loading-state{display:flex;align-items:center;gap:.7rem}.loading-logo{width:2rem;height:2rem;border-radius:50%;border:2px solid #d7e4f2;box-shadow:0 0 0 3px #fff;object-fit:cover;animation:logo-pulse 1s ease-in-out infinite alternate}
+    .button-icon,.nav-icon{width:1.08rem;height:1.08rem;flex:none;vertical-align:middle}.button{display:inline-flex;align-items:center;justify-content:center;gap:.42rem}.nav button{display:flex;align-items:center;gap:.72rem}.nav-icon{color:var(--accent)}
+    .attendance-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}.attendance-toolbar .field{max-width:none;min-width:0}
+    .missing-groups{display:grid;gap:.65rem}.missing-group{display:grid;gap:.35rem;padding:.75rem;border:1px solid var(--line);border-radius:12px;background:#fff}.missing-group header{display:flex;justify-content:space-between;gap:.7rem;align-items:center}.missing-group ul{margin:0;padding-left:1.2rem;color:var(--muted)}
+    .chat-thread{display:flex;flex-direction:column;gap:.7rem;max-height:65vh;overflow:auto;padding:.25rem}.chat-bubble{max-width:min(88%,40rem);padding:.75rem .9rem;border:1px solid var(--line);border-radius:16px;background:#f4f7fb;overflow-wrap:anywhere}.chat-bubble.owner{align-self:flex-end;background:#e6f3ef;border-color:#bfddd3}.chat-bubble small{display:block;margin-top:.35rem;color:var(--muted);font-size:.75rem}
     .academic-report-head{display:flex;align-items:center;gap:18px;border-bottom:3px solid #c79b26;padding-bottom:18px;margin-bottom:16px}
     .academic-report-head img{width:80px;height:80px;object-fit:cover;border-radius:50%;border:2px solid #c79b26;background:#e9ffff;flex:none}
     .academic-report-head h1{font:700 25px/1.15 "Segoe UI",system-ui,sans-serif;letter-spacing:-.03em;color:#153b83}
@@ -187,6 +193,7 @@
     .academic-report-stat.pass strong{color:#4ade80}.academic-report-stat.poor strong{color:#fb923c}.academic-report-stat.absent strong{color:#f87171}
     #print-root{display:none}
     @keyframes rise-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+    @keyframes logo-pulse{from{transform:scale(.9) rotate(0);opacity:.7}to{transform:scale(1.08) rotate(12deg);opacity:1}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
     @media print{@page{size:A4 portrait;margin:10mm}body>*{display:none!important}#print-root{display:block!important;position:static!important;color:#111;background:#fff;font:12pt/1.4 Georgia,serif;padding:0}#print-root .academic-report-sheet{width:auto;min-height:268mm;padding:5mm 4mm 22mm;border:0;box-shadow:none;break-after:page;page-break-after:always}#print-root .academic-report-sheet:last-child{break-after:auto;page-break-after:auto}#print-root .academic-report-head{gap:12px;padding-bottom:10px;margin-bottom:12px}#print-root .academic-report-head img{width:22mm;height:22mm}#print-root .academic-report-head h1{font-size:19pt}#print-root .academic-report-head p{font-size:10pt}#print-root .academic-report-title{font-size:15pt}#print-root .academic-report-meta{font-size:9pt}#print-root .academic-report-table{font-size:8pt}#print-root .academic-report-table th,#print-root .academic-report-table td{padding:4px 5px}#print-root .academic-report-footer{left:4mm;right:4mm;bottom:5mm}#print-root img{object-fit:cover}}
     @media(max-width:39rem){
@@ -236,6 +243,7 @@
       .permission-table-desktop{display:none!important}
       .permission-cards-mobile{display:grid;gap:.7rem}
       .permission-role-grid{grid-template-columns:minmax(0,1fr);gap:.5rem}
+      .attendance-toolbar{grid-template-columns:minmax(0,1fr)}
       .permission-role-card{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.6rem;padding:.65rem .7rem}
       .permission-role-card h3{grid-column:1/-1;border-bottom:1px solid #e7edf4;padding-bottom:.35rem}
       .permission-role-card .permission-cell{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.5rem;min-width:0}
@@ -278,13 +286,13 @@
 <body>
   <header class="top">
     <div class="top-inner">
-      <div class="brand"><img src="{{ACADEMY_LOGO}}" alt="Secure Future Academy emblem"><span class="brand-copy">Secure Future Academy<small>Hadi Town, Defence Road · Sialkot</small></span></div>
+      <div class="brand"><img src="{{ACADEMY_LOGO}}" alt="Secure Future Academy emblem"><span class="brand-copy">Secure Future Academy<small>Attendance &amp; learning portal</small></span></div>
       <div class="identity"><button id="sidebar-toggle" class="button sidebar-toggle" type="button" hidden aria-expanded="false" aria-controls="navigation">Menu</button><span id="identity-name"></span><span id="identity-actions"></span></div>
     </div>
   </header>
   <div id="navigation" class="nav-wrap" hidden></div>
   <main id="main" class="workspace" tabindex="-1"></main>
-  <footer class="site-footer"><span>Secure Future Academy · Hadi Town, Defence Road, Sialkot, 51310 · 03095219898</span><span>Attendance &amp; learning portal</span></footer>
+  <footer class="site-footer"><span>Secure Future Academy · Hadi Town, Defence Road, Sialkot · <a href="https://wa.me/923095219898" target="_blank" rel="noopener">03095219898</a></span><span>Attendance &amp; learning portal</span></footer>
   <div id="dialog-root"></div>
   <noscript><p class="workspace">Enable JavaScript to use the attendance portal.</p></noscript>
   <script type="module">
@@ -295,7 +303,7 @@
     const navigation = document.querySelector("#navigation");
     const dialogRoot = document.querySelector("#dialog-root");
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-    const academyInfo = {name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot, 51310",phone:"03095219898"};
+    const academyInfo = {name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot",phone:"03095219898"};
     const academySignature = "{{ACADEMY_SIGNATURE}}";
     const academyClasses = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
     const navItems = [
@@ -427,8 +435,25 @@
       return payload||{};
     }
 
+    const iconPaths={
+      attendance:'<path d="M8 2v4m8-4v4M4 9h16M5 4h14a1 1 0 0 1 1 1v14H4V5a1 1 0 0 1 1-1Z"/>',
+      insights:'<path d="M4 19V5m0 14h17M8 15l3-4 3 2 5-7"/>',
+      teachers:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7-7a4 4 0 0 1 0 7m5 10v-2a4 4 0 0 0-3-3.87"/>',
+      students:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm9-3v6m-3-3h6"/>',
+      reports:'<path d="M7 3h8l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm8 0v5h5M8 13h8m-8 4h8"/>',
+      messages:'<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-4-.9L3 21l1.6-4.3a8.5 8.5 0 1 1 16.4-5.2Z"/>',
+      learning:'<path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H12v17H5.5A2.5 2.5 0 0 0 3 22V5.5Zm18 0A2.5 2.5 0 0 0 18.5 3H12v17h6.5A2.5 2.5 0 0 1 21 22V5.5Z"/>',
+      controls:'<path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/>',
+      finance:'<path d="M3 6h18v14H3zM3 10h18m-13 5h4M7 3h10"/>',
+      owner:'<path d="M12 3 4 7v5c0 5 3.5 8 8 10 4.5-2 8-5 8-10V7l-8-4Zm-3 9 2 2 4-4"/>',
+      default:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/>'
+    };
+    function icon(name,css="button-icon") { return make("svg",{class:css,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},make("span",{})); }
+    function iconNode(name,css="button-icon") { const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("class",css);svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.8");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");svg.setAttribute("aria-hidden","true");svg.innerHTML=iconPaths[name]||iconPaths.default;return svg; }
     function button(label, css, listener, options = {}) {
-      return make("button", { type: "button", class: "button " + (css || ""), onclick: listener, ...options }, label);
+      const kind=options.icon||({"Attendance":"attendance","Attendance insights":"insights","Teachers":"teachers","Students":"students","Reports":"reports","Messages":"messages","Learning materials":"learning","School days":"controls","Finances":"finance","Owner controls":"owner"}[label]||"");
+      const text=make("span",{class:"button-label"},label);
+      return make("button", { type: "button", class: "button " + (css || ""), onclick: listener, ...options }, kind?iconNode(kind):null,text);
     }
 
     function note() {
@@ -437,7 +462,9 @@
 
     function showNote(target, text, type = "") {
       target.className = "status " + type;
-      target.textContent = text;
+      target.replaceChildren();
+      if(/^Loading |^Preparing messages/i.test(text))target.append(make("span",{class:"loading-state"},make("img",{src:document.querySelector(".brand img")?.src||"",class:"loading-logo",alt:""}),make("span",{},text)));
+      else target.textContent = text;
     }
 
     function field(label, input, help) {
@@ -517,6 +544,7 @@
     }
 
     function showLogin(initialError = "") {
+      if(location.pathname!=="/login_page")history.replaceState({view:"login_page"},"","/login_page");
       dialogRoot.replaceChildren();
       state.access={};
       navigation.hidden = true;
@@ -535,12 +563,11 @@
         field("New password",textInput("newPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
         field("Confirm new password",textInput("confirmPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
         recoveryStatus,make("button",{type:"submit",class:"button primary"},"Reset owner password"));
-      const recoveryToggle=button("Forgot owner password?","small",()=>{recoveryForm.hidden=!recoveryForm.hidden;});
       const form = make("form", { class: "card signin stack" },
         make("h1", {}, "Attendance portal"),
         field("Username", textInput("username", "", { autocomplete: "username", required: true })),
         field("Password", textInput("password", "", { type: "password", autocomplete: "current-password", required: true })),
-        status, submit,recoveryToggle);
+        status, submit);
       form.addEventListener("submit", async event => {
         event.preventDefault();
         submit.disabled = true;
@@ -576,7 +603,7 @@
       main.replaceChildren(form,recoveryForm);
     }
 
-    function navigate(view) {
+    function navigate(view, updateHistory = true) {
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
@@ -584,12 +611,14 @@
       const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile','attendance_insights'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
+      const route=state.view==="login_page"?"/login_page":"/portal/"+encodeURIComponent(state.view);
+      if(updateHistory&&location.pathname!==route)history.pushState({view:state.view},"",route);
       navigation.hidden = !isOwner() && !availableNav.length;
       navigation.replaceChildren(make("nav", { class: "nav", "aria-label": "Attendance portal" },
         availableNav.map(([id, label]) => button(label, "", () => {
           document.body.classList.remove("sidebar-open");
           navigate(id);
-        }, { "aria-current": state.view === id ? "page" : null, "data-short": label.slice(0, 1) }))));
+        }, { icon:({attendance:"attendance",attendance_insights:"insights",teachers:"teachers",students:"students",helpers:"students",reports:"reports",controls:"controls",messaging:"messages",tests:"reports",results:"reports",learning:"learning",profile:"owner",announcements:"messages",conversation:"messages",inbox:"messages",owner:"owner",finance:"finance"})[id], "aria-current": state.view === id ? "page" : null, "data-short": label.slice(0, 1) }))));
       identity.textContent = state.user.name + " · " + (roles[state.user.role] || "");
       identityActions.replaceChildren(
         button("Sign out", "small", async event => {
@@ -625,17 +654,24 @@
       });
       const status = note();
       const groups = make("div", { class: "stack" });
+      const leavePanel=make("section",{class:"card stack"},make("h2",{},"Student leave"),make("p",{class:"muted"},"Set a date-specific leave here or use the Leave status beside the student. Their teacher will see Leave and cannot change it to Present or Absent."));
+      const leaveClass=dropdown("leaveClass",[["","All classes"],...academyClasses.map(name=>[name,name])]);
+      const leaveStudent=dropdown("leaveStudent",[["","Choose a student"]]);
+      const leaveReason=textInput("leaveReason","",{maxlength:"200",placeholder:"Optional leave note"});
+      const leaveForm=make("form",{class:"toolbar"},field("Class",leaveClass),field("Student",leaveStudent),field("Note",leaveReason),make("button",{type:"submit",class:"button"},"Save leave"));
+      const leaveList=make("div",{class:"stack"});
+      if(isOwner())leavePanel.append(leaveForm,leaveList);
       const submit = button("Submit attendance", "primary", save);
       const counters = make("span", { class: "absence-count", "aria-live": "polite" });
       const saveArea = make("div", { class: "attendance-save", hidden: true }, counters, submit);
-      const toolbar = make("div", { class: "toolbar card" }, field("Attendance date", dateInput,
+      const toolbar = make("div", { class: "toolbar card attendance-toolbar" }, field("Attendance date", dateInput,
         teacherIsLimitedToToday ? "The owner allows attendance for today only." :
           state.user.role === "teacher" ? "The owner allows attendance for past school dates." :
           "Missed a school day? Select its past date and submit that attendance list."));
       if (state.user.role !== "teacher") toolbar.append(field("Teacher", teacherSelect));
       else toolbar.append(make("p", { class: "muted" }, teacherName(chosenTeacher)));
       main.replaceChildren(header("Attendance", "Mark each student present or absent, then submit the complete list."),
-        make("div", { class: "stack" }, toolbar, groups, saveArea, status));
+        make("div", { class: "stack" }, toolbar, groups, saveArea, status,...(isOwner()?[leavePanel]:[])));
 
       let selection = new Map();
       let showingDate = "";
@@ -672,6 +708,18 @@
           if (current !== generation) return;
           roster = byName(prior.submitted && Array.isArray(prior.students) ? prior.students
             : state.roster.students.filter(student => student.active && student.teacher_id === showingTeacher));
+          if(isOwner()){
+            const choices=byName(state.roster.students.filter(student=>student.active&&student.teacher_id===showingTeacher&&(!leaveClass.value||student.class_name===leaveClass.value)));
+            const previous=leaveStudent.value;
+            leaveStudent.replaceChildren(make("option",{value:""},"Choose a student"),...choices.map(student=>make("option",{value:student.id},student.name+" · "+student.class_name)));
+            if(choices.some(student=>student.id===previous))leaveStudent.value=previous;
+            const activeLeaves=(prior.leaves||[]).filter(item=>roster.some(student=>student.id===item.studentId));
+            leaveList.replaceChildren(make("h3",{},"Leave list · "+displayDate(showingDate)),activeLeaves.length?
+              table(["Student","Class","Note","Action"],activeLeaves.map(item=>[item.name,item.className,item.reason||"—",button("Clear leave","small",async()=>{
+                try{await request("/leaves","PUT",{action:"remove",date:showingDate,studentId:item.studentId});await load();}catch(error){showNote(status,error.message,"error");}
+              })]),"No students are marked on leave for this date."):
+              make("p",{class:"empty"},"No students are marked on leave for this date."));
+          }
           const ids = new Set(roster.map(student => student.id));
           selection = new Map((prior.marks || []).filter(([id, mark]) => ids.has(id) && (mark === "P" || mark === "A" || mark === "L")));
           alreadySubmitted = Boolean(prior.submitted);
@@ -684,13 +732,18 @@
           const classes = [...new Set(roster.map(student => student.class_name))].sort(collator.compare);
           for (const className of classes) {
             const students = roster.filter(student => student.class_name === className);
-            const rows = students.map(student => {
-              if(selection.get(student.id)==="L"){
+            const pageState={value:1};
+            const section=make("section",{class:"card class-card"});
+            const drawClassPage=()=>{
+              const page=Math.min(pageState.value,Math.max(1,Math.ceil(students.length/10)));pageState.value=page;
+              const visible=students.slice((page-1)*10,page*10);
+              const rows = visible.map(student => {
+              if(selection.get(student.id)==="L"&&!isOwner()){
                 const leave=prior.leaves?.find(item=>item.studentId===student.id);
                 return make("div",{class:"student-row"},make("span",{class:"student-name"},student.name),
                   make("div",{class:"marks"},pill("Leave","good"),leave?.reason&&make("small",{class:"subtext"},leave.reason)));
               }
-              const markButtons = [["P", "Present"], ["A", "Absent"]].map(([mark, label]) =>
+              const markButtons = [["P", "Present"], ["A", "Absent"], ...(isOwner() ? [["L", "Leave"]] : [])].map(([mark, label]) =>
                 make("label", {}, make("input", {
                   type: "radio", name: "mark-" + student.id, value: mark, checked: selection.get(student.id) === mark,
                   disabled: locked, "aria-label": student.name + " " + label,
@@ -698,20 +751,21 @@
                 }), make("span", {}, label)));
               return make("div", { class: "student-row" }, make("span", { class: "student-name" }, student.name),
                 make("div", { class: "marks", role: "group", "aria-label": student.name }, markButtons));
-            });
-            groups.append(make("section", { class: "card class-card" },
-              make("div", { class: "class-head" }, make("h2", {}, className),
+              });
+              section.replaceChildren(make("div", { class: "class-head" }, make("h2", {}, className+" · "+students.length+" students"),
                 button("Mark unmarked present", "small", () => {
-                  students.forEach((student, index) => {
+                  visible.forEach((student, index) => {
                     if (!selection.has(student.id)) {
                       selection.set(student.id, "P");
                       rows[index].querySelector('input[value="P"]').checked = true;
                     }
                   });
                   count();
-                }, { disabled: locked, title: "Mark unmarked students present" })), rows));
+                }, { disabled: locked, title: "Mark unmarked students on this page present" })),rows,listPager(students.length,page,10,next=>{pageState.value=next;drawClassPage();},"students"));
+            };
+            groups.append(section);drawClassPage();
           }
-          submit.textContent = alreadySubmitted ? (locked ? "Submitted" : "Save correction") : "Submit attendance";
+        submit.querySelector(".button-label").textContent = alreadySubmitted ? (locked ? "Submitted" : "Save correction") : "Submit attendance";
           const savedText = "Attendance saved for " + displayDate(showingDate) + ".";
           const noticeText = prior.noticesAlreadySent ? " A notice already sent to a parent may need a manual correction." : "";
           showNote(status, alreadySubmitted ? savedText + noticeText : "", "success");
@@ -742,6 +796,8 @@
 
       dateInput.addEventListener("change", load);
       teacherSelect.addEventListener("change", load);
+      leaveClass.addEventListener("change",()=>{const previous=leaveStudent.value;leaveStudent.replaceChildren(make("option",{value:""},"Choose a student"),...byName(state.roster.students.filter(student=>student.active&&student.teacher_id===showingTeacher&&(!leaveClass.value||student.class_name===leaveClass.value))).map(student=>make("option",{value:student.id},student.name+" · "+student.class_name)));if([...leaveStudent.options].some(option=>option.value===previous))leaveStudent.value=previous;});
+      leaveForm.addEventListener("submit",async event=>{event.preventDefault();if(!leaveStudent.value){showNote(status,"Choose a student for this leave.","error");return;}const save=leaveForm.querySelector("button[type=submit]");save.disabled=true;try{await request("/leaves","PUT",{action:"set",date:dateInput.value,studentId:leaveStudent.value,reason:leaveReason.value});leaveReason.value="";await load();showNote(status,"Student leave saved.","success");}catch(error){showNote(status,error.message,"error");}finally{save.disabled=false;}});
       void load();
     }
 
@@ -803,12 +859,12 @@
           function renderDetails(){
             const term=detailSearch.value.trim().toLocaleLowerCase();
             const rows=data.rows.filter(row=>!term||[row.studentName,row.className,row.date].some(value=>String(value||"").toLocaleLowerCase().includes(term)));
-            const pages=Math.max(1,Math.ceil(rows.length/40));detailPage=Math.min(detailPage,pages);
-            detailList.replaceChildren(...rows.slice((detailPage-1)*40,detailPage*40).map(row=>make("article",{class:"insight-detail-card"},
+            const pages=Math.max(1,Math.ceil(rows.length/10));detailPage=Math.min(detailPage,pages);
+            detailList.replaceChildren(...rows.slice((detailPage-1)*10,detailPage*10).map(row=>make("article",{class:"insight-detail-card"},
               make("strong",{},row.studentName),pill(row.mark==="P"?"Present":row.mark==="A"?"Absent":"Leave",row.mark==="P"?"good":row.mark==="A"?"bad":""),
               make("small",{},row.className+" · "+displayDate(row.date)))));
             if(!rows.length)detailList.replaceChildren(make("p",{class:"empty"},"No matching records."));
-            detailPager.replaceChildren(listPager(rows.length,detailPage,40,next=>{detailPage=next;renderDetails();},"attendance records"));
+            detailPager.replaceChildren(listPager(rows.length,detailPage,10,next=>{detailPage=next;renderDetails();},"attendance records"));
           }
           const details=make("section",{class:"card stack"},make("h2",{},"Detailed attendance preview"),make("p",{class:"muted"},"Filter the submitted records by student, class, or date."),field("Search records",detailSearch),detailList,detailPager);
           detailSearch.addEventListener("input",()=>{detailPage=1;renderDetails();});renderDetails();
@@ -913,10 +969,10 @@
           const matches=roster.filter(student=>!term||[student.name,student.class_name,teacherName(student.teacher_id)].some(value=>String(value||"").toLowerCase().includes(term)));
           const groups=academyClasses.map(className=>[className,matches.filter(student=>student.class_name===className)]).filter(([,students])=>students.length);
           rows.replaceChildren(...groups.map(([className,students])=>{
-            const pages=Math.max(1,Math.ceil(students.length/50)),page=Math.min(classPages.get(className)||1,pages);classPages.set(className,page);
+            const pages=Math.max(1,Math.ceil(students.length/10)),page=Math.min(classPages.get(className)||1,pages);classPages.set(className,page);
             const section=make("section",{class:"card stack"},make("h2",{},className+" · "+students.length+" students"),
-              table(["Student","Assigned teacher"],students.slice((page-1)*50,page*50).map(student=>[student.name,teacherName(student.teacher_id)]),"No students in this class."),
-              listPager(students.length,page,50,next=>{classPages.set(className,next);updateDirectory();},"students"));
+              table(["Student","Assigned teacher"],students.slice((page-1)*10,page*10).map(student=>[student.name,teacherName(student.teacher_id)]),"No students in this class."),
+              listPager(students.length,page,10,next=>{classPages.set(className,next);updateDirectory();},"students"));
             return section;
           }));
           if(!groups.length)rows.replaceChildren(make("div",{class:"card empty"},"No matching students."));
@@ -924,6 +980,7 @@
         search.addEventListener("input",()=>{classPages.clear();updateDirectory();});updateDirectory();return;
       }
       const teacher = dropdown("teacherId", teacherOptions(true, "All teachers"));
+      const classFilter=dropdown("classFilter",[["","All classes"],...academyClasses.map(name=>[name,name])]);
       const rows = make("div");
       const add = button("Add student", "primary", () => editStudent(), { disabled: !teachersFor().length });
       let visibleRoster=[],studentPage=1;
@@ -932,24 +989,25 @@
         visibleRoster.map(student=>[student.id,student.name,student.class_name,teacherName(student.teacher_id),student.studentPhone,student.guardianName,
           student.guardianPhone,student.guardianApproved?"Yes":"No",student.active?"Yes":"No"])),{disabled:true});
       main.replaceChildren(header("Students", "Manage class assignments and contacts for absence notices.", add,exportRecords),
-        make("div", { class: "stack" }, make("div", { class: "toolbar card" }, field("Search students", search), field("Teacher", teacher)), rows));
+        make("div", { class: "stack" }, make("div", { class: "toolbar card" }, field("Search students", search), field("Class",classFilter),field("Teacher", teacher)), rows));
       function update(resetPage=false) {
         if(resetPage)studentPage=1;
         const term = search.value.trim().toLowerCase();
-        const view = roster.filter(student => (!teacher.value || student.teacher_id === teacher.value) &&
+        const view = roster.filter(student => (!teacher.value || student.teacher_id === teacher.value) &&(!classFilter.value||student.class_name===classFilter.value)&&
           (!term || [student.name, student.class_name].some(value => value.toLowerCase().includes(term))));
-        const pages=Math.max(1,Math.ceil(view.length/50));if(studentPage>pages)studentPage=pages;
+        const pages=Math.max(1,Math.ceil(view.length/10));if(studentPage>pages)studentPage=pages;
         visibleRoster=view;
         exportRecords.disabled=!view.length;
-        const pageRows=view.slice((studentPage-1)*50,studentPage*50);
+        const pageRows=view.slice((studentPage-1)*10,studentPage*10);
         rows.replaceChildren(table(["Name", "Class", "Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], pageRows.map(student => [
           student.name, student.class_name, teacherName(student.teacher_id), student.guardianPhone || "—",
           student.guardianApproved ? pill("Verified", "good") : pill(student.guardianPhone ? "Unverified" : "No contact"),
           activePill(student.active), button("Edit", "small", () => editStudent(student), { "aria-label": "Edit " + student.name })
-        ]), "No matching students."),listPager(view.length,studentPage,50,next=>{studentPage=next;update();},"students"));
+        ]), "No matching students."),listPager(view.length,studentPage,10,next=>{studentPage=next;update();},"students"));
       }
       search.addEventListener("input",()=>update(true));
       teacher.addEventListener("change",()=>update(true));
+      classFilter.addEventListener("change",()=>update(true));
       update(true);
     }
 
@@ -1005,18 +1063,19 @@
       const teachers = dropdown("teacherId", teacherOptions(true, "All teachers"));
       const form = make("form", { class: "toolbar card" }, field("From", from), field("To", to), field("Student", students),
         field("Class", classes), field("Teacher", teachers), make("button", { class: "button primary", type: "submit" }, "Apply filters"),
-        button("Previous week", "", () => {
-          from.value = offset(start, -7);
-          to.value = offset(start, -2);
-          form.requestSubmit();
-        }));
+        button("This week", "", () => {const now=today(),weekday=new Date(now+"T12:00:00Z").getUTCDay();from.value=offset(now,-((weekday+6)%7));to.value=now;form.requestSubmit();}),
+        button("This month", "", () => {const now=today();from.value=now.slice(0,8)+"01";to.value=now;form.requestSubmit();}));
       const status = note();
       const results = make("div", { class: "stack" });
-      let reportRows=[],loadedRange={from:start,to:end};
-      const attendanceExport=isOwner()?button("Download attendance CSV","",()=>downloadCsv(
-        "Secure-Future-Academy-attendance-"+loadedRange.from+"-to-"+loadedRange.to+".csv",
-        ["Date","Student","Class","Teacher","Attendance"],
-        reportRows.map(row=>[row.date,row.studentName,row.className,row.teacherName,row.mark==="A"?"Absent":row.mark==="L"?"Leave":"Present"])),{disabled:true}):null;
+      let reportRows=[],loadedRange={from:start,to:end},reportPage=1,missingPage=1,activeFilters={};
+      const attendanceExport=isOwner()?button("Download attendance CSV","",async()=>{
+        attendanceExport.disabled=true;showNote(status,"Loading attendance export…");
+        try{const all=[];let page=1,total=0;do{const params=new URLSearchParams({...activeFilters,page:String(page)});const data=await request("/reports?"+params);total=data.total||0;all.push(...(data.rows||[]));page++;if(all.length>100000)throw new Error("This export exceeds 100,000 attendance rows. Narrow the date range and export in smaller parts.");}while((page-1)*10<total);
+          if(!all.length){showNote(status,"No attendance matches these filters.");return;}
+          downloadCsv("Secure-Future-Academy-attendance-"+activeFilters.from+"-to-"+activeFilters.to+".csv",["Date","Student","Class","Teacher","Attendance"],all.map(row=>[row.date,row.studentName,row.className,row.teacherName,row.mark==="A"?"Absent":row.mark==="L"?"Leave":"Present"]));
+          showNote(status,"Downloaded "+all.length+" attendance rows.","success");
+        }catch(error){showNote(status,error.message,"error");}finally{attendanceExport.disabled=false;}
+      },{disabled:true}):null;
       const attendanceAuditExport=isOwner()?button("Download attendance change audit CSV","",async()=>{
         if(from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
         attendanceAuditExport.disabled=true;showNote(status,"Loading the attendance change audit…");
@@ -1041,48 +1100,42 @@
         isOwner() ? button("Test results", "primary", renderTestReports) : null,attendanceExport,attendanceAuditExport),
         make("div", { class: "stack" }, form, status, results));
       let requestId = 0;
-      async function load(event) {
+      async function load(event, resetPages=true) {
         event?.preventDefault();
         const token = ++requestId;
         reportRows=[];
         if(attendanceExport)attendanceExport.disabled=true;
         showNote(status, "Loading report…");
         try {
-          const filters=Object.fromEntries([...new FormData(form)].filter(([,input])=>input));
-          const params = new URLSearchParams(filters);
+          activeFilters=Object.fromEntries([...new FormData(form)].filter(([,input])=>input));
+          if(activeFilters.from>activeFilters.to){showNote(status,"The start date must be on or before the end date.","error");return;}
+          if(resetPages){reportPage=1;missingPage=1;}
+          const params = new URLSearchParams({...activeFilters,page:String(reportPage),missingPage:String(missingPage)});
           const data = await request("/reports?" + params);
           if (token !== requestId) return;
           const rows = data.rows || [];
           reportRows=rows;
-          loadedRange={from:filters.from,to:filters.to};
+          loadedRange={from:activeFilters.from,to:activeFilters.to};
           if(attendanceExport)attendanceExport.disabled=!rows.length;
           const missing = data.missing || [];
-          const absenceCount = rows.filter(row => row.mark === "A").length;
-          const leaveCount = rows.filter(row => row.mark === "L").length;
-          const metrics = make("div", { class: "metrics" }, [
-            ["Attendance marks", rows.length], ["Absent", absenceCount], ["Present", rows.filter(row => row.mark === "P").length], ["On leave",leaveCount],
-            ["Missing lists", missing.length]
-          ].map(([label, number]) => make("div", { class: "metric" }, make("strong", {}, number), make("span", {}, label))));
-          const missingDetail = missing.length ? make("details", { class: "card" },
-            make("summary", {}, "View missing lists"), make("ul", { class: "missing" },
-              missing.map(item => make("li", {}, displayDate(item.date) + " · " + item.teacherName)))) : null;
-          const totals = new Map();
-          for (const row of rows) {
-            const total = totals.get(row.studentId) || { name: row.studentName, present: 0, absent: 0, leave:0 };
-            if (row.mark === "A") total.absent++;
-            if (row.mark === "P") total.present++;
-            if (row.mark === "L") total.leave++;
-            totals.set(row.studentId, total);
-          }
-          const summary = totals.size ? make("details", { class: "card" },
-            make("summary", {}, "Totals by student"), make("div", { class: "spacer" }),
-            table(["Student", "Present", "Absent", "Leave"], byName(totals.values()).map(total =>
-              [total.name, total.present, total.absent, total.leave]), "")) : null;
-          results.replaceChildren(metrics, ...(missingDetail ? [missingDetail] : []), ...(summary ? [summary] : []),
-            table(["Date", "Student", "Class", "Teacher", "Attendance"], rows.map(row =>
+          const rowCounts=rows.reduce((sum,row)=>{sum[row.mark]=(sum[row.mark]||0)+1;return sum;},{P:0,A:0,L:0});
+          const summaryLine=make("p",{class:"muted"},"Showing "+rows.length+" of "+data.total+" attendance records · "+rowCounts.P+" present · "+rowCounts.A+" absent · "+rowCounts.L+" on leave");
+          const missingGroups=new Map();for(const item of missing){const key=item.date;if(!missingGroups.has(key))missingGroups.set(key,[]);missingGroups.get(key).push(item);}
+          const missingDetail=make("details",{class:"card stack"},make("summary",{},"View missing attendance lists · "+Number(data.missingTotal||0)),
+            make("p",{class:"muted"},"A list is missing when a teacher has active students and no attendance submission for that school day."),
+            missing.length?make("div",{class:"missing-groups"},[...missingGroups].map(([day,items])=>make("section",{class:"missing-group"},
+              make("header",{},make("strong",{},displayDate(day)),pill(items.length+" teacher"+(items.length===1?"":"s"))),make("ul",{},items.map(item=>make("li",{},item.teacherName+" · "+item.studentCount+" students")))))):
+              make("p",{class:"empty"},"No missing lists match these filters."),
+            Number(data.missingPages)>1?listPager(data.missingTotal,missingPage,data.missingPageSize,next=>{missingPage=next;load(null,false);},"missing lists"):null);
+          const totals=data.totalsByStudent||[];
+          const summary=make("section",{class:"card stack"},make("h2",{},"Totals by student"),make("p",{class:"muted"},"Filtered by the selected date range, class and teacher."),
+            table(["Student","Class","Teacher","Present","Absent","Leave"],totals.map(total=>[total.studentName,total.className,total.teacherName,total.present,total.absent,total.leaveCount]),"No student totals for this filter."));
+          const records=make("section",{class:"card stack"},make("h2",{},"Attendance records"),
+            table(["Date","Student","Class","Teacher","Attendance"], rows.map(row=>
               [displayDate(row.date), row.studentName, row.className, row.teacherName,
                 row.mark === "A" ? pill("Absent", "bad") : row.mark === "L" ? pill("Leave","good") : pill("Present", "good")]),
-            "No attendance matches these filters."));
+            "No attendance matches these filters."),listPager(data.total,reportPage,data.pageSize,next=>{reportPage=next;load(null,false);},"attendance records"));
+          results.replaceChildren(summaryLine,missingDetail,summary,records);
           showNote(status, "");
         } catch (error) {
           if (requestId === token) showNote(status, error.message, "error");
@@ -1156,7 +1209,7 @@
     }
 
     const academicReportExportStyle=`*{box-sizing:border-box}body{margin:0;background:#fff;font-family:Arial,sans-serif;color:#172840}.academic-report-sheet{position:relative;overflow:hidden;width:820px;min-height:1120px;padding:34px 38px 88px;background:#fff;color:#172840}.academic-report-sheet:before{content:"SECURE FUTURE ACADEMY  ·  OFFICIAL ACADEMIC RECORD";position:absolute;left:8%;top:47%;width:84%;text-align:center;color:#153b830c;font-weight:800;font-size:30px;letter-spacing:.08em;transform:rotate(-32deg)}.academic-report-head{display:flex;align-items:center;gap:18px;border-bottom:3px solid #c79b26;padding-bottom:18px;margin-bottom:16px;position:relative}.academic-report-head img{width:80px;height:80px;object-fit:cover;border-radius:50%;border:2px solid #c79b26}.academic-report-head h1{font-size:25px;color:#153b83;margin:0}.academic-report-head p{font-size:14px;color:#586b7f;margin:5px 0 0}.academic-report-title{text-align:center;margin:18px 0 12px;font-size:20px}.academic-report-meta{display:flex;gap:8px 22px;flex-wrap:wrap;padding:10px 12px;background:#f5f8fc;border:1px solid #d6dfeb;margin-bottom:14px}.academic-report-table{width:100%;border-collapse:collapse;white-space:normal;font-size:11px}.academic-report-table th,.academic-report-table td{border:1px solid #cbd5e1;padding:7px 8px;text-align:left;overflow-wrap:anywhere}.academic-report-table th{background:#e8effb;color:#153b83}.academic-report-table tbody tr:nth-child(even){background:#f8fafc}.academic-report-note{font-size:11px;color:#586b7f;margin-top:12px}.academic-report-footer{position:absolute;left:38px;right:38px;bottom:25px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-top:1px solid #cbd5e1;padding-top:10px;font-size:11px;color:#586b7f}.academic-report-signature{text-align:center;min-width:185px;color:#172840}.academic-report-signature:before{content:"";display:block;border-top:1px solid #344054;margin-bottom:5px}`;
-    const academicReportExportExtras=".academic-report-sheet{isolation:isolate}.academic-report-watermark{position:absolute;z-index:-1;left:50%;top:51%;width:64%;height:auto;transform:translate(-50%,-50%);opacity:.075}.academic-report-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 4px}.academic-report-stat{background:#23272d;color:#fff;border-radius:6px;padding:10px 8px;text-align:center;display:grid;gap:3px;min-height:70px;align-content:center}.academic-report-stat span{font-size:10px;color:#cbd5e1;text-transform:uppercase;font-weight:700;line-height:1.25}.academic-report-stat strong{font-size:20px;line-height:1.2}.academic-report-stat.pass strong{color:#4ade80}.academic-report-stat.poor strong{color:#fb923c}.academic-report-stat.absent strong{color:#f87171}.academic-report-date-entries{display:grid;gap:4px}.academic-report-date-entries>div{font-size:10px;line-height:1.3;overflow-wrap:anywhere}.academic-report-signature{display:grid;justify-items:center;gap:2px}.academic-report-signature:before{display:none}.academic-report-signature-image{display:block;width:auto;height:44px;max-width:150px;object-fit:contain}.academic-report-signature small{font-size:10px}";
+    const academicReportExportExtras=".academic-report-sheet{isolation:isolate}.academic-report-sheet:before{content:'Secure Future Academy (03095219898)';position:absolute;z-index:0;left:0;top:48%;width:100%;text-align:center;color:#153b8313;font-weight:800;font-size:26px;letter-spacing:.045em;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}.academic-report-watermark{display:none}.academic-report-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 4px}.academic-report-stat{background:#23272d;color:#fff;border-radius:6px;padding:10px 8px;text-align:center;display:grid;gap:3px;min-height:70px;align-content:center}.academic-report-stat span{font-size:10px;color:#cbd5e1;text-transform:uppercase;font-weight:700;line-height:1.25}.academic-report-stat strong{font-size:20px;line-height:1.2}.academic-report-stat.pass strong{color:#4ade80}.academic-report-stat.poor strong{color:#fb923c}.academic-report-stat.absent strong{color:#f87171}.academic-report-date-entries{display:grid;gap:4px}.academic-report-date-entries>div{font-size:10px;line-height:1.3;overflow-wrap:anywhere}.academic-report-signature{display:grid;justify-items:center;gap:2px}.academic-report-signature:before{display:none}.academic-report-signature-image{display:block;width:auto;height:44px;max-width:150px;object-fit:contain}.academic-report-signature small{font-size:10px}";
 
     function buildAcademicReportPages(data,filters){
       const rows=data.rows||[],tests=data.tests||[],students=data.students||[];
@@ -1177,8 +1230,7 @@
       return pageGroups.map(group=>{
         const sheet=make("article",{class:"academic-report-sheet"});
         const logoImg=document.createElement("img");logoImg.src=logo;logoImg.alt="Secure Future Academy emblem";
-        const watermark=document.createElement("img");watermark.className="academic-report-watermark";watermark.src=logo;watermark.alt="";
-        const head=make("header",{class:"academic-report-head"},logoImg,make("div",{},make("h1",{},academyInfo.name),make("p",{},academyInfo.address)));
+        const head=make("header",{class:"academic-report-head"},logoImg,make("div",{},make("h1",{},academyInfo.name),make("p",{},"Attendance & learning report")));
         const title=filters.mode==="individual"?"Student Performance Report":"Whole Class Performance Report";
         const heading=make("h2",{class:"academic-report-title"},title);
         const subjectLabel=filters.subjectName||"All subjects";
@@ -1203,14 +1255,14 @@
             return make("td",{},entries.length?make("div",{class:"academic-report-date-entries"},entries.map(entry=>make("div",{},entry))):"—");
           })))));
         }
-        const footer=make("footer",{class:"academic-report-footer"},make("span",{},"Phone No. "+academyInfo.phone),make("span",{class:"academic-report-signature"},make("small",{},"Owner’s Signature"),make("img",{class:"academic-report-signature-image",src:academySignature,alt:"Owner signature"})));
+        const footer=make("footer",{class:"academic-report-footer"},make("span",{},academyInfo.address+" · ",make("a",{href:"https://wa.me/923095219898",target:"_blank",rel:"noopener"},academyInfo.phone)),make("span",{class:"academic-report-signature"},make("small",{},"Owner’s Signature"),make("img",{class:"academic-report-signature-image",src:academySignature,alt:"Owner signature"})));
         const reportRows=group.student?rows.filter(row=>row.studentId===group.student.id):[];
         const summary=group.student&&group.page===group.pages?make("div",{class:"academic-report-summary"},[
           ["Total tests",reportRows.length,""],["Passed tests",reportRows.filter(row=>!row.absent&&row.totalMarks>0&&row.obtained/row.totalMarks*100>=Number(data.passPercent||50)).length,"pass"],
           ["Poor tests",reportRows.filter(row=>!row.absent&&row.totalMarks>0&&row.obtained/row.totalMarks*100<Number(data.passPercent||50)).length,"poor"],
           ["Absent / missed",reportRows.filter(row=>row.absent).length,"absent"]
         ].map(([label,value,css])=>make("div",{class:"academic-report-stat "+css},make("span",{},label),make("strong",{},value)))):null;
-        sheet.append(watermark,head,heading,meta,tableEl,summary,make("p",{class:"academic-report-note"},"Passed tests meet the academy threshold of "+Number(data.passPercent||50)+"%. Absent tests are not included as poor marks."),footer);
+        sheet.append(head,heading,meta,tableEl,summary,make("p",{class:"academic-report-note"},"Passed tests meet the academy threshold of "+Number(data.passPercent||50)+"%. Absent tests are not included as poor marks."),footer);
         return sheet;
       });
     }
@@ -1285,9 +1337,9 @@
         ["Academy","Test date","Class","Subject","Total marks","Student","Obtained marks","Percentage","Status"],
         model.students.map(student=>{const absent=Boolean(model.absences?.[student.id]);const mark=model.marks?.[student.id];return ["Secure Future Academy",date.value,className.value,subjectId.selectedOptions[0]?.textContent,total.value,student.name,absent?"":mark??"",absent?"":mark==null?"":(Number(mark)/Number(total.value)*100).toFixed(2)+"%",absent?"Absent":"Present"];})),{disabled:true}):null;
       const printButton=isOwner()?button("Print / Save PDF","",()=>printTestResults(model,{date:date.value,className:className.value,subject:subjectId.selectedOptions[0]?.textContent,total:total.value}),{disabled:true}):null;
-      const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Total marks",total)), roster, save);
+      const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Maximum marks",total,"The highest score a student can receive for this subject and test. Obtained marks cannot exceed this number.")), roster, save);
       main.replaceChildren(header("Test session marks", "Record and revise dated subject results. Only enrolled students in the selected class appear.",exportButton,printButton),
-        make("div", {class:"stack"}, status, form, make("details", {class:"card"},make("summary",{},"Complete change history · loaded in pages of 500"),audit,historyActions)));
+        make("div", {class:"stack"}, status, form, make("details", {class:"card"},make("summary",{},"Complete change history · loaded 10 rows at a time"),audit,historyActions)));
       let loadToken=0;
       function fillAudit() {
         audit.replaceChildren(table(["Changed (Pakistan time)","Test date","Class","Subject","Student","Changed by","Change","Previous","New","Total"],
@@ -1298,7 +1350,7 @@
         if(!auditHasMore)return;
         const previous=historyActions.lastChild;previous.disabled=true;
         try{
-          const params=new URLSearchParams({date:date.value,className:className.value,subjectId:subjectId.value,auditOffset:String(auditOffset+500)});
+          const params=new URLSearchParams({date:date.value,className:className.value,subjectId:subjectId.value,auditOffset:String(auditOffset+10)});
           const history=await request("/tests?"+params);
           auditRows.push(...(history.audit||[]));auditOffset=history.auditOffset||0;auditHasMore=Boolean(history.auditHasMore);fillAudit();
         }catch(error){showNote(status,error.message,"error");}
@@ -1445,9 +1497,11 @@
       try{
         const query=new URLSearchParams({page:String(page)});if(isOwnerView)query.set("studentId",studentId);
         const result=await request("/messages?"+query.toString());
-        thread.append(...result.messages.map(item=>make("article",{class:"card stack"},make("div",{class:"actions"},pill(item.senderRole==="owner"?"Academy owner":"You"),make("span",{class:"muted"},displayTimestamp(item.createdAt))),
-          item.text&&make("p",{},item.text),item.fileUrl&&make("a",{class:"button",href:item.fileUrl},"Download "+item.fileName))));
-        if(!result.messages.length)thread.append(make("div",{class:"card empty"},"No messages yet."));
+        const messages=make("div",{class:"chat-thread"},...result.messages.map(item=>make("article",{class:"chat-bubble "+item.senderRole},
+          make("div",{},item.text||"Attachment"),item.fileUrl&&make("a",{class:"button small",href:item.fileUrl},"Download "+item.fileName),
+          make("small",{},displayTimestamp(item.createdAt)+(item.senderRole==="owner"&&item.studentReadAt?" · Seen by student "+displayTimestamp(item.studentReadAt):item.senderRole==="student"&&item.ownerReadAt?" · Seen by academy "+displayTimestamp(item.ownerReadAt):"")))));
+        if(!result.messages.length)messages.append(make("div",{class:"card empty"},"No messages yet."));
+        thread.append(messages);
         if(result.pages>1)thread.append(make("div",{class:"actions"},button("Newer messages","small",()=>void renderThread(container,studentId,isOwnerView,studentName,Math.max(1,result.page-1)),{disabled:result.page<=1}),make("span",{class:"muted"},"History page "+result.page+" of "+result.pages),button("Older messages","small",()=>void renderThread(container,studentId,isOwnerView,studentName,Math.min(result.pages,result.page+1)),{disabled:result.page>=result.pages})));
         const form=make("form",{class:"card stack"},field("Message",make("textarea",{name:"text",rows:"3",maxlength:"4000",placeholder:"Write a message…"})),
           field("Attach a file (optional)",make("input",{type:"file",name:"file",accept:".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx"})),
@@ -1458,34 +1512,19 @@
     }
 
     async function renderStudentConversation(){if(isOwner())return renderStudentInbox();await renderThread(main,state.user.studentId,false);}
-    async function renderStudentInbox(page=1,includeArchived=false){
-      const status=note(),list=make("div",{class:"stack"}),thread=make("div",{class:"stack"}),historyPane=make("div",{class:"card stack",hidden:true});
-      const archivedToggle=make("input",{type:"checkbox",checked:includeArchived,"aria-label":"Show archived conversations"});
-      main.replaceChildren(header("Student conversations","Review and reply to private student conversations. Archived threads keep their history and re-open when a student sends a new message."),status,
-        field("Show archived conversations",archivedToggle),historyPane,make("div",{class:"grid-two"},list,thread));
-      const showHistory=async studentId=>{
-        try{
-          const data=await request("/conversations?historyStudentId="+encodeURIComponent(studentId));
-          historyPane.hidden=false;
-          historyPane.replaceChildren(make("div",{class:"actions"},make("h2",{},"Conversation archive history"),button("Close","small",()=>{historyPane.hidden=true;historyPane.replaceChildren();})),
-            table(["When","Action","Changed by"],data.audit.map(row=>[displayTimestamp(row.changedAt),row.action,row.changedBy]),"No archive changes recorded."));
-        }catch(error){showNote(status,error.message,"error");}
-      };
+    async function renderStudentInbox(page=1){
+      const status=note(),list=make("div",{class:"stack"}),thread=make("div",{class:"stack"});
+      main.replaceChildren(header("Student conversations","Private owner and student messages. Unread counts and read receipts are shown here."),status,make("div",{class:"grid-two"},list,thread));
       try{
-        const result=await request("/conversations?"+new URLSearchParams({page:String(page),includeArchived:includeArchived?"1":"0"}));
+        const result=await request("/conversations?"+new URLSearchParams({page:String(page)}));
         if(!result.conversations.length)list.append(make("div",{class:"card empty"},"No student messages yet."));
         for(const item of result.conversations){
-          const open=button(item.name+(item.unread?" · "+item.unread+" unread":""),"",()=>renderThread(thread,item.studentId,true,item.name));
-          const changeState=button(item.archived?"Restore":"Archive","small",async()=>{
-            try{await request("/conversations","PUT",{action:item.archived?"restore":"archive",studentId:item.studentId});await renderStudentInbox(page,includeArchived);}
-            catch(error){showNote(status,error.message,"error");}
-          });
-          list.append(make("article",{class:"card stack"},make("div",{class:"actions"},make("strong",{},item.name+" · "+item.className),item.archived?pill("Archived","muted"):null),item.lastMessage&&make("p",{class:"muted"},item.lastMessage),make("div",{class:"actions"},open,changeState,button("History","small",()=>showHistory(item.studentId)))));
+          const open=button(item.name+(item.unread?" · "+item.unread+" unread":""),"",()=>renderThread(thread,item.studentId,true,item.name),{class:"button "+(item.unread?"primary":"")});
+          list.append(make("article",{class:"card stack"},make("div",{class:"actions"},make("strong",{},item.name+" · "+item.className),item.unread?pill(item.unread+" new","good"):null),item.lastMessage&&make("p",{class:"muted"},item.lastMessage),make("small",{class:"muted"},item.lastAt?displayTimestamp(item.lastAt):""),open));
         }
-        list.append(listPager(result.total,result.page,result.pageSize,next=>void renderStudentInbox(next,includeArchived),"student conversations"));
+        list.append(listPager(result.total,result.page,result.pageSize,next=>void renderStudentInbox(next),"student conversations"));
         if(result.conversations.length)await renderThread(thread,result.conversations[0].studentId,true,result.conversations[0].name);
       }catch(error){showNote(status,error.message,"error");}
-      archivedToggle.addEventListener("change",()=>void renderStudentInbox(1,archivedToggle.checked));
     }
 
     function formatPKR(minor){return new Intl.NumberFormat("en-PK",{style:"currency",currency:"PKR",minimumFractionDigits:2}).format(Number(minor||0)/100);}
@@ -1514,13 +1553,13 @@
 
     async function renderFinance(){
       const status=note(),content=make("div",{class:"stack"});
-      main.replaceChildren(header("Finances","Owner-only fee charges, payments, and expenses. Voiding keeps a reason and audit trail.",button("Add record","primary",()=>editFinanceEntry())),status,content);
+      main.replaceChildren(header("Finances","Owner-only records of fees received and expenses.",button("Add record","primary",()=>editFinanceEntry())),status,content);
       const filters=make("form",{class:"toolbar card"});
       const from=textInput("from",today().slice(0,8)+"01",{type:"date"}),to=textInput("to",today(),{type:"date"}),kind=dropdown("kind",[["","All record types"],["fee_charge","Fee charges"],["fee_payment","Fee payments"],["expense","Expenses"]],""),className=dropdown("className",[["","All classes"],...academyClasses.map(name=>[name,name])],""),search=textInput("search","",{maxlength:"100",placeholder:"Search student, description or receipt"}),includeVoided=make("input",{type:"checkbox",name:"includeVoided"});
       const formStatus=note();let page=1,reminderPage=1;
       filters.append(field("From",from),field("To",to),field("Type",kind),field("Class",className),field("Search",search),field("Include voided records",includeVoided),make("button",{type:"submit",class:"button"},"Apply filters"));
       const lifetimeSummary=make("div",{class:"stack"}),academyOverview=make("div",{class:"stack"}),summary=make("div",{class:"finance-stats"}),dueReminders=make("div",{class:"stack"}),results=make("div",{class:"stack"}),historyPane=make("div",{class:"card stack",hidden:true});
-      content.append(academyOverview,lifetimeSummary,filters,formStatus,summary,dueReminders,results,historyPane);
+      content.append(make("section",{class:"card stack"},make("h2",{},"How this page works"),make("p",{},"Fee charge records what a student owes. Fee payment records money received and reduces outstanding fees. Expense records academy spending and is not attached to a student. The balance is charges minus payments; net is payments minus expenses. These are manual records, not bank transactions. Voiding removes a mistaken entry from current totals but keeps its reason and audit history.")),academyOverview,lifetimeSummary,filters,formStatus,summary,dueReminders,results,historyPane);
       const showHistory=async id=>{
         try{
           const data=await request("/finance?auditId="+encodeURIComponent(id));
@@ -1567,30 +1606,34 @@
 
     function editAnnouncement(item=null){
       const audiences=[["all","Everyone"],["teacher","Teachers"],["helper","Helpers"],["student","Students"]];
+      const audience=dropdown("audience",audiences,item?.audience||"all");
+      const recipientChoices=()=>audience.value==="teacher"?[["","Everyone in this group"],...teachersFor().map(row=>[row.id,row.name])]:audience.value==="student"?[["","Everyone in this group"],...byName(state.roster.students.filter(row=>row.active)).map(row=>[row.id,row.name+" · "+row.class_name])]:audience.value==="helper"?[["","Everyone in this group"],...(state.roster.helpers||[]).filter(row=>row.active).map(row=>[row.username,row.name])]:[["","Everyone"]];
+      const recipient=dropdown("targetId",recipientChoices(),item?.targetId||"");
       modal(item?"Edit announcement":"New announcement",[
         field("Title",textInput("title",item?.title||"",{required:true,maxlength:"120"})),
-        field("Audience",dropdown("audience",audiences,item?.audience||"all")),
+        field("Audience",audience),field("Send to a specific person (optional)",recipient,"Leave on Everyone to send to the whole selected audience."),
         field("Student class (only for student audience)",dropdown("className",[["*","All classes"],...academyClasses.map(name=>[name,name])],item?.className||"*")),
         field("Starts on",textInput("startsOn",item?.startsOn||today(),{type:"date",required:true})),
         field("Ends on (optional)",textInput("endsOn",item?.endsOn||"",{type:"date"})),
         field("Message",make("textarea",{name:"body",rows:"5",maxlength:"4000",required:true}),"Shown only inside the portal. Keep it clear and suitable for students."),
         tickbox("Active and visible during its dates","active",item?Boolean(item.active):true)
       ],async form=>{
-        await request("/announcements","PUT",{action:"save",...optional("id",item?.id),title:value(form,"title"),body:value(form,"body"),audience:value(form,"audience"),className:value(form,"className"),startsOn:value(form,"startsOn"),endsOn:value(form,"endsOn"),active:form.has("active")});
+        await request("/announcements","PUT",{action:"save",...optional("id",item?.id),title:value(form,"title"),body:value(form,"body"),audience:value(form,"audience"),targetId:value(form,"targetId"),className:value(form,"className"),startsOn:value(form,"startsOn"),endsOn:value(form,"endsOn"),active:form.has("active")});
       });
+      audience.addEventListener("change",()=>{const current=recipient.value;recipient.replaceChildren(...recipientChoices().map(([id,label])=>make("option",{value:id},label)));if([...recipient.options].some(option=>option.value===current))recipient.value=current;});
     }
 
     async function renderAnnouncements(page=1){
       const status=note(),items=make("div",{class:"stack"});
-      main.replaceChildren(header(isOwner()?"Announcements":"Academy announcements",isOwner()?"Write in-portal notices, choose who sees them, schedule them, and archive or restore them.":"Read academy notices selected for your account.",isOwner()?button("New announcement","primary",()=>editAnnouncement()):null),status,items);
+      main.replaceChildren(header(isOwner()?"Announcements":"Academy announcements",isOwner()?"Write in-portal notices for everyone, a role or class, or one selected person.":"Read academy notices selected for your account.",isOwner()?button("New announcement","primary",()=>editAnnouncement()):null),status,items);
       try{
         const result=await request("/announcements"+(isOwner()?"?page="+page:""));
         if(isOwner()){
           items.replaceChildren(table(["Title","Audience","Dates","Read","Status","Actions"],result.announcements.map(item=>[
-            item.title,(item.audience==="all"?"Everyone":roles[item.audience])+(item.audience==="student"&&item.className!=="*"?" · "+item.className:""),
+            item.title,(item.audience==="all"?"Everyone":roles[item.audience])+(item.audience==="student"&&item.className!=="*"?" · "+item.className:"")+(item.targetId?" · "+(state.roster.students.find(row=>row.id===item.targetId)?.name||teachersFor(true).find(row=>row.id===item.targetId)?.name||(state.roster.helpers||[]).find(row=>row.username===item.targetId)?.name||item.targetId):""),
             displayDate(item.startsOn)+(item.endsOn?" – "+displayDate(item.endsOn):" · no end date"),item.readCount,activePill(item.active),
             make("div",{class:"actions"},button("Edit","small",()=>editAnnouncement(item)),button(item.active?"Archive":"Restore",item.active?"danger small":"small",async()=>{
-              try{await request("/announcements","PUT",{action:"save",id:item.id,title:item.title,body:item.body,audience:item.audience,className:item.className,startsOn:item.startsOn,endsOn:item.endsOn||"",active:!item.active});navigate("announcements");}
+              try{await request("/announcements","PUT",{action:"save",id:item.id,title:item.title,body:item.body,audience:item.audience,targetId:item.targetId||"",className:item.className,startsOn:item.startsOn,endsOn:item.endsOn||"",active:!item.active});navigate("announcements");}
               catch(error){showNote(status,error.message,"error");}
             }))
           ]),"No announcements have been created."),listPager(result.total,result.page,result.pageSize,next=>void renderAnnouncements(next),"announcements"));
@@ -1599,8 +1642,8 @@
         const cards=result.announcements.map(item=>make("article",{class:"card stack"},
           make("div",{class:"actions"},make("h2",{},item.title),pill(item.isRead?"Read":"New",item.isRead?"":"good")),
           make("p",{class:"announcement-body"},item.body),make("p",{class:"muted"},"Starts "+displayDate(item.startsOn)+(item.endsOn?" · through "+displayDate(item.endsOn):"")),
-          !item.isRead?button("Mark as read","small",async event=>{event.currentTarget.disabled=true;try{await request("/announcements","PUT",{action:"read",id:item.id});await renderAnnouncements();}catch(error){event.currentTarget.disabled=false;showNote(status,error.message,"error");}}):null));
-        items.replaceChildren(...(cards.length?cards:[make("div",{class:"card empty"},"There are no current announcements for your account.")]));
+          !item.isRead?button("Mark as read","small",async event=>{event.currentTarget.disabled=true;try{await request("/announcements","PUT",{action:"read",id:item.id});await renderAnnouncements(page);}catch(error){event.currentTarget.disabled=false;showNote(status,error.message,"error");}}):null));
+        items.replaceChildren(...(cards.length?cards:[make("div",{class:"card empty"},"There are no current announcements for your account.")]),...(result.pages>1?[listPager(result.total,result.page,result.pageSize,next=>void renderAnnouncements(next),"announcements")]:[]));
       }catch(error){showNote(status,error.message,"error");}
     }
 
@@ -1666,6 +1709,17 @@
             catch(error){showNote(status,error.message,"error");}finally{save.disabled=false;}
           }));
         }));
+        const individualRuleDefs=[
+          ["teacher_today_attendance_edit","Correct today’s saved attendance",true],
+          ["teacher_previous_attendance","Submit or correct past attendance",Boolean(settings.policies?.teacher_previous_attendance)],
+          ["teacher_previous_tests","Enter marks for past dates",Boolean(settings.policies?.teacher_previous_tests)],
+          ["teacher_edit_test_marks","Correct saved test marks",Boolean(settings.policies?.teacher_edit_test_marks)]
+        ];
+        const perTeacherRulesCard=make("section",{class:"card stack"},make("h2",{},"Teacher-by-teacher work permissions"),make("p",{class:"muted"},"Each setting is checked by the server. If a teacher has no individual setting yet, the checkbox starts from the global date rule. Test-mark entry also requires the separate approval below."),...teachersFor(true).map(teacher=>{
+          const checks=individualRuleDefs.map(([key,label,fallback])=>tickbox(label,key,settings.teacherWorkRules?.[teacher.id]?.[key]??fallback));
+          const saveRules=button("Save permissions","small",async event=>{const buttonEl=event.currentTarget;buttonEl.disabled=true;try{await Promise.all(individualRuleDefs.map(([key])=>request("/owner","PUT",{action:"teacherRule",teacherId:teacher.id,key,enabled:checks.find(item=>item.querySelector("input").name===key).querySelector("input").checked})));showNote(status,"Saved work permissions for "+teacher.name+".","success");}catch(error){showNote(status,error.message,"error");}finally{buttonEl.disabled=false;}});
+          return make("article",{class:"permission-matrix-card"},make("h3",{},teacher.name+(teacher.active?"":" · inactive")),...checks,saveRules);
+        }));
         const permissionRows=[
           {label:"Attendance submission",help:"Teachers can submit and correct today only. Helpers can submit for any active teacher.",roles:{teacher:["teacher","attendance","Submit or correct today's list"],helper:["helper","attendance","Submit for any teacher"]}},
           {label:"Attendance insights",help:"Teachers can compare attendance only for students assigned to their own teacher account.",roles:{teacher:["teacher","attendance_insights","View my students’ attendance analysis"]}},
@@ -1710,10 +1764,10 @@
           const term=enrollmentSearch.value.trim().toLocaleLowerCase();
           const filtered=subjectStudents.filter(student=>(!eligibleClassFilter.value||student.className===eligibleClassFilter.value)&&(!term||student.name.toLocaleLowerCase().includes(term)||student.className.toLocaleLowerCase().includes(term)||(student.subjectIds||[]).some(id=>subjectName(id).toLocaleLowerCase().includes(term))));
           enrollmentCount.textContent="Showing "+filtered.length+" of "+subjectStudents.length+" students with configurable subjects.";
-          const pages=Math.max(1,Math.ceil(filtered.length/50));if(enrollmentPage>pages)enrollmentPage=pages;
-          enrollmentRows.replaceChildren(table(["Student","Class","Assigned subjects","Actions"],filtered.slice((enrollmentPage-1)*50,enrollmentPage*50).map(student=>[
+          const pages=Math.max(1,Math.ceil(filtered.length/10));if(enrollmentPage>pages)enrollmentPage=pages;
+          enrollmentRows.replaceChildren(table(["Student","Class","Assigned subjects","Actions"],filtered.slice((enrollmentPage-1)*10,enrollmentPage*10).map(student=>[
             student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings))
-          ]),"No students match these filters."),listPager(filtered.length,enrollmentPage,50,next=>{enrollmentPage=next;renderEnrollments();},"students"));
+          ]),"No students match these filters."),listPager(filtered.length,enrollmentPage,10,next=>{enrollmentPage=next;renderEnrollments();},"students"));
         };
         eligibleClassFilter.addEventListener("change",()=>renderEnrollments(true));enrollmentSearch.addEventListener("input",()=>renderEnrollments(true));
         const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Student subject enrollment"),make("p",{class:"muted"},"Extra and Pre 9th through 12th students can have individual subject lists. Only Pre 9th through 12th classes can be selected for test sessions."),make("div",{class:"owner-list-filters"},field("Filter class",eligibleClassFilter),field("Search students or subjects",enrollmentSearch)),enrollmentCount,enrollmentRows);
@@ -1728,12 +1782,12 @@
           const term=accountSearch.value.trim().toLocaleLowerCase();
           const filtered=students.filter(student=>(!accountClassFilter.value||student.className===accountClassFilter.value)&&(!term||student.name.toLocaleLowerCase().includes(term)||student.className.toLocaleLowerCase().includes(term)||student.login?.username.toLocaleLowerCase().includes(term)));
           accountCount.textContent="Showing "+filtered.length+" of "+students.length+" active students.";
-          const pages=Math.max(1,Math.ceil(filtered.length/50));if(accountPage>pages)accountPage=pages;
-          accountRows.replaceChildren(table(["Student","Class","Student login","Actions"],filtered.slice((accountPage-1)*50,accountPage*50).map(student=>[
+          const pages=Math.max(1,Math.ceil(filtered.length/10));if(accountPage>pages)accountPage=pages;
+          accountRows.replaceChildren(table(["Student","Class","Student login","Actions"],filtered.slice((accountPage-1)*10,accountPage*10).map(student=>[
             student.name,student.className,student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",make("div",{class:"actions"},
               button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student)),
               student.login?button("Delete credentials","small danger",()=>removeStudentSignIn(student)):null)
-          ]),"No students match these filters."),listPager(filtered.length,accountPage,50,next=>{accountPage=next;renderAccounts();},"students"));
+          ]),"No students match these filters."),listPager(filtered.length,accountPage,10,next=>{accountPage=next;renderAccounts();},"students"));
         };
         accountClassFilter.addEventListener("change",()=>renderAccounts(true));accountSearch.addEventListener("input",()=>renderAccounts(true));
         const studentAccounts=make("div",{class:"card stack"},make("h2",{},"Student portal accounts"),make("p",{class:"muted"},"Create or manage sign-ins for active students in every class. Each student account can view only that student's own marks, reports, and class learning materials."),make("div",{class:"owner-list-filters"},field("Filter class",accountClassFilter),field("Search students or usernames",accountSearch)),accountCount,accountRows);
@@ -1801,7 +1855,7 @@
             catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
           })];
         });
-        const profileFieldCard=make("section",{class:"card stack"},make("h2",{},"Profile fields"),make("p",{class:"muted"},"Choose which contact details teachers and students can submit for review, and mark required fields."),table(["Role","Field","Available","Required","Action"],profileFieldRows,"No configurable fields."));
+        const profileFieldCard=make("section",{class:"card stack"},make("h2",{},"Profile fields"),make("p",{class:"muted"},"Available lets a person request a change to that field. Required means the field must be included in a profile-change request. Neither setting blocks sign-in or prevents continuing in the dashboard; the Owner still approves each change."),table(["Role","Field","Available","Required","Action"],profileFieldRows,"No configurable fields."));
         const reviewCards=profileSettings.requests.map(item=>{
           const form=make("form",{class:"card stack"},make("h3",{},item.name+" · "+roles[item.role]),make("p",{class:"muted"},"Submitted "+displayTimestamp(item.submittedAt)),
             ...item.fields.map(fieldInfo=>field(fieldInfo.label,textInput(fieldInfo.key,String(fieldInfo.value||""),{type:/phone/i.test(fieldInfo.label)?"tel":"text",maxlength:"100"}))),
@@ -1814,7 +1868,17 @@
           return form;
         });
         const profileQueue=make("section",{class:"card stack"},make("h2",{},"Profile requests waiting for review"),...(reviewCards.length?reviewCards:[make("p",{class:"empty"},"No teacher or student profile changes are pending.")]),listPager(profileSettings.total,profileSettings.page,profileSettings.pageSize,next=>{state.profileReviewPage=next;navigate("owner");},"requests"));
-        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,teacherWorkRules,leaveManager,enrollmentTable,studentAccounts,profileFieldCard,profileQueue,passForm,passwordForm);
+        const ownerTabBar=make("div",{class:"actions owner-subtabs","role":"tablist","aria-label":"Owner control sections"}),ownerPanel=make("div",{class:"stack"});
+        const controlTabs={overview:["Overview",[overview]],permissions:["Permissions",[accessTable,permissionTable,teacherWorkRules,perTeacherRulesCard]],tests:["Test session",[
+          make("p",{class:"muted"},"To add a test-session student, assign the student to Pre 9th, 9th, 10th, 11th or 12th on the Students page. Then open this tab, find the student under Student subject enrollment, choose Edit subjects, and select only the subjects they study."),subjectForm,enrollmentTable,passForm]],
+          accounts:["Accounts & profiles",[studentAccounts,profileFieldCard,profileQueue]],security:["Security",[passwordForm]]};
+        const selectOwnerTab=(key,writeHistory=true)=>{
+          if(!controlTabs[key])key="overview";state.ownerControlTab=key;
+          ownerTabBar.replaceChildren(...Object.entries(controlTabs).map(([id,[label]])=>button(label,id===key?"primary":"small",()=>selectOwnerTab(id,true),{role:"tab","aria-selected":String(id===key)})));
+          ownerPanel.replaceChildren(...controlTabs[key][1]);
+          const target="/portal/owner?tab="+encodeURIComponent(key);if(writeHistory&&location.pathname+location.search!==target)history.pushState({view:"owner",ownerTab:key},"",target);
+        };
+        body.replaceChildren(ownerTabBar,ownerPanel);selectOwnerTab(new URLSearchParams(location.search).get("tab")||state.ownerControlTab||"overview",false);
       }catch(error){showNote(status,error.message,"error");}
     }
 
@@ -1939,6 +2003,10 @@
       const status = note();
       const controls = make("div", {class: "stack"});
       const history = make("div");
+      const activityChannel=dropdown("channel",[["all","All channels"],["sms","SMS"],["whatsapp","WhatsApp"]]);
+      const activityStatus=dropdown("status",[["all","All statuses"],["delivered","Delivered"],["read","Read"],["accepted","Accepted"],["failed","Failed"],["rejected","Rejected"]]);
+      const activityFilters=make("form",{class:"toolbar card"},field("Channel",activityChannel),field("Status",activityStatus),make("button",{type:"submit",class:"button"},"Filter activity"));
+      let activityPage=1;
       const draftResults = make("div", {class: "stack"});
       const templateEditors = make("div", {class: "stack"});
       const draftDate = textInput("draftDate", today(), {type: "date", max: today(), required: true});
@@ -1959,7 +2027,7 @@
           draftForm,
           make("div", {class: "card stack"}, make("h3", {}, "Test the selected date"),
             make("p", {class: "muted"}, "Each test sends one sample only to the owner using the selected date and type. It does not send a historical batch to parents."), testActions),
-          draftResults, make("h2", {}, "Automatic message activity"), history));
+          draftResults, make("h2", {}, "Automatic message activity"),activityFilters,history));
       let generation = 0;
       let draftGeneration = 0;
       let canQueueAbsenceSms = false;
@@ -2022,13 +2090,19 @@
             make("details", {class: "card"}, make("summary", {}, "Connection setup"),
               make("p", {}, "SMS is sent one at a time from the SIM selected in the paired owner app. Test delivery before enabling live absence notices or teacher reminders."),
               make("p", {}, "WhatsApp needs an eligible academy sender, approved templates and a delivered owner test before live activation. The dashboard switches control each message type after activation.")));
-          history.replaceChildren(table(["Time (Pakistan)", "Channel", "Message", "Status"], (data.recent || []).map(item => [
-            displayTimestamp(item.createdAt), item.key.startsWith("sms-") ? "SMS" : "WhatsApp", item.key,
-            pill(item.status, /delivered|read/.test(item.status) ? "good" : /fail|reject/.test(item.status) ? "bad" : "")
-          ]), "No automatic sends recorded yet."));
+          void loadActivity();
         } catch (error) { showNote(status, error.message, "error"); }
         finally { if (current === generation) refresh.disabled = false; }
         if (current === generation) await loadDrafts();
+      }
+
+      async function loadActivity(){
+        try{const query=new URLSearchParams({page:String(activityPage),channel:activityChannel.value,status:activityStatus.value});const data=await request("/messaging?"+query);
+          history.replaceChildren(table(["Time (Pakistan)","Channel","Message key","Status"],(data.recent||[]).map(item=>[
+            displayTimestamp(item.createdAt),item.key.startsWith("sms-")?"SMS":"WhatsApp",item.key,
+            pill(item.status,/delivered|read/.test(item.status)?"good":/fail|reject/.test(item.status)?"bad":"")
+          ]),"No automatic sends recorded for these filters."),listPager(data.activity.total,data.activity.page,data.activity.pageSize,next=>{activityPage=next;void loadActivity();},"message records"));
+        }catch(error){history.replaceChildren(make("p",{class:"status error"},error.message));}
       }
 
       async function loadDrafts(event) {
@@ -2085,6 +2159,7 @@
       draftForm.addEventListener("submit", loadDrafts);
       draftDate.addEventListener("change", loadDrafts);
       draftKind.addEventListener("change", loadDrafts);
+      activityFilters.addEventListener("submit",event=>{event.preventDefault();activityPage=1;void loadActivity();});
       void load();
     }
 
@@ -2094,11 +2169,18 @@
         await refreshAccess();
         if(state.user.role!=="student")await refreshRoster();
         state.teacherId = state.user.teacherId || "";
-        navigate(state.user.role==="student"?"results":"attendance");
+        const match=/^\/portal\/([^/]+)\/?$/.exec(location.pathname);
+        const target=match?decodeURIComponent(match[1]):state.user.role==="student"?"results":"attendance";
+        navigate(target,!match);
       } else showLogin();
     } catch (error) {
       showLogin(error.message);
     }
+    window.addEventListener("popstate",()=>{
+      if(location.pathname==="/login_page"){showLogin();return;}
+      const match=/^\/portal\/([^/]+)\/?$/.exec(location.pathname);
+      if(state.user&&match)navigate(decodeURIComponent(match[1]),false);
+    });
   </script>
 </body>
 </html>

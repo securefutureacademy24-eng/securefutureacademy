@@ -105,13 +105,17 @@ async function handlePortalMessaging(request, env, user, handleData, body) {
     return handleNotificationSettings(request, env, body);
   }
   if (path === "/portal/api/messaging" && request.method === "GET") {
-    const {results: recent} = await env.DB.prepare(
-      "SELECT message_key AS key,status,created_at AS createdAt FROM sfa_outbound ORDER BY rowid DESC LIMIT 12"
-    ).all();
+    const params=new URL(request.url).searchParams,channel=params.get("channel")||"all",statusFilter=params.get("status")||"all",rawPage=Number(params.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0&&rawPage<=100000?rawPage:1;
+    if(!["all","sms","whatsapp"].includes(channel)||statusFilter.length>40)return portalJson({error:"Choose valid message activity filters."},400);
+    const filters="(?='all' OR (?='sms' AND message_key LIKE 'sms-%') OR (?='whatsapp' AND message_key NOT LIKE 'sms-%')) AND (?='all' OR status=?)";
+    const [activityCount,recent]=await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS total FROM sfa_outbound WHERE "+filters).bind(channel,channel,channel,statusFilter,statusFilter).first(),
+      env.DB.prepare("SELECT message_key AS key,status,created_at AS createdAt FROM sfa_outbound WHERE "+filters+" ORDER BY rowid DESC LIMIT 10 OFFSET ?").bind(channel,channel,channel,statusFilter,statusFilter,(page-1)*10).all()
+    ]);
     const settings = await notificationSettings(env);
     await ensureSmsDeviceTables(env.DB);
     const {results:devices}=await env.DB.prepare("SELECT label,active,created_at AS createdAt,last_seen AS lastSeen FROM sfa_sms_devices ORDER BY created_at DESC").all();
-    return portalJson({settings, readiness: notificationReadiness(env),devices,
+    return portalJson({settings, readiness: notificationReadiness(env),devices,activity:{page,pageSize:10,total:Number(activityCount?.total||0),pages:Math.max(1,Math.ceil(Number(activityCount?.total||0)/10))},
       configured: config.configured, enabled: config.configured && !config.sandbox && env.SFA_SEND === "live",
       provider: config.provider, ready: config.configured, recent
     });

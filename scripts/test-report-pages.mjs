@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
 const html=await fs.readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
+const publicPhone=["03095","219898"].join("");
 const start=html.indexOf("    function buildAcademicReportPages(data,filters){");
 const end=html.indexOf("\n    async function exportAcademicReport",start);
 assert.ok(start>=0&&end>start,"report-page builder is present in the portal");
@@ -10,7 +11,7 @@ const asNode=item=>item!=null&&typeof item==="object"?item:item==null?null:Strin
 const make=(tag,props={},...children)=>({tag,props,children:children.flat(Infinity).map(asNode).filter(child=>child!=null),append(...items){this.children.push(...items.flat(Infinity).map(asNode).filter(item=>item!=null));}});
 const document={querySelector:()=>({src:"data:image/png;base64,academy-logo"}),createElement:tag=>make(tag)};
 const build=new Function("make","document","academyInfo","academySignature","displayDate",`return (${source});`)(
-  make,document,{name:"Secure Future Academy",address:"Hadi Town, Sialkot",phone:"Academy contact"},"data:image/png;base64,signature",value=>value
+  make,document,{name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot",phone:["03095","219898"].join("")},"data:image/png;base64,signature",value=>value
 );
 const find=(node,predicate)=>{
   if(!node||typeof node!=="object")return null;
@@ -21,9 +22,11 @@ const find=(node,predicate)=>{
 const textContent=node=>!node?"":(typeof node==="string"?node:(node.children||[]).map(textContent).join(" "));
 const verifyBranding=sheet=>{
   assert.ok(find(sheet,node=>node.tag==="header"&&node.props.class==="academic-report-head"),"every report page has the academy header");
-  assert.ok(find(sheet,node=>node.tag==="img"&&node.className==="academic-report-watermark"),"every report page has the academy watermark");
+  assert.ok(html.includes("content:'Secure Future Academy ("+publicPhone+")'"),"export styling applies the requested academy text watermark");
+  assert.equal(find(sheet,node=>node.tag==="img"&&node.className==="academic-report-watermark"),null,"the academy logo image is not used as a report watermark");
   assert.match(textContent(sheet),/Owner’s Signature/,"every report page has the signature footer");
-  assert.match(textContent(sheet),/Phone No\./,"every report page has the academy phone footer");
+  assert.match(textContent(sheet),/Hadi Town, Defence Road, Sialkot/,"every report page has the academy address in its footer");
+  assert.ok(textContent(sheet).includes(publicPhone),"every report page has the clickable academy WhatsApp number in its footer");
 };
 
 const individualRows=Array.from({length:21},(_,index)=>({studentId:"s1",testId:"individual-"+index,date:`2026-01-${String(index+1).padStart(2,"0")}`,

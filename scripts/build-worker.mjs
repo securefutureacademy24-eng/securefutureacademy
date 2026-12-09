@@ -2,16 +2,18 @@ import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 
 const portalDir = "worker/src/portal/";
-const [source, auth, data, messaging, html, notifications, academics, learning, logo, signature] = await Promise.all([
+const [source, auth, data, messaging, html, notifications, academics, learning, landingSource, logo, signature] = await Promise.all([
   fs.readFile("worker/src/automation.mjs", "utf8"),
   ...["portal-auth.mjs", "portal-data.mjs", "portal-messaging.mjs", "index.html", "portal-notifications.mjs", "portal-academics.mjs", "portal-learning.mjs"]
     .map(file => fs.readFile(portalDir + file, "utf8")),
+  fs.readFile("site/index.html", "utf8"),
   fs.readFile(portalDir + "academy-logo.jpg"),
   fs.readFile(portalDir + "academy-signature.png")
 ]);
 
 const portalHtml = html.replace("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"))
   .replace("{{ACADEMY_SIGNATURE}}", "data:image/png;base64," + signature.toString("base64"));
+const landingHtml=landingSource.replaceAll("{{ACADEMY_LOGO}}","data:image/jpeg;base64,"+logo.toString("base64"));
 
 const sha = value => createHash("sha256").update(value).digest("base64");
 const scripts = [...portalHtml.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
@@ -25,7 +27,7 @@ function replace(before, after) {
   worker = worker.replace(before, after);
 }
 
-replace('    if (path === "/" && request.method === "GET") {', `    if (path === "/portal" || path === "/portal/") {
+replace('    if (path === "/" && request.method === "GET") {', `    if ((path === "/login_page" || path === "/portal" || path === "/portal/" || path.startsWith("/portal/")) && path !== "/portal/api" && !path.startsWith("/portal/api/")) {
       if (request.method !== "GET") return new Response(null,{status:405});
       return new Response(portalDocument, {headers: {
         "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": portalCSP,
@@ -44,7 +46,7 @@ replace('    if (path === "/" && request.method === "GET") {', `    if (path ===
     }
     if (path === "/whatsapp-status" || path === "/kapso-status") return metaDeliveryWebhook(request,env);
     if (path === "/" && request.method === "GET") {`);
-replace('return new Response("Secure Future Academy test receiver");', 'return Response.redirect(new URL("/portal",request.url),302);');
+replace('return new Response("Secure Future Academy test receiver");', 'return new Response(landingDocument,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":portalCSP,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}});');
 replace('await scheduledAttendance(controller, env);', 'await portalScheduledAttendance(controller, env);');
 replace('async function sendOnce(env, id, to, template, values, guard = async () => true) {', `async function sendOnce(env, id, to, template, values, guard = async () => true, transport = null) {
   if (!(await notificationAllowed(env))) return;
@@ -71,7 +73,7 @@ const units = [auth, data, messaging, notifications, academics]
 units.push("const handlePortalLearning = (() => {\n" + learning
   .replace(/^import .*from "\.\/[^"]+";\s*/gm, "").replace(/^export /gm, "") +
   "\nreturn handlePortalLearning;\n})();");
-worker += "\n\nconst portalDocument = " + JSON.stringify(portalHtml) + ";\nconst portalCSP = " + JSON.stringify(csp) + ";\n\n" + units.join("\n");
+worker += "\n\nconst landingDocument = " + JSON.stringify(landingHtml) + ";\nconst portalDocument = " + JSON.stringify(portalHtml) + ";\nconst portalCSP = " + JSON.stringify(csp) + ";\n\n" + units.join("\n");
 await fs.mkdir("worker/dist", { recursive: true });
 await fs.writeFile("worker/dist/index.mjs", worker);
 console.log("Built worker/dist/index.mjs with portal UI, API, and D1-backed handlers.");

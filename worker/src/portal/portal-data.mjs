@@ -30,6 +30,7 @@ const profileFieldCatalog={
 async function ensureAttendancePolicySchema(db){
   if(!attendancePolicySchema)attendancePolicySchema=Promise.resolve().then(async()=>{
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_policy_settings (setting_key TEXT PRIMARY KEY,setting_value TEXT NOT NULL CHECK(setting_value IN ('0','1')),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_teacher_work_rules (teacher_id TEXT NOT NULL REFERENCES sfa_teachers(id) ON DELETE CASCADE,rule_key TEXT NOT NULL,enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(teacher_id,rule_key))").run();
     for(const [key,value] of [["teacher_previous_attendance","0"],["teacher_previous_tests","1"],["teacher_edit_test_marks","1"]])
       await db.prepare("INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES(?,?, 'system') ON CONFLICT(setting_key) DO NOTHING").bind(key,value).run();
   }).catch(error=>{attendancePolicySchema=null;throw error;});
@@ -49,6 +50,12 @@ async function attendancePolicy(db,key,fallback=false){
   await ensureAttendancePolicySchema(db);
   const row=await bind(db,"SELECT setting_value FROM sfa_portal_policy_settings WHERE setting_key=?",key).first();
   return row?row.setting_value==="1":fallback;
+}
+async function teacherAttendancePolicy(db,user,key,fallback=false){
+  if(user.role!=="teacher")return true;
+  await ensureAttendancePolicySchema(db);
+  const row=await bind(db,"SELECT enabled FROM sfa_portal_teacher_work_rules WHERE teacher_id=? AND rule_key=?",user.teacherId,key).first();
+  return row?Boolean(row.enabled):await attendancePolicy(db,key,fallback);
 }
 async function ensureStudentLeaveSchema(db){
   if(!studentLeaveSchema)studentLeaveSchema=Promise.resolve().then(async()=>{
@@ -109,9 +116,9 @@ async function ownerProfiles(db,method,body,user,params=new URLSearchParams()){
         FROM sfa_portal_profile_requests r
         LEFT JOIN sfa_teachers t ON r.role='teacher' AND t.id=r.profile_id
         LEFT JOIN sfa_students s ON r.role='student' AND s.id=r.profile_id
-        WHERE r.status='pending' ORDER BY r.submitted_at,r.id LIMIT 50 OFFSET ?`,(page-1)*50).all()
+        WHERE r.status='pending' ORDER BY r.submitted_at,r.id LIMIT 10 OFFSET ?`,(page-1)*10).all()
     ]);
-    return {fields:fields.results.map(row=>({...row,label:profileFieldCatalog[row.role]?.[row.fieldKey]||row.fieldKey})),page,pageSize:50,total:count.total,pages:Math.max(1,Math.ceil(count.total/50)),requests:requests.results.map(row=>({...row,changes:JSON.parse(row.changesJson),fields:Object.entries(JSON.parse(row.changesJson)).map(([key,value])=>({key,label:profileFieldCatalog[row.role]?.[key]||key,value}))}))};
+    return {fields:fields.results.map(row=>({...row,label:profileFieldCatalog[row.role]?.[row.fieldKey]||row.fieldKey})),page,pageSize:10,total:count.total,pages:Math.max(1,Math.ceil(count.total/10)),requests:requests.results.map(row=>({...row,changes:JSON.parse(row.changesJson),fields:Object.entries(JSON.parse(row.changesJson)).map(([key,value])=>({key,label:profileFieldCatalog[row.role]?.[key]||key,value}))}))};
   }
   if(method!=="PUT")fail("Method unavailable.",405);
   if(body.action==="field"){
@@ -198,6 +205,8 @@ async function ownProfile(db,user,method,body){
 async function ensureAnnouncementsSchema(db){
   if(!announcementsSchema)announcementsSchema=Promise.resolve().then(async()=>{
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_announcements(id TEXT PRIMARY KEY,title TEXT NOT NULL,body TEXT NOT NULL,audience TEXT NOT NULL CHECK(audience IN ('all','teacher','helper','student')),class_name TEXT NOT NULL DEFAULT '*',starts_on TEXT NOT NULL,ends_on TEXT,active INTEGER NOT NULL CHECK(active IN (0,1)),created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    const columns=(await db.prepare("PRAGMA table_info(sfa_portal_announcements)").all()).results.map(row=>row.name);
+    if(!columns.includes("target_user_id"))await db.prepare("ALTER TABLE sfa_portal_announcements ADD COLUMN target_user_id TEXT").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_announcements_visible ON sfa_portal_announcements(active,starts_on,ends_on,audience,class_name)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_announcement_reads(announcement_id TEXT NOT NULL REFERENCES sfa_portal_announcements(id),role TEXT NOT NULL,user_id TEXT NOT NULL,read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(announcement_id,role,user_id))").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_announcement_reads_user ON sfa_portal_announcement_reads(role,user_id,read_at DESC)").run();
@@ -229,7 +238,7 @@ async function ensureFinanceSchema(db){
 }
 
 const financeKinds=new Set(["fee_charge","fee_payment","expense"]);
-const financeLimit=50;
+const financeLimit=10;
 function financeInteger(value,label){
   const amount=Number(value);
   if(!Number.isFinite(amount)||amount<=0||amount>10000000)fail(label+" must be greater than zero and at most PKR 10,000,000.");
@@ -304,11 +313,11 @@ async function ownerFinance(db,method,params,body,user){
         SUM(CASE WHEN dueSoonMinor>0 THEN 1 ELSE 0 END) OVER() AS dueSoonStudents,
         SUM(dueSoonMinor) OVER() AS dueSoonTotal
         FROM classified ORDER BY overdueMinor DESC,dueSoonMinor DESC,className COLLATE NOCASE,studentName COLLATE NOCASE
-        LIMIT 50 OFFSET ?`,today,today,nextWeek,today,today,nextWeek,(reminderPage-1)*50).all()
+        LIMIT 10 OFFSET ?`,today,today,nextWeek,today,today,nextWeek,(reminderPage-1)*10).all()
     ]);
     const reminders=dueRows.results.map(row=>({...row,overdueMinor:Number(row.overdueMinor||0),dueSoonMinor:Number(row.dueSoonMinor||0)}));
     const reminderTotals=dueRows.results[0]||{};
-    return {page,pageSize:financeLimit,total:count.total,pages:Math.max(1,Math.ceil(count.total/financeLimit)),summary:{charged:summary.charged,received:summary.received,outstanding:summary.charged-summary.received,expenses:summary.expenses,net:summary.received-summary.expenses},allTime:{charged:lifetime.charged,received:lifetime.received,outstanding:lifetime.charged-lifetime.received,expenses:lifetime.expenses,net:lifetime.received-lifetime.expenses},academy:{activeStudents:studentCounts.count,activeTeachers:teacherCount.count,activeHelpers:helperCount.count,classes:classes.results},reminders:{page:reminderPage,pageSize:50,totalStudents:Number(reminderTotals.totalStudents||0),pages:Math.max(1,Math.ceil(Number(reminderTotals.totalStudents||0)/50)),entries:reminders,overdueStudents:Number(reminderTotals.overdueStudents||0),overdueMinor:Number(reminderTotals.overdueTotal||0),dueSoonStudents:Number(reminderTotals.dueSoonStudents||0),dueSoonMinor:Number(reminderTotals.dueSoonTotal||0)},entries:rows.results,includeVoided};
+    return {page,pageSize:financeLimit,total:count.total,pages:Math.max(1,Math.ceil(count.total/financeLimit)),summary:{charged:summary.charged,received:summary.received,outstanding:summary.charged-summary.received,expenses:summary.expenses,net:summary.received-summary.expenses},allTime:{charged:lifetime.charged,received:lifetime.received,outstanding:lifetime.charged-lifetime.received,expenses:lifetime.expenses,net:lifetime.received-lifetime.expenses},academy:{activeStudents:studentCounts.count,activeTeachers:teacherCount.count,activeHelpers:helperCount.count,classes:classes.results},reminders:{page:reminderPage,pageSize:10,totalStudents:Number(reminderTotals.totalStudents||0),pages:Math.max(1,Math.ceil(Number(reminderTotals.totalStudents||0)/10)),entries:reminders,overdueStudents:Number(reminderTotals.overdueStudents||0),overdueMinor:Number(reminderTotals.overdueTotal||0),dueSoonStudents:Number(reminderTotals.dueSoonStudents||0),dueSoonMinor:Number(reminderTotals.dueSoonTotal||0)},entries:rows.results,includeVoided};
   }
   if(method!=="PUT")fail("Method unavailable.",405);
   const actor=user.username||user.name;
@@ -369,32 +378,40 @@ async function portalAnnouncements(db,user,method,body,params=new URLSearchParam
     if(user.role==="owner"){
       const rawPage=Number(params.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0?rawPage:1;
       if(page>100000)fail("Choose a lower announcement page.");
-      const [count,rows]=await Promise.all([bind(db,"SELECT COUNT(*) AS total FROM sfa_portal_announcements").first(),bind(db,`SELECT a.id,a.title,a.body,a.audience,a.class_name AS className,a.starts_on AS startsOn,a.ends_on AS endsOn,a.active,a.created_at AS createdAt,a.updated_at AS updatedAt,a.updated_by AS updatedBy,
+      const [count,rows]=await Promise.all([bind(db,"SELECT COUNT(*) AS total FROM sfa_portal_announcements").first(),bind(db,`SELECT a.id,a.title,a.body,a.audience,a.class_name AS className,a.target_user_id AS targetId,a.starts_on AS startsOn,a.ends_on AS endsOn,a.active,a.created_at AS createdAt,a.updated_at AS updatedAt,a.updated_by AS updatedBy,
         (SELECT COUNT(*) FROM sfa_portal_announcement_reads r WHERE r.announcement_id=a.id) AS readCount
-        FROM sfa_portal_announcements a ORDER BY a.active DESC,a.starts_on DESC,a.updated_at DESC LIMIT 50 OFFSET ?`,(page-1)*50).all()]);
-      return {owner:true,page,pageSize:50,total:count.total,pages:Math.max(1,Math.ceil(count.total/50)),announcements:rows.results};
+        FROM sfa_portal_announcements a ORDER BY a.active DESC,a.starts_on DESC,a.updated_at DESC LIMIT 10 OFFSET ?`,(page-1)*10).all()]);
+      return {owner:true,page,pageSize:10,total:count.total,pages:Math.max(1,Math.ceil(count.total/10)),announcements:rows.results};
     }
     const userId=user.role==="teacher"?user.teacherId:user.role==="student"?user.studentId:user.username;
     let className="";
     if(user.role==="student")className=(await bind(db,"SELECT class_name FROM sfa_students WHERE id=? AND active=1",user.studentId).first())?.class_name||"";
     const today=dayInPakistan().slice(0,10);
-    const rows=await bind(db,`SELECT a.id,a.title,a.body,a.audience,a.class_name AS className,a.starts_on AS startsOn,a.ends_on AS endsOn,
+    const rawPage=Number(params.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0?rawPage:1;
+    if(page>100000)fail("Choose a lower announcement page.");
+    const [count,rows]=await Promise.all([bind(db,`SELECT COUNT(*) AS total FROM sfa_portal_announcements a
+      WHERE a.active=1 AND a.starts_on<=? AND (a.ends_on IS NULL OR a.ends_on>=?)
+        AND (a.audience='all' OR a.audience=?) AND (a.audience<>'student' OR a.class_name='*' OR a.class_name=?)
+        AND (a.target_user_id IS NULL OR a.target_user_id=?)`,today,today,user.role,className,userId).first(),bind(db,`SELECT a.id,a.title,a.body,a.audience,a.class_name AS className,a.target_user_id AS targetId,a.starts_on AS startsOn,a.ends_on AS endsOn,
         COALESCE(r.read_at IS NOT NULL,0) AS isRead
       FROM sfa_portal_announcements a LEFT JOIN sfa_portal_announcement_reads r
         ON r.announcement_id=a.id AND r.role=? AND r.user_id=?
       WHERE a.active=1 AND a.starts_on<=? AND (a.ends_on IS NULL OR a.ends_on>=?)
         AND (a.audience='all' OR a.audience=?) AND (a.audience<>'student' OR a.class_name='*' OR a.class_name=?)
-      ORDER BY a.starts_on DESC,a.created_at DESC LIMIT 300`,user.role,userId,today,today,user.role,className).all();
-    return {owner:false,announcements:rows.results};
+        AND (a.target_user_id IS NULL OR a.target_user_id=?)
+      ORDER BY a.starts_on DESC,a.created_at DESC LIMIT 10 OFFSET ?`,user.role,userId,today,today,user.role,className,userId,(page-1)*10).all()]);
+    return {owner:false,page,pageSize:10,total:Number(count?.total||0),pages:Math.max(1,Math.ceil(Number(count?.total||0)/10)),announcements:rows.results};
   }
   if(method!=="PUT")fail("Method unavailable.",405);
   if(body.action==="read"){
     if(user.role==="owner")fail("Owner accounts do not need announcement read receipts.",403);
     if(!(await portalFeatureAllowed(db,user,"announcements")))fail("The owner has disabled announcements for your account.",403);
-    const id=requiredText(body.id,"Announcement",160),today=dayInPakistan().slice(0,10),row=await bind(db,"SELECT audience,class_name FROM sfa_portal_announcements WHERE id=? AND active=1 AND starts_on<=? AND (ends_on IS NULL OR ends_on>=?)",id,today,today).first();
+    const id=requiredText(body.id,"Announcement",160),today=dayInPakistan().slice(0,10),row=await bind(db,"SELECT audience,class_name,target_user_id AS targetId FROM sfa_portal_announcements WHERE id=? AND active=1 AND starts_on<=? AND (ends_on IS NULL OR ends_on>=?)",id,today,today).first();
     if(!row||!(row.audience==="all"||row.audience===user.role))fail("Announcement not found or unavailable.",404);
     const userId=user.role==="teacher"?user.teacherId:user.role==="student"?user.studentId:user.username;
     if(user.role==="student"&&row.audience==="student"&&row.class_name!=="*"&&row.class_name!==(await bind(db,"SELECT class_name FROM sfa_students WHERE id=?",user.studentId).first())?.class_name)fail("Announcement not found or unavailable.",404);
+    const currentUserId=user.role==="teacher"?user.teacherId:user.role==="student"?user.studentId:user.username;
+    if(row.targetId&&row.targetId!==currentUserId)fail("Announcement not found or unavailable.",404);
     await bind(db,"INSERT INTO sfa_portal_announcement_reads(announcement_id,role,user_id) VALUES(?,?,?) ON CONFLICT DO NOTHING",id,user.role,userId).run();
     return {read:true,id};
   }
@@ -406,6 +423,8 @@ async function portalAnnouncements(db,user,method,body,params=new URLSearchParam
     if(!["all","teacher","helper","student"].includes(audience))fail("Choose who should receive this announcement.");
     const className=audience==="student"?(body.className||"*"):"*";
     if(className!=="*"&&!portalClasses.includes(className))fail("Choose a valid class for this announcement.");
+    const targetId=typeof body.targetId==="string"?body.targetId.trim():"";
+    if(targetId){const target=audience==="teacher"?await bind(db,"SELECT id FROM sfa_teachers WHERE id=? AND active=1",targetId).first():audience==="student"?await bind(db,"SELECT id FROM sfa_students WHERE id=? AND active=1 AND (?='*' OR class_name=? COLLATE NOCASE)",targetId,className,className).first():audience==="helper"?await bind(db,"SELECT username AS id FROM sfa_portal_users WHERE username=? AND role='helper' AND active=1",targetId).first():null;if(!target)fail("Choose an active recipient from the selected audience.");}
     const startsOn=validDay(body.startsOn||dayInPakistan().slice(0,10),"Start date").value;
     const endsOn=body.endsOn?validDay(body.endsOn,"End date").value:null;
     if(endsOn&&endsOn<startsOn)fail("End date must be on or after the start date.");
@@ -414,8 +433,8 @@ async function portalAnnouncements(db,user,method,body,params=new URLSearchParam
     const current=await bind(db,"SELECT id FROM sfa_portal_announcements WHERE id=?",id).first();
     const action=current?(body.active?"update":"archive"):"create";
     const statement=current
-      ?bind(db,"UPDATE sfa_portal_announcements SET title=?,body=?,audience=?,class_name=?,starts_on=?,ends_on=?,active=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,text,audience,className,startsOn,endsOn,Number(body.active),actor,id)
-      :bind(db,"INSERT INTO sfa_portal_announcements(id,title,body,audience,class_name,starts_on,ends_on,active,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)",id,title,text,audience,className,startsOn,endsOn,Number(body.active),actor,actor);
+      ?bind(db,"UPDATE sfa_portal_announcements SET title=?,body=?,audience=?,class_name=?,target_user_id=?,starts_on=?,ends_on=?,active=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,text,audience,className,targetId||null,startsOn,endsOn,Number(body.active),actor,id)
+      :bind(db,"INSERT INTO sfa_portal_announcements(id,title,body,audience,class_name,target_user_id,starts_on,ends_on,active,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)",id,title,text,audience,className,targetId||null,startsOn,endsOn,Number(body.active),actor,actor);
     await db.batch([statement,bind(db,"INSERT INTO sfa_portal_announcement_audit(announcement_id,action,title,body,changed_by) VALUES(?,?,?,?,?)",id,action,title,text,actor)]);
     return {saved:true,id};
   }
@@ -628,7 +647,7 @@ function noticeInProgress(db, day) {
 }
 
 async function readAttendance(db, user, day, teacherId) {
-  if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10) && !(await attendancePolicy(db,"teacher_previous_attendance",false))) {
+  if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10) && !(await teacherAttendancePolicy(db,user,"teacher_previous_attendance",false))) {
     fail("Teachers can view attendance for today only.", 403);
   }
   const teacher = await authorizeTeacher(db, user, teacherId, true);
@@ -663,7 +682,7 @@ async function saveAttendance(db, user, body) {
   await ensureAttendanceAuditSchema(db);
   const { value: day, sunday } = validDay(body.date);
   if (sunday) fail("Sunday is report-only. Select a teaching day.");
-  if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10) && !(await attendancePolicy(db,"teacher_previous_attendance",false))) {
+  if (user.role === "teacher" && day !== dayInPakistan().slice(0, 10) && !(await teacherAttendancePolicy(db,user,"teacher_previous_attendance",false))) {
     fail("Teachers can submit and correct attendance for today only.", 403);
   }
   if (day > dayInPakistan().slice(0,10)) fail("Attendance cannot be submitted for a future date.");
@@ -672,6 +691,7 @@ async function saveAttendance(db, user, body) {
   const leaves=(await bind(db,"SELECT l.student_id AS studentId FROM sfa_portal_student_leaves l JOIN sfa_students s ON s.id=l.student_id WHERE l.day=? AND s.teacher_id=?",day,teacher.id).all()).results;
   const leaveIds=new Set(leaves.map(row=>row.studentId));
   const existing = await bind(db, "SELECT marks_json FROM sfa_submissions WHERE day=? AND teacher_id=?", day, teacher.id).first();
+  if(user.role==="teacher"&&existing&&!(await teacherAttendancePolicy(db,user,"teacher_today_attendance_edit",true)))fail("The owner has disabled correcting today's saved attendance.",403);
   if (!existing && !teacher.active) fail("This teacher is inactive.", 409);
   if (existing && !["owner", "teacher"].includes(user.role)) fail("This list has already been submitted. Ask the owner to correct it.", 409);
   if (!Array.isArray(body.marks) || body.marks.length === 0 || body.marks.length > 1000) fail("Add one mark for every student.");
@@ -679,7 +699,7 @@ async function saveAttendance(db, user, body) {
   for (const row of body.marks) {
     if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string" ||
         (row[1] !== "P" && row[1] !== "A" && row[1] !== "L") || marks.has(row[0])) fail("Each student needs one present, absent or owner-assigned leave status.");
-    if(leaveIds.has(row[0])!== (row[1]==="L"))fail(leaveIds.has(row[0])?"A student on owner-assigned leave cannot be marked present or absent.":"Only the owner can assign a leave status.",403);
+    if(user.role!=="owner"&&leaveIds.has(row[0])!== (row[1]==="L"))fail(leaveIds.has(row[0])?"A student on owner-assigned leave cannot be marked present or absent.":"Only the owner can assign a leave status.",403);
     marks.set(row[0], row[1]);
   }
 
@@ -706,11 +726,29 @@ async function saveAttendance(db, user, body) {
         WHERE s.id IS NULL)
       ON CONFLICT(day,teacher_id) DO NOTHING`,
     day, teacher.id, records, Number(user.role === "helper"), day, teacher.id, teacher.id, ids.length, records, teacher.id);
-  const [saved] = await db.batch([
-    change,
-    bind(db, `INSERT INTO sfa_portal_attendance_audit(day,teacher_id,username,action,previous_marks_json,new_marks_json)
-      SELECT ?,?,?,?,?,? WHERE changes()>0`, day, teacher.id, user.username || user.name, action, existing?.marks_json||null, records)
-  ]);
+  const statements=[];
+  if(user.role==="owner")for(const id of ids){
+    const nextMark=marks.get(id),hadLeave=leaveIds.has(id);
+    if(nextMark==="L"&&!hadLeave){
+      statements.push(
+        bind(db,`INSERT INTO sfa_portal_student_leaves(day,student_id,reason,changed_by)
+          SELECT ?,id,'',? FROM sfa_students WHERE id=? AND active=1
+          ON CONFLICT(day,student_id) DO NOTHING`,day,user.username||user.name,id),
+        bind(db,`INSERT INTO sfa_portal_leave_audit(day,student_id,student_name,action,reason,changed_by)
+          SELECT ?,id,name,'set','',? FROM sfa_students WHERE id=? AND active=1 AND changes()>0`,day,id,user.username||user.name,id)
+      );
+    }else if(nextMark!=="L"&&hadLeave){
+      statements.push(
+        bind(db,`INSERT INTO sfa_portal_leave_audit(day,student_id,student_name,action,reason,changed_by)
+          SELECT l.day,l.student_id,s.name,'remove',l.reason,? FROM sfa_portal_student_leaves l JOIN sfa_students s ON s.id=l.student_id
+          WHERE l.day=? AND l.student_id=?`,user.username||user.name,day,id),
+        bind(db,"DELETE FROM sfa_portal_student_leaves WHERE day=? AND student_id=?",day,id)
+      );
+    }
+  }
+  statements.push(change,bind(db, `INSERT INTO sfa_portal_attendance_audit(day,teacher_id,username,action,previous_marks_json,new_marks_json)
+      SELECT ?,?,?,?,?,? WHERE changes()>0`, day, teacher.id, user.username || user.name, action, existing?.marks_json||null, records));
+  const [saved] = await db.batch(statements);
   if (!saved.meta.changes) fail("This list changed while you were editing. Reload and try again.", 409);
   return {
     saved: true,
@@ -789,10 +827,23 @@ async function reports(env, params) {
   const from = validDay(params.get("from"), "Start date");
   const to = validDay(params.get("to"), "End date");
   if (to.time < from.time) fail("End date must be on or after the start date.");
+  if (to.time-from.time>5*366*86_400_000) fail("Choose a date range of five years or less.");
   const student = params.get("studentId") || "";
   const className = params.get("className") || "";
   const teacher = params.get("teacherId") || "";
-  const results = await bind(db, `
+  const pageValue=Number(params.get("page")||1),missingPageValue=Number(params.get("missingPage")||1),pageSize=10;
+  if(!Number.isSafeInteger(pageValue)||pageValue<1||pageValue>100000||!Number.isSafeInteger(missingPageValue)||missingPageValue<1||missingPageValue>100000)fail("Choose a valid report page.");
+  const where=`a.day BETWEEN ? AND ? AND COALESCE(strftime('%w',a.day),'0')<>'0'
+      AND (?='' OR json_extract(m.value,'$[0]')=?)
+      AND (?='' OR COALESCE(snap.class_name,s.class_name)=? COLLATE NOCASE)
+      AND (?='' OR a.teacher_id=?)
+      AND NOT EXISTS (SELECT 1 FROM sfa_day_controls c WHERE c.day=a.day AND c.target='*' AND c.enabled=1)`;
+  const values=[from.value,to.value,student,student,className,className,teacher,teacher];
+  const [count,results,totals] = await Promise.all([bind(db, `
+    SELECT COUNT(*) AS total FROM sfa_submissions a CROSS JOIN json_each(a.marks_json) m
+    LEFT JOIN sfa_students s ON s.id=json_extract(m.value,'$[0]')
+    LEFT JOIN sfa_portal_roster_snapshot snap ON snap.day=a.day AND snap.teacher_id=a.teacher_id AND snap.student_id=json_extract(m.value,'$[0]')
+    WHERE ${where}`,...values).first(),bind(db, `
     SELECT a.day AS date, json_extract(m.value,'$[0]') AS studentId,
     COALESCE(snap.student_name,s.name) AS studentName, COALESCE(snap.class_name,s.class_name) AS className,
     a.teacher_id AS teacherId, COALESCE(snap.teacher_name,t.name) AS teacherName,
@@ -801,14 +852,20 @@ async function reports(env, params) {
     LEFT JOIN sfa_students s ON s.id=json_extract(m.value,'$[0]')
     LEFT JOIN sfa_portal_roster_snapshot snap ON snap.day=a.day AND snap.teacher_id=a.teacher_id
       AND snap.student_id=json_extract(m.value,'$[0]')
-    WHERE a.day BETWEEN ? AND ? AND COALESCE(strftime('%w',a.day),'0')<>'0'
-      AND (?='' OR json_extract(m.value,'$[0]')=?)
-      AND (?='' OR COALESCE(snap.class_name,s.class_name)=? COLLATE NOCASE)
-      AND (?='' OR a.teacher_id=?)
-      AND NOT EXISTS (SELECT 1 FROM sfa_day_controls c WHERE c.day=a.day AND c.target='*' AND c.enabled=1)
-    ORDER BY a.day DESC,teacherName COLLATE NOCASE,className COLLATE NOCASE,studentName COLLATE NOCASE`,
-    from.value, to.value, student, student, className, className, teacher, teacher).all();
-  const data = { rows: results.results };
+    WHERE ${where}
+    ORDER BY a.day DESC,teacherName COLLATE NOCASE,className COLLATE NOCASE,studentName COLLATE NOCASE
+    LIMIT ? OFFSET ?`,...values,pageSize,(pageValue-1)*pageSize).all(),bind(db,`
+    SELECT json_extract(m.value,'$[0]') AS studentId,COALESCE(snap.student_name,s.name,'Former student') AS studentName,
+      COALESCE(snap.class_name,s.class_name,'Former class') AS className,COALESCE(snap.teacher_name,t.name,'Former teacher') AS teacherName,
+      SUM(CASE WHEN json_extract(m.value,'$[1]')='P' THEN 1 ELSE 0 END) AS present,
+      SUM(CASE WHEN json_extract(m.value,'$[1]')='A' THEN 1 ELSE 0 END) AS absent,
+      SUM(CASE WHEN json_extract(m.value,'$[1]')='L' THEN 1 ELSE 0 END) AS leaveCount
+    FROM sfa_submissions a JOIN sfa_teachers t ON t.id=a.teacher_id CROSS JOIN json_each(a.marks_json) m
+    LEFT JOIN sfa_students s ON s.id=json_extract(m.value,'$[0]')
+    LEFT JOIN sfa_portal_roster_snapshot snap ON snap.day=a.day AND snap.teacher_id=a.teacher_id AND snap.student_id=json_extract(m.value,'$[0]')
+    WHERE ${where} GROUP BY studentId,studentName,className,teacherName ORDER BY className COLLATE NOCASE,studentName COLLATE NOCASE`,...values).all()]);
+  const data = {rows:results.results,page:pageValue,pageSize,total:Number(count.total||0),pages:Math.max(1,Math.ceil(Number(count.total||0)/pageSize)),
+    totalsByStudent:totals.results};
   if (!student && !className) {
     const current = dayInPakistan();
     const today = current.slice(0,10);
@@ -821,14 +878,24 @@ async function reports(env, params) {
       WITH RECURSIVE days(day) AS (
         VALUES(?) UNION ALL SELECT date(day,'+1 day') FROM days WHERE day<?
       )
-      SELECT d.day AS date,t.name AS teacherName FROM days d CROSS JOIN sfa_teachers t
+      SELECT d.day AS date,t.id AS teacherId,t.name AS teacherName,
+        (SELECT COUNT(*) FROM sfa_students x WHERE x.teacher_id=t.id AND x.active=1
+          AND NOT EXISTS (SELECT 1 FROM sfa_portal_student_leaves l WHERE l.day=d.day AND l.student_id=x.id)) AS studentCount
+      FROM days d CROSS JOIN sfa_teachers t
       WHERE strftime('%w',d.day)<>'0' AND t.active=1 AND (?='' OR t.id=?)
-        AND EXISTS (SELECT 1 FROM sfa_students s WHERE s.teacher_id=t.id AND s.active=1
-          AND NOT EXISTS (SELECT 1 FROM sfa_portal_student_leaves l WHERE l.day=d.day AND l.student_id=s.id))
+        AND EXISTS (SELECT 1 FROM sfa_students enrolled WHERE enrolled.teacher_id=t.id AND enrolled.active=1
+          AND NOT EXISTS (SELECT 1 FROM sfa_portal_student_leaves l WHERE l.day=d.day AND l.student_id=enrolled.id))
         AND NOT EXISTS (SELECT 1 FROM sfa_day_controls c WHERE c.day=d.day AND c.target='*' AND c.enabled=1)
         AND NOT EXISTS (SELECT 1 FROM sfa_submissions a WHERE a.day=d.day AND a.teacher_id=t.id)
-      ORDER BY d.day DESC,t.name COLLATE NOCASE`, start, end, teacher, teacher).all();
-    data.missing = missing ? missing.results : [];
+      GROUP BY d.day,t.id,t.name ORDER BY d.day DESC,t.name COLLATE NOCASE LIMIT ? OFFSET ?`, start, end, teacher, teacher,pageSize,(missingPageValue-1)*pageSize).all();
+    const missingTotal=start<=end?await bind(db,`WITH RECURSIVE days(day) AS (
+      VALUES(?) UNION ALL SELECT date(day,'+1 day') FROM days WHERE day<?
+      ) SELECT COUNT(*) AS total FROM days d CROSS JOIN sfa_teachers t WHERE strftime('%w',d.day)<>'0' AND t.active=1 AND (?='' OR t.id=?)
+      AND EXISTS (SELECT 1 FROM sfa_students enrolled WHERE enrolled.teacher_id=t.id AND enrolled.active=1 AND NOT EXISTS
+        (SELECT 1 FROM sfa_portal_student_leaves l WHERE l.day=d.day AND l.student_id=enrolled.id))
+      AND NOT EXISTS (SELECT 1 FROM sfa_day_controls c WHERE c.day=d.day AND c.target='*' AND c.enabled=1)
+      AND NOT EXISTS (SELECT 1 FROM sfa_submissions a WHERE a.day=d.day AND a.teacher_id=t.id)`,start,end,teacher,teacher).first():{total:0};
+    data.missing=missing?missing.results:[];data.missingPage=missingPageValue;data.missingPageSize=pageSize;data.missingTotal=Number(missingTotal.total||0);data.missingPages=Math.max(1,Math.ceil(data.missingTotal/pageSize));
   }
   return data;
 }
