@@ -49,6 +49,7 @@ node --check worker/dist/index.mjs
 node scripts/check-public-safety.mjs
 node scripts/test-academics.mjs
 node scripts/test-notification-config.mjs
+node scripts/test-report-pages.mjs
 ```
 
 The Pages output is in `dist/`. The generated Worker bundle is in `worker/dist/`. Neither is committed; GitHub Actions rebuilds them from the tracked source.
