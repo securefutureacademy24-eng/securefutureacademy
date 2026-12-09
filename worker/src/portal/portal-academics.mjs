@@ -1,4 +1,5 @@
-const eligibleClasses = ["Pre 9th", "9th", "10th", "11th", "12th", "Extra"];
+const eligibleClasses = ["Pre 9th", "9th", "10th", "11th", "12th"];
+const subjectClasses = [...eligibleClasses, "Extra"];
 const classes = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
 let schemaPromise;
 
@@ -151,7 +152,7 @@ async function getTests(db, url, user) {
   if (date && className && subjectId) {
     validDate(date);
     if(user.role==="teacher"&&date<pakistanToday()&&!(await policyEnabled(db,"teacher_previous_tests",true))) academicFail("The owner has disabled entering marks for previous dates.",403);
-    if (!eligibleClasses.includes(className)) academicFail("Tests are limited to Pre 9th, 9th, 10th, 11th, 12th and Extra.");
+    if (!eligibleClasses.includes(className)) academicFail("Tests are limited to Pre 9th, 9th, 10th, 11th and 12th.");
     students = await testRoster(db, className, subjectId);
     test = await academicBind(db, `SELECT t.*,s.name AS subject_name FROM sfa_portal_tests t
       JOIN sfa_portal_subjects s ON s.id=t.subject_id WHERE t.test_date=? AND t.class_name=? AND t.subject_id=?`, date,className,subjectId).first();
@@ -231,7 +232,7 @@ async function saveTest(db,user,body) {
   const testDate=validDate(body.date);
   if(user.role==="teacher"&&testDate<pakistanToday()&&!(await policyEnabled(db,"teacher_previous_tests",true))) academicFail("The owner has disabled entering marks for previous dates.",403);
   const className=body.className;
-  if (!eligibleClasses.includes(className)) academicFail("Tests are limited to Pre 9th, 9th, 10th, 11th, 12th and Extra.");
+  if (!eligibleClasses.includes(className)) academicFail("Tests are limited to Pre 9th, 9th, 10th, 11th and 12th.");
   const subject=await academicBind(db,"SELECT id,name FROM sfa_portal_subjects WHERE id=? AND active=1",body.subjectId).first();
   if(!subject) academicFail("Choose an active subject.");
   const total=Number(body.totalMarks);
@@ -359,7 +360,7 @@ async function ownerSettings(db, method, body, user) {
     if(typeof body.studentId!=="string"||!Array.isArray(body.subjectIds)||body.subjectIds.length>100) academicFail("Student subject selection is invalid.");
     const student=await academicBind(db,"SELECT id,class_name AS className FROM sfa_students WHERE id=?",body.studentId).first();
     if(!student) academicFail("Student not found.",404);
-    if(!eligibleClasses.includes(student.className)) academicFail("Test subjects can only be assigned to Extra and Pre 9th through 12th students.");
+    if(!subjectClasses.includes(student.className)) academicFail("Test subjects can only be assigned to Extra and Pre 9th through 12th students.");
     const ids=[...new Set(body.subjectIds)];
     if(ids.some(id=>typeof id!=="string")) academicFail("Select valid subjects.");
     const allowed=await academicBind(db,`SELECT id FROM sfa_portal_subjects WHERE active=1 AND id IN (${ids.map(()=>"?").join(",")||"NULL"})`,...ids).all();

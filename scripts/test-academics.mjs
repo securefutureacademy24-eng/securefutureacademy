@@ -10,15 +10,16 @@ const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import
 const testPhone = "+92" + "300" + "000" + "001";
 const studentTestPhone = "+92" + "333" + "111" + "2222";
 const guardianTestPhone = "+92" + "333" + "444" + "5555";
-assert.match(portalHtml,/testStudents=students\.filter\(student=>testClassNames\.includes\(student\.className\)\)/,"test subject enrollment is limited to approved test-session classes");
+assert.match(portalHtml,/const testClassNames=\["Pre 9th","9th","10th","11th","12th"\]/,"test sessions are limited to Pre 9th through 12th");
+assert.match(portalHtml,/const subjectEnrollmentClasses=\[\.\.\.testClassNames,"Extra"\]/,"Extra students can still keep individual subject lists");
 assert.match(portalHtml,/studentAccounts=.*?students\.map\(student=>/s,"the owner has a separate student-account list covering every class");
 assert.match(portalHtml,/aria-label":"Search student accounts"/,"owner can search student accounts by name or username");
 assert.match(portalHtml,/aria-label":"Search test-session students"/,"owner can search test enrollment by student or subject");
 assert.doesNotMatch(portalHtml,/usernameField\(teacher\?\.username,\s*\{\s*readonly:\s*Boolean\(teacher\?\.username\)/,"teacher usernames are editable after sign-in creation");
-assert.match(portalHtml,/Remove sign-in/,"owner can remove staff sign-ins without deleting staff history");
+assert.match(portalHtml,/Delete credentials/,"owner can clearly delete staff and student credentials without deleting profile history");
 assert.match(portalHtml,/async function renderProfile\(\)/,"teachers and students have a profile completion page");
 assert.match(portalHtml,/Profile requests waiting for review/,"owner dashboard includes a profile review queue");
-assert.match(portalHtml,/async function renderAnnouncements\(\)/,"portal has a staff and student announcement screen");
+assert.match(portalHtml,/async function renderAnnouncements\(/,"portal has a staff and student announcement screen");
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
@@ -55,9 +56,17 @@ db.exec(`CREATE TABLE sfa_teachers(id TEXT PRIMARY KEY,name TEXT,phone TEXT,acti
   CREATE TABLE sfa_outbound(message_key TEXT PRIMARY KEY,status TEXT NOT NULL);
   CREATE TABLE sfa_guardians(student_id TEXT PRIMARY KEY,phone TEXT NOT NULL,approved_phone TEXT);
   CREATE TABLE sfa_portal_student_profiles(student_id TEXT PRIMARY KEY,student_phone TEXT,guardian_name TEXT);`);
+db.exec(`CREATE TABLE sfa_portal_finance_entries(
+  id TEXT PRIMARY KEY,entry_date TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('fee_charge','fee_payment','expense')),
+  student_id TEXT REFERENCES sfa_students(id),category TEXT NOT NULL DEFAULT '',description TEXT NOT NULL,
+  amount_minor INTEGER NOT NULL CHECK(amount_minor>0),reference TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,void_reason TEXT NOT NULL DEFAULT '',voided_by TEXT,voided_at TEXT
+);
+CREATE TABLE sfa_portal_finance_audit(id INTEGER PRIMARY KEY,entry_id TEXT NOT NULL,action TEXT NOT NULL,old_json TEXT NOT NULL,new_json TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
 db.prepare("INSERT INTO sfa_teachers VALUES(?,?,?,1),(?,?,?,1)").bind("t1","Teacher One",testPhone,"t2","Teacher Two","+92"+"300"+"000"+"002").run();
-db.prepare("INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1),('s3','Student Other Subject','9th','t1',1),('s4','Student Lower Class','8','t1',1)").run();
-const env={DB:db,SFA_OWNER_PASSWORD:"original-owner-password"};
+db.prepare("INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1),('s3','Student Other Subject','9th','t1',1),('s4','Student Lower Class','8','t1',1),('s5','Extra Student','Extra','t2',1)").run();
+const env={DB:db,SFA_OWNER_PASSWORD:"original-owner-password",SFA_OWNER_RECOVERY_CODE:"test-only-recovery-code-with-more-than-24-characters"};
 db.rejectExec=true;
 const ownerLogin=await handlePortalAuth(new Request("https://portal.test/portal/api/login",{
   method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username:"owner",password:"original-owner-password"})
@@ -184,6 +193,10 @@ const subject=(await call("owner")).data.subjects[0];
 for(const studentId of ["s1","s2"]) assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId,subjectIds:[subject.id]})).status,200);
 await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s3",subjectIds:[]});
 assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s4",subjectIds:[subject.id]})).status,400,"the API prevents non-test-session students from receiving test subjects");
+assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s5",subjectIds:[subject.id]})).status,200,"Extra students can retain individual subject lists");
+assert.equal((await call("tests?date="+date+"&className=Extra&subjectId="+subject.id)).status,400,"Extra students are excluded from test-mark entry");
+assert.equal((await call("tests","PUT",undefined,{date,className:"Extra",subjectId:subject.id,totalMarks:50,marks:[]})).status,400,"the server blocks test records for Extra students");
+assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=Extra")).status,400,"Extra class test reports are excluded by the server");
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
@@ -295,6 +308,10 @@ studentNotices=await profileCall("announcements","GET",student);
 assert.equal(studentNotices.data.announcements.find(item=>item.id===classNotice.data.id).isRead,1,"announcement read state is stored for the individual account");
 const adminNotices=await profileCall("announcements","GET",{role:"owner",username:"owner"});
 assert.equal(adminNotices.data.announcements.find(item=>item.id===classNotice.data.id).readCount,1,"owner can see announcement read counts");
+for(let index=0;index<50;index++)db.sqlite.prepare("INSERT INTO sfa_portal_announcements(id,title,body,audience,class_name,starts_on,active,created_by,updated_by) VALUES(?,?,?,'all','*',?,0,'owner','owner')").run("notice-page-"+index,"Archived notice "+index,"Old notice",pakistanToday);
+const noticePage=await profileCall("announcements?page=2","GET",{role:"owner",username:"owner"});
+assert.equal(noticePage.data.page,2,"owner announcement history is paginated");
+assert.equal(noticePage.data.announcements.length,5,"announcement pages return no more than fifty records");
 const archivedNotice=await announcementSave({role:"owner",username:"owner"},{action:"save",id:allNotice.data.id,title:"Academy notice",body:"Portal notice for Academy notice",audience:"all",className:"*",startsOn:pakistanToday,endsOn:"",active:false});
 assert.equal(archivedNotice.status,200,"owner can archive an announcement without erasing read history");
 assert.ok(!(await profileCall("announcements","GET",student)).data.announcements.some(item=>item.id===allNotice.data.id));
@@ -388,10 +405,17 @@ assert.equal((await learningCall("learning","PUT",undefined,{action:"deleteTab",
 assert.equal((await learningCall("messages","POST",student,{text:"Please share tomorrow's homework."})).status,200,"student can message the owner");
 const ownerThreads=await learningCall("conversations","GET");
 assert.equal(ownerThreads.data.conversations[0].studentId,"s1","owner can see the student inbox");
+assert.equal(ownerThreads.data.total,1,"the owner inbox includes a total for its paginated conversation list");
 assert.equal((await learningCall("messages?studentId=s2","GET",{role:"student",username:"student.one",studentId:"s1"})).status,403,"student cannot open another student's conversation");
 assert.equal((await learningCall("messages","POST",undefined,{studentId:"s1",text:"We will share the notes."})).status,200,"owner can reply to the student");
 const ownThread=await learningCall("messages","GET",student);
 assert.equal(ownThread.data.messages.length,2,"student sees the private owner reply and their sent message");
+for(let index=0;index<105;index++)db.prepare("INSERT INTO sfa_portal_messages(id,student_id,sender_role,sender_username,message_text) VALUES(?,?,?,?,?)").bind("bulk-message-"+String(index).padStart(3,"0"),"s1","owner","owner","Older conversation message").run();
+const latestMessages=await learningCall("messages?page=1","GET",student);
+const olderMessages=await learningCall("messages?page=2","GET",student);
+assert.equal(latestMessages.data.messages.length,100,"long student conversations are paginated in bounded batches");
+assert.equal(latestMessages.data.total,107);
+assert.equal(olderMessages.data.messages.length,7,"students can page back through older conversation messages");
 await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"learning",enabled:false});
 assert.equal((await learningCall("learning","GET",student)).status,403,"owner's checkbox blocks the learning page at the API");
 await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"learning",enabled:true});
@@ -436,7 +460,9 @@ assert.equal((await financeCall("", "GET", student)).status,403,"finance records
 assert.equal((await financeCall("","PUT",teacher,{action:"save",entryDate:pakistanToday,kind:"expense",description:"Blocked",amount:"1"})).status,403,"staff cannot create or edit finance records");
 assert.equal((await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"expense",description:"Invalid amount",amount:"10000001"})).status,400,"finance amount limits are validated by the server");
 assert.equal((await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"expense",description:"Invalid precision",amount:"2.345"})).status,400,"finance values reject unrepresentable fractions of a paisa");
-const feeCharge=await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"fee_charge",studentId:"s1",description:"December tuition",amount:"1000",category:"Tuition",reference:"INV-01"});
+assert.ok(db.prepare("PRAGMA table_info(sfa_portal_finance_entries)").all().results.some(column=>column.name==="due_date"),"finance migration adds deadlines to existing databases safely");
+assert.equal((await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"fee_charge",studentId:"s1",description:"Missing deadline",amount:"1000"})).status,400,"fee charges require an owner-entered deadline");
+const feeCharge=await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"fee_charge",studentId:"s1",dueDate:pakistanToday,description:"December tuition",amount:"1000",category:"Tuition",reference:"INV-01"});
 const feePayment=await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"fee_payment",studentId:"s1",description:"Tuition received",amount:"400.50",reference:"RCPT-01"});
 const expense=await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"expense",description:"Classroom stationery",amount:"25.25",category:"Supplies"});
 assert.deepEqual([feeCharge.status,feePayment.status,expense.status],[200,200,200],"owner can create fee, payment, and expense entries");
@@ -446,16 +472,34 @@ assert.equal(finance.data.summary.received,40050);
 assert.equal(finance.data.summary.outstanding,59950);
 assert.equal(finance.data.summary.expenses,2525);
 assert.equal(finance.data.summary.net,37525);
+assert.equal(finance.data.academy.activeStudents,5,"finance dashboard includes active academy counts");
+assert.equal(finance.data.academy.activeTeachers,2);
+assert.equal(finance.data.academy.classes.find(item=>item.className==="9th").count,3,"owner can see active student strength by class");
+assert.equal(finance.data.allTime.charged,100000,"the second finance dashboard reports lifetime totals independent of date filters");
+const dueSoonCharge=await financeCall("","PUT",undefined,{action:"save",entryDate:pakistanToday,kind:"fee_charge",studentId:"s2",dueDate:shiftDay(pakistanToday,3),description:"Upcoming tuition",amount:"500"});
+assert.equal(dueSoonCharge.status,200,"owner can record a student fee with a future deadline");
+finance=await financeCall("?from="+pakistanToday+"&to="+pakistanToday);
+assert.ok(finance.data.reminders.entries.some(item=>item.studentId==="s2"&&item.nextDueDate===shiftDay(pakistanToday,3)&&item.dueSoonMinor>0),"fees due within seven days appear in the owner reminders");
 assert.equal((await financeCall("?className=9th&search=Student%20One")).data.total,2,"finance lists can filter a student's account and class");
 assert.equal((await financeCall("?search=s1%27%20OR%201%3D1%20--")).data.total,0,"SQL-shaped finance filters are escaped and bound as text");
-assert.equal((await financeCall("","PUT",undefined,{action:"save",id:feeCharge.data.id,entryDate:pakistanToday,kind:"fee_charge",studentId:"s1",description:"December tuition revised",amount:"1100",category:"Tuition",reference:"INV-01"})).status,200,"owner can edit an existing finance entry");
+assert.equal((await financeCall("","PUT",undefined,{action:"save",id:feeCharge.data.id,entryDate:pakistanToday,kind:"fee_charge",studentId:"s1",dueDate:shiftDay(pakistanToday,-1),description:"December tuition revised",amount:"1100",category:"Tuition",reference:"INV-01"})).status,200,"owner can edit an existing finance entry and deadline");
+assert.equal((await financeCall("?from="+pakistanToday+"&to="+pakistanToday)).data.reminders.entries.filter(item=>item.overdueMinor>0).length,1,"overdue fee deadlines appear in the owner reminders");
+assert.equal((await financeCall("?from="+pakistanToday+"&to="+pakistanToday)).data.reminders.entries.find(item=>item.overdueMinor>0).earliestOverdueDate,shiftDay(pakistanToday,-1));
 assert.equal((await financeCall("?auditId="+encodeURIComponent(feeCharge.data.id))).data.audit.length,2,"finance creation and edits keep an audit record");
 assert.equal((await financeCall("","PUT",undefined,{action:"void",id:feePayment.data.id,reason:"Duplicate receipt entry"})).status,200,"owner can void a mistaken entry with a reason");
 finance=await financeCall("?from="+pakistanToday+"&to="+pakistanToday);
 assert.equal(finance.data.summary.received,0,"voided entries are removed from active totals");
-assert.equal((await financeCall("?auditId="+encodeURIComponent(feePayment.data.id))).data.audit[0].action,"void","voids remain visible in the record audit history");
+assert.equal(finance.data.entries.some(item=>item.id===feePayment.data.id),false,"voided entries stay out of the default finance list");
+const voidedFinance=await financeCall("?from="+pakistanToday+"&to="+pakistanToday+"&includeVoided=1");
+assert.equal(voidedFinance.data.entries.find(item=>item.id===feePayment.data.id)?.active,0,"owner can include voided rows and see their status");
+assert.equal(voidedFinance.data.summary.received,0,"including voided rows never changes active totals");
+assert.equal((await financeCall("","PUT",undefined,{action:"restore",id:feePayment.data.id})).status,200,"owner can restore a voided finance entry");
+finance=await financeCall("?from="+pakistanToday+"&to="+pakistanToday);
+assert.equal(finance.data.summary.received,40050,"restoring a receipt returns it to active totals");
+assert.equal(finance.data.entries.some(item=>item.id===feePayment.data.id),true,"restored entries return to the default finance list");
+assert.deepEqual((await financeCall("?auditId="+encodeURIComponent(feePayment.data.id))).data.audit.map(item=>item.action),["restore","void","create"],"void and restore operations remain visible in the record audit history");
 for(let index=0;index<52;index++)db.sqlite.prepare(`INSERT INTO sfa_portal_finance_entries(id,entry_date,kind,category,description,amount_minor,created_by,updated_by) VALUES(?,?,'expense','test','Pagination test',100,'owner','owner')`).run("finance-page-"+index,pakistanToday);
-assert.equal((await financeCall("?from="+pakistanToday+"&to="+pakistanToday+"&page=2")).data.entries.length,4,"finance records are paginated after 50 rows");
+assert.equal((await financeCall("?from="+pakistanToday+"&to="+pakistanToday+"&page=2")).data.entries.length,6,"finance records are paginated after 50 rows");
 
 assert.equal((await call("tests","PUT",teacher,{date,className:"8",subjectId:subject.id,totalMarks:50,marks:[]})).status,400,"non-test-session class is rejected server-side");
 assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",60],["s2",37]]})).status,400,"marks above total are rejected server-side");
@@ -468,6 +512,18 @@ const login=async password=>handlePortalAuth(new Request("https://portal.test/po
 }),env,async()=>new Response("{}"));
 assert.equal((await login("original-owner-password")).status,401,"old password is no longer valid after change");
 assert.equal((await login("new-owner-passphrase")).status,200,"owner can sign in with the changed password");
+const recoverySession=await login("new-owner-passphrase");
+const recoveryCookie=recoverySession.headers.get("Set-Cookie").split(";")[0];
+const recover=async(code,password)=>handlePortalAuth(new Request("https://portal.test/portal/api/owner/password/recover",{
+  method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({recoveryCode:code,newPassword:password})
+}),env,async()=>new Response("{}"));
+assert.equal((await recover("wrong-recovery-code","recovered-owner-passphrase")).status,401,"owner recovery rejects an incorrect code");
+assert.equal((await recover(env.SFA_OWNER_RECOVERY_CODE,"recovered-owner-passphrase")).status,200,"owner can recover access with a configured one-time code");
+const revokedOwnerSession=await handlePortalAuth(new Request("https://portal.test/portal/api/session",{headers:{cookie:recoveryCookie}}),env,async()=>new Response("{}"));
+assert.equal((await revokedOwnerSession.json()).user,null,"password recovery revokes all existing owner sessions");
+assert.equal((await recover(env.SFA_OWNER_RECOVERY_CODE,"another-owner-passphrase")).status,401,"a recovery code can only be used once");
+assert.equal((await login("new-owner-passphrase")).status,401,"the previous owner password is invalid after recovery");
+assert.equal((await login("recovered-owner-passphrase")).status,200,"owner can sign in with the recovered password");
 
 const {handlePortalAcademics: failingAcademicHandler}=await import("../worker/src/portal/portal-academics.mjs?failure-case");
 const logged=[];

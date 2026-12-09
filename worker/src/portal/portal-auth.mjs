@@ -7,6 +7,7 @@ const portalIterations = 100000;
 const portalSecretMinimum = 7;
 let ownerCredentialSchema;
 let studentCredentialSchema;
+let ownerRecoverySchema;
 
 function portalJson(value, status = 200, extraHeaders = {}) {
   return Response.json(value, {
@@ -194,6 +195,33 @@ export async function changeOwnerPassword(env, body) {
   ]);
 }
 
+export async function recoverOwnerPassword(request, env, body) {
+  const recoveryCode=typeof body?.recoveryCode==="string"?body.recoveryCode:"";
+  const next=typeof body?.newPassword==="string"?body.newPassword:"";
+  if(typeof env.SFA_OWNER_RECOVERY_CODE!=="string"||env.SFA_OWNER_RECOVERY_CODE.length<24||env.SFA_OWNER_RECOVERY_CODE.length>160)
+    return portalJson({error:"Owner recovery is not configured. Add a one-time recovery code in the Worker secret settings."},503);
+  if(next.length<portalSecretMinimum||next.length>160)return portalJson({error:"Use a new password with 7–160 characters."},400);
+  const now=Date.now(),ip=request.headers.get("CF-Connecting-IP")||"local",bucket=Math.floor(now/600000);
+  const key=await portalDigest("owner-recovery\n"+ip+"\n"+bucket);
+  await env.DB.prepare("DELETE FROM sfa_portal_attempts WHERE expires_at<=?").bind(now).run();
+  const attempt=await env.DB.prepare("INSERT INTO sfa_portal_attempts(bucket_key,expires_at,attempts) VALUES(?,?,1) ON CONFLICT(bucket_key) DO UPDATE SET attempts=attempts+1 RETURNING attempts")
+    .bind(key,(bucket+1)*600000).first();
+  if(Number(attempt?.attempts||0)>5)return portalJson({error:"Too many recovery attempts. Try again in a few minutes."},429);
+  if(!recoveryCode||recoveryCode.length>160||!equalHex(await portalDigest(recoveryCode),await portalDigest(env.SFA_OWNER_RECOVERY_CODE)))
+    return portalJson({error:"The recovery code is invalid or has already been used."},401);
+  if(!ownerRecoverySchema)ownerRecoverySchema=Promise.resolve().then(()=>env.DB.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_owner_recovery_uses(code_hash TEXT PRIMARY KEY,used_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run()).catch(error=>{ownerRecoverySchema=null;throw error;});
+  await ownerRecoverySchema;
+  const codeHash=await portalDigest(env.SFA_OWNER_RECOVERY_CODE);
+  const claim=await env.DB.prepare("INSERT INTO sfa_portal_owner_recovery_uses(code_hash) VALUES(?) ON CONFLICT(code_hash) DO NOTHING").bind(codeHash).run();
+  if(!claim.meta?.changes)return portalJson({error:"The recovery code is invalid or has already been used."},401);
+  const salt=portalRandom(24),passwordHash=await portalHash(next,salt);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO sfa_portal_owner_credentials(username,salt,password_hash) VALUES('owner',?,?) ON CONFLICT(username) DO UPDATE SET salt=excluded.salt,password_hash=excluded.password_hash,changed_at=CURRENT_TIMESTAMP").bind(salt,passwordHash),
+    env.DB.prepare("DELETE FROM sfa_portal_sessions WHERE username='owner'")
+  ]);
+  return portalJson({reset:true,signInAgain:true},200,{"Set-Cookie":portalSetCookie()});
+}
+
 export async function handlePortalAuth(request, env, handleData) {
   if (!env.DB || typeof env.SFA_OWNER_PASSWORD !== "string" ||
       env.SFA_OWNER_PASSWORD.length < portalSecretMinimum || env.SFA_OWNER_PASSWORD.length > 160) {
@@ -240,6 +268,7 @@ export async function handlePortalAuth(request, env, handleData) {
   }
 
   if (path === "/portal/api/login" && request.method === "POST") return portalLogin(request, env, body);
+  if (path === "/portal/api/owner/password/recover" && request.method === "POST") return recoverOwnerPassword(request,env,body);
   if (path === "/portal/api/logout" && request.method === "POST") {
     const token = portalToken(request);
     if (token) await env.DB.prepare("DELETE FROM sfa_portal_sessions WHERE token_hash=?").bind(await portalDigest(token)).run();

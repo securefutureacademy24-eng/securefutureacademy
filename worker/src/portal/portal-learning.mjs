@@ -225,9 +225,11 @@ async function getLearningFile(db,user,url){
   }
   return new Response(file.data,{headers:fileHeaders(file.name,file.type,file.size)});
 }
-async function conversationList(db,user){
+async function conversationList(db,user,params=new URLSearchParams()){
   if(!owner(user))fail("Only the owner can view all student conversations.",403);
-  const rows=await bind(db,`SELECT s.id AS studentId,s.name,s.class_name AS className,
+  const rawPage=Number(params.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0?rawPage:1;
+  if(page>100000)fail("Choose a lower conversation page.");
+  const [count,rows]=await Promise.all([bind(db,"SELECT COUNT(DISTINCT student_id) AS total FROM sfa_portal_messages").first(),bind(db,`SELECT s.id AS studentId,s.name,s.class_name AS className,
       COUNT(m.id) AS messageCount,
       SUM(CASE WHEN m.sender_role='student' AND m.owner_read_at IS NULL THEN 1 ELSE 0 END) AS unread,
       MAX(m.id) AS lastId,
@@ -235,8 +237,8 @@ async function conversationList(db,user){
       (SELECT file_name FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastFile,
       (SELECT created_at FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastAt
     FROM sfa_students s JOIN sfa_portal_messages m ON m.student_id=s.id
-    GROUP BY s.id ORDER BY lastAt DESC,s.class_name COLLATE NOCASE,s.name COLLATE NOCASE`).all();
-  return {conversations:rows.results.map(row=>({...row,unread:Number(row.unread||0)}))};
+    GROUP BY s.id ORDER BY lastAt DESC,s.class_name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 50 OFFSET ?`,(page-1)*50).all()]);
+  return {page,pageSize:50,total:count.total,pages:Math.max(1,Math.ceil(count.total/50)),conversations:rows.results.map(row=>({...row,unread:Number(row.unread||0)}))};
 }
 async function readThread(db,user,url){
   let studentId;
@@ -252,16 +254,18 @@ async function readThread(db,user,url){
     const requested=url.searchParams.get("studentId");
     if(requested&&requested!==studentId)fail("You can only open your own conversation.",403);
   }
-  const data=await bind(db,`SELECT id,sender_role AS senderRole,sender_username AS senderUsername,message_text AS text,
+  const rawPage=Number(url.searchParams.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0?rawPage:1;
+  if(page>100000)fail("Choose a lower message-history page.");
+  const [count,data]=await Promise.all([bind(db,"SELECT COUNT(*) AS total FROM sfa_portal_messages WHERE student_id=?",studentId).first(),bind(db,`SELECT id,sender_role AS senderRole,sender_username AS senderUsername,message_text AS text,
       file_name AS fileName,file_type AS fileType,file_size AS fileSize,owner_read_at AS ownerReadAt,student_read_at AS studentReadAt,created_at AS createdAt
-    FROM sfa_portal_messages WHERE student_id=? ORDER BY created_at DESC,id DESC LIMIT 100`,studentId).all();
+    FROM sfa_portal_messages WHERE student_id=? ORDER BY created_at DESC,id DESC LIMIT 100 OFFSET ?`,studentId,(page-1)*100).all()]);
   const rows=data.results.reverse();
   if(rows.length){
     const ids=rows.map(row=>row.id),marks=ids.map(()=>"?").join(","),now=new Date().toISOString();
     if(owner(user))await bind(db,`UPDATE sfa_portal_messages SET owner_read_at=? WHERE student_id=? AND sender_role='student' AND owner_read_at IS NULL AND id IN (${marks})`,now,studentId,...ids).run();
     else await bind(db,`UPDATE sfa_portal_messages SET student_read_at=? WHERE student_id=? AND sender_role='owner' AND student_read_at IS NULL AND id IN (${marks})`,now,studentId,...ids).run();
   }
-  return {studentId,messages:rows.map(row=>({...row,fileUrl:row.fileName?"/portal/api/messages/file?id="+encodeURIComponent(row.id):null}))};
+  return {studentId,page,pageSize:100,total:count.total,pages:Math.max(1,Math.ceil(count.total/100)),messages:rows.map(row=>({...row,fileUrl:row.fileName?"/portal/api/messages/file?id="+encodeURIComponent(row.id):null}))};
 }
 async function sendMessage(db,user,body){
   let studentId;
@@ -306,7 +310,7 @@ export async function handlePortalLearning(request,env,user,body={}){
     }
     if(path==="/portal/api/learning/upload"&&method==="POST")return json(await uploadLearning(env.DB,user,body));
     if(path==="/portal/api/learning/file"&&method==="GET")return await getLearningFile(env.DB,user,url);
-    if(path==="/portal/api/conversations"&&method==="GET")return json(await conversationList(env.DB,user));
+    if(path==="/portal/api/conversations"&&method==="GET")return json(await conversationList(env.DB,user,url.searchParams));
     if(path==="/portal/api/messages"&&method==="GET")return json(await readThread(env.DB,user,url));
     if(path==="/portal/api/messages"&&method==="POST")return json(await sendMessage(env.DB,user,body));
     if(path==="/portal/api/messages/file"&&method==="GET")return await getMessageFile(env.DB,user,url);

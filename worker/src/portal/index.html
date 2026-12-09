@@ -51,6 +51,7 @@
     .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;min-width:0}
     .grid-two{display:grid;grid-template-columns:minmax(15rem,.8fr) minmax(0,1.2fr);gap:1rem;align-items:start}
     .finance-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.75rem}
+    .finance-overview-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
     .finance-stat{display:grid;gap:.35rem;align-content:center;min-height:6.2rem}
     .finance-stat strong{font-size:1.15rem;overflow-wrap:anywhere}
     .toolbar,.actions{display:flex;align-items:end;gap:.7rem;flex-wrap:wrap}
@@ -161,6 +162,7 @@
     @media(max-width:39rem){
       .grid-two{grid-template-columns:minmax(0,1fr)}
       .finance-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .finance-overview-counts{grid-template-columns:repeat(2,minmax(0,1fr))}
       .academic-report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
       .academic-report-sheet{padding:24px 18px 90px}
       .top-inner{align-items:flex-start}
@@ -381,6 +383,13 @@
       make("tbody", {}, rows.map(row => make("tr", {}, row.map(cell => make("td", {}, cell ?? "—"))))))));
     }
 
+    function listPager(total,page,pageSize,onPage,label="records"){
+      const pages=Math.max(1,Math.ceil(total/pageSize));
+      return make("div",{class:"actions end list-pager"},make("span",{class:"muted"},total+" "+label+" · page "+page+" of "+pages),
+        button("Previous","small",()=>onPage(Math.max(1,page-1)),{disabled:page<=1}),
+        button("Next","small",()=>onPage(Math.min(pages,page+1)),{disabled:page>=pages}));
+    }
+
     function downloadCsv(filename, headings, rows) {
       const safe = value => {
         let text = String(value ?? "");
@@ -417,11 +426,19 @@
       const status = note();
       if (initialError) showNote(status, initialError, "error");
       const submit = make("button", { type: "submit", class: "button primary" }, "Sign in");
+      const recoveryStatus=note();
+      const recoveryForm=make("form",{class:"card signin stack",hidden:true},make("h2",{},"Recover owner password"),
+        make("p",{class:"muted"},"Use the one-time recovery code stored as Worker secret SFA_OWNER_RECOVERY_CODE in Cloudflare. A successful reset signs out every owner session."),
+        field("One-time recovery code",textInput("recoveryCode","",{autocomplete:"off",required:true})),
+        field("New password",textInput("newPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
+        field("Confirm new password",textInput("confirmPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
+        recoveryStatus,make("button",{type:"submit",class:"button primary"},"Reset owner password"));
+      const recoveryToggle=button("Forgot owner password?","small",()=>{recoveryForm.hidden=!recoveryForm.hidden;});
       const form = make("form", { class: "card signin stack" },
         make("h1", {}, "Attendance portal"),
         field("Username", textInput("username", "", { autocomplete: "username", required: true })),
         field("Password", textInput("password", "", { type: "password", autocomplete: "current-password", required: true })),
-        status, submit);
+        status, submit,recoveryToggle);
       form.addEventListener("submit", async event => {
         event.preventDefault();
         submit.disabled = true;
@@ -443,7 +460,18 @@
           submit.disabled = false;
         }
       });
-      main.replaceChildren(form);
+      recoveryForm.addEventListener("submit",async event=>{
+        event.preventDefault();showNote(recoveryStatus,"");
+        const values=new FormData(recoveryForm),next=String(values.get("newPassword")||"");
+        if(next!==String(values.get("confirmPassword")||"")){showNote(recoveryStatus,"The new password entries do not match.","error");return;}
+        const recoverButton=recoveryForm.querySelector("button[type=submit]");recoverButton.disabled=true;
+        try{
+          await request("/owner/password/recover","POST",{recoveryCode:String(values.get("recoveryCode")||""),newPassword:next});
+          showNote(status,"Owner password reset. Sign in with the new password.","success");recoveryForm.reset();recoveryForm.hidden=true;
+        }catch(error){showNote(recoveryStatus,error.message,"error");}
+        finally{recoverButton.disabled=false;}
+      });
+      main.replaceChildren(form,recoveryForm);
     }
 
     function navigate(view) {
@@ -673,7 +701,7 @@
 
     async function removeStaffSignIn(role, record) {
       const name=role==="teacher"?record.name:record.name;
-      if(!window.confirm(`Remove the sign-in for ${name}? The profile, attendance history and marks will remain. You can create a new sign-in later.`))return;
+      if(!window.confirm(`Delete the portal login credentials for ${name}? This removes the username, password hash and active sessions. The profile, attendance history and marks will remain. You can create a new login later.`))return;
       try{
         await request("/staff-credentials","PUT",{role,teacherId:record.id,username:record.username});
         await refreshRoster();navigate(role==="teacher"?"teachers":"helpers");
@@ -688,7 +716,7 @@
           state.roster.students.filter(student => student.active && student.teacher_id === teacher.id).length,
           activePill(teacher.active), make("div",{class:"actions"},
             button("Edit", "small", () => editTeacher(teacher), { "aria-label": "Edit " + teacher.name }),
-            teacher.username?button("Remove sign-in","small danger",()=>removeStaffSignIn("teacher",teacher)):null)
+            teacher.username?button("Delete credentials","small danger",()=>removeStaffSignIn("teacher",teacher)):null)
         ]), "No teacher profiles yet."));
     }
 
@@ -697,43 +725,52 @@
       const search = textInput("search", "", { type: "search", placeholder: "Search by name or class" });
       if(!isOwner()){
         const rows=make("div",{class:"stack"});
+        const classPages=new Map();
         main.replaceChildren(header("Student directory","Browse all active students by class. Teacher access is read-only and does not show contact details."),
           make("div",{class:"stack"},field("Search students or classes",search),rows));
         function updateDirectory(){
           const term=search.value.trim().toLowerCase();
           const matches=roster.filter(student=>!term||[student.name,student.class_name,teacherName(student.teacher_id)].some(value=>String(value||"").toLowerCase().includes(term)));
           const groups=academyClasses.map(className=>[className,matches.filter(student=>student.class_name===className)]).filter(([,students])=>students.length);
-          rows.replaceChildren(...groups.map(([className,students])=>make("section",{class:"card stack"},make("h2",{},className+" · "+students.length+" students"),
-            table(["Student","Assigned teacher"],students.map(student=>[student.name,teacherName(student.teacher_id)]),"No students in this class."))));
+          rows.replaceChildren(...groups.map(([className,students])=>{
+            const pages=Math.max(1,Math.ceil(students.length/50)),page=Math.min(classPages.get(className)||1,pages);classPages.set(className,page);
+            const section=make("section",{class:"card stack"},make("h2",{},className+" · "+students.length+" students"),
+              table(["Student","Assigned teacher"],students.slice((page-1)*50,page*50).map(student=>[student.name,teacherName(student.teacher_id)]),"No students in this class."),
+              listPager(students.length,page,50,next=>{classPages.set(className,next);updateDirectory();},"students"));
+            return section;
+          }));
           if(!groups.length)rows.replaceChildren(make("div",{class:"card empty"},"No matching students."));
         }
-        search.addEventListener("input",updateDirectory);updateDirectory();return;
+        search.addEventListener("input",()=>{classPages.clear();updateDirectory();});updateDirectory();return;
       }
       const teacher = dropdown("teacherId", teacherOptions(true, "All teachers"));
       const rows = make("div");
       const add = button("Add student", "primary", () => editStudent(), { disabled: !teachersFor().length });
-      let visibleRoster=[];
+      let visibleRoster=[],studentPage=1;
       const exportRecords=button("Download student records CSV","",()=>downloadCsv("Secure-Future-Academy-student-records.csv",
         ["Student ID","Student","Class","Assigned teacher","Student phone","Guardian name","Guardian phone","Guardian number verified","Active"],
         visibleRoster.map(student=>[student.id,student.name,student.class_name,teacherName(student.teacher_id),student.studentPhone,student.guardianName,
           student.guardianPhone,student.guardianApproved?"Yes":"No",student.active?"Yes":"No"])),{disabled:true});
       main.replaceChildren(header("Students", "Manage class assignments and contacts for absence notices.", add,exportRecords),
         make("div", { class: "stack" }, make("div", { class: "toolbar card" }, field("Search students", search), field("Teacher", teacher)), rows));
-      function update() {
+      function update(resetPage=false) {
+        if(resetPage)studentPage=1;
         const term = search.value.trim().toLowerCase();
         const view = roster.filter(student => (!teacher.value || student.teacher_id === teacher.value) &&
           (!term || [student.name, student.class_name].some(value => value.toLowerCase().includes(term))));
+        const pages=Math.max(1,Math.ceil(view.length/50));if(studentPage>pages)studentPage=pages;
         visibleRoster=view;
         exportRecords.disabled=!view.length;
-        rows.replaceChildren(table(["Name", "Class", "Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], view.map(student => [
+        const pageRows=view.slice((studentPage-1)*50,studentPage*50);
+        rows.replaceChildren(table(["Name", "Class", "Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], pageRows.map(student => [
           student.name, student.class_name, teacherName(student.teacher_id), student.guardianPhone || "—",
           student.guardianApproved ? pill("Verified", "good") : pill(student.guardianPhone ? "Unverified" : "No contact"),
           activePill(student.active), button("Edit", "small", () => editStudent(student), { "aria-label": "Edit " + student.name })
-        ]), "No matching students."));
+        ]), "No matching students."),listPager(view.length,studentPage,50,next=>{studentPage=next;update();},"students"));
       }
-      search.addEventListener("input", update);
-      teacher.addEventListener("change", update);
-      update();
+      search.addEventListener("input",()=>update(true));
+      teacher.addEventListener("change",()=>update(true));
+      update(true);
     }
 
     function editStudent(student) {
@@ -771,7 +808,7 @@
         table(["Name", "Username", "Status", "Actions"], byName(state.roster.helpers).map(helper => [
           helper.name, helper.username, activePill(helper.active),
           make("div",{class:"actions"},button("Edit", "small", () => editHelper(helper), { "aria-label": "Edit " + helper.name }),
-            button("Remove sign-in","small danger",()=>removeStaffSignIn("helper",helper)))
+            button("Delete credentials","small danger",()=>removeStaffSignIn("helper",helper)))
         ]), "No helper sign-ins yet."));
     }
 
@@ -862,7 +899,7 @@
       const from = textInput("from", start, {type:"date", max:end, required:true});
       const to = textInput("to", end, {type:"date", max:end, required:true});
       const mode = dropdown("mode", [["individual","Student report"],["class","Whole class report"]], "individual");
-      const className = dropdown("className", ["Pre 9th","9th","10th","11th","12th","Extra"].map(name=>[name,name]));
+      const className = dropdown("className", ["Pre 9th","9th","10th","11th","12th"].map(name=>[name,name]));
       const student = dropdown("studentId", [["","Select student"],...byName(state.roster.students).map(item=>[item.id,item.name+" ("+item.class_name+")"])]);
       const subject = dropdown("subjectId", [["","All subjects"]]);
       const form = make("form",{class:"toolbar card"},field("Report",mode),field("Class",className),field("Student",student),
@@ -1030,7 +1067,7 @@
     function renderTests() {
       const status = note();
       const date = textInput("date", today(), {type:"date", max:today(), required:true});
-      const className = dropdown("className", ["Pre 9th","9th","10th","11th","12th","Extra"].map(item=>[item,item]));
+      const className = dropdown("className", ["Pre 9th","9th","10th","11th","12th"].map(item=>[item,item]));
       const subjectId = dropdown("subjectId", [["","Loading subjects…"]], "");
       const total = textInput("totalMarks", "100", {type:"number", min:"0.01", max:"100000", step:"any", required:true});
       const roster = make("div", {class:"stack"});
@@ -1200,14 +1237,15 @@
       }catch(error){showNote(status,error.message,"error");}
     }
 
-    async function renderThread(container,studentId,isOwnerView,studentName=""){
+    async function renderThread(container,studentId,isOwnerView,studentName="",page=1){
       const status=note(),thread=make("div",{class:"stack"});container.replaceChildren(header(isOwnerView?"Conversation with "+studentName:"Message the owner",isOwnerView?"Private messages between the owner and this student.":"Send a message or attach a file. Owner replies appear here."),status,thread);
       try{
-        const query=isOwnerView?"?studentId="+encodeURIComponent(studentId):"";
-        const result=await request("/messages"+query);
+        const query=new URLSearchParams({page:String(page)});if(isOwnerView)query.set("studentId",studentId);
+        const result=await request("/messages?"+query.toString());
         thread.append(...result.messages.map(item=>make("article",{class:"card stack"},make("div",{class:"actions"},pill(item.senderRole==="owner"?"Academy owner":"You"),make("span",{class:"muted"},displayTimestamp(item.createdAt))),
           item.text&&make("p",{},item.text),item.fileUrl&&make("a",{class:"button",href:item.fileUrl},"Download "+item.fileName))));
         if(!result.messages.length)thread.append(make("div",{class:"card empty"},"No messages yet."));
+        if(result.pages>1)thread.append(make("div",{class:"actions"},button("Newer messages","small",()=>void renderThread(container,studentId,isOwnerView,studentName,Math.max(1,result.page-1)),{disabled:result.page<=1}),make("span",{class:"muted"},"History page "+result.page+" of "+result.pages),button("Older messages","small",()=>void renderThread(container,studentId,isOwnerView,studentName,Math.min(result.pages,result.page+1)),{disabled:result.page>=result.pages})));
         const form=make("form",{class:"card stack"},field("Message",make("textarea",{name:"text",rows:"3",maxlength:"4000",placeholder:"Write a message…"})),
           field("Attach a file (optional)",make("input",{type:"file",name:"file",accept:".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx"})),
           make("p",{class:"muted"},"Files must be 1 MB or smaller."),make("button",{type:"submit",class:"button primary"},"Send message"));
@@ -1217,35 +1255,42 @@
     }
 
     async function renderStudentConversation(){if(isOwner())return renderStudentInbox();await renderThread(main,state.user.studentId,false);}
-    async function renderStudentInbox(){
+    async function renderStudentInbox(page=1){
       const status=note(),list=make("div",{class:"stack"}),thread=make("div",{class:"stack"});
       main.replaceChildren(header("Student conversations","Review and reply to private student conversations. Each student can read only their own thread."),status,make("div",{class:"grid-two"},list,thread));
       try{
-        const result=await request("/conversations");
+        const result=await request("/conversations?page="+page);
         if(!result.conversations.length)list.append(make("div",{class:"card empty"},"No student messages yet."));
         for(const item of result.conversations){
           const open=button(item.name+(item.unread?" · "+item.unread+" unread":""),"",()=>renderThread(thread,item.studentId,true,item.name));
           list.append(make("article",{class:"card stack"},make("strong",{},item.name+" · "+item.className),item.lastMessage&&make("p",{class:"muted"},item.lastMessage),open));
         }
+        list.append(listPager(result.total,result.page,result.pageSize,next=>void renderStudentInbox(next),"student conversations"));
         if(result.conversations.length)await renderThread(thread,result.conversations[0].studentId,true,result.conversations[0].name);
       }catch(error){showNote(status,error.message,"error");}
     }
 
     function formatPKR(minor){return new Intl.NumberFormat("en-PK",{style:"currency",currency:"PKR",minimumFractionDigits:2}).format(Number(minor||0)/100);}
-    function editFinanceEntry(item=null){
+    function editFinanceEntry(item=null,preset={}){
       const students=state.roster.students.filter(student=>student.active).sort((a,b)=>collator.compare(a.name,b.name));
       const kindOptions=[["fee_charge","Fee charge"],["fee_payment","Fee payment"],["expense","Expense"]];
       const studentOptions=[["","Choose a student"],...students.map(student=>[student.id,student.name+" · "+student.class_name])];
+      const kindInput=dropdown("kind",kindOptions,item?.kind||preset.kind||"fee_charge");
+      const dueDateInput=textInput("dueDate",item?.dueDate||preset.dueDate||today(),{type:"date",required:(item?.kind||preset.kind||"fee_charge")==="fee_charge"});
+      const dueDateField=field("Fee deadline (required for a fee charge)",dueDateInput);
+      dueDateField.hidden=kindInput.value!=="fee_charge";
+      kindInput.addEventListener("change",()=>{dueDateField.hidden=kindInput.value!=="fee_charge";dueDateInput.required=kindInput.value==="fee_charge";});
       modal(item?"Edit finance record":"Add finance record",[
-        field("Record type",dropdown("kind",kindOptions,item?.kind||"fee_charge")),
+        field("Record type",kindInput),
         field("Date",textInput("entryDate",item?.entryDate||today(),{type:"date",required:true})),
-        field("Student (required for fee charges and payments)",dropdown("studentId",studentOptions,item?.studentId||"")),
+        field("Student (required for fee charges and payments)",dropdown("studentId",studentOptions,item?.studentId||preset.studentId||"")),
+        dueDateField,
         field("Description",textInput("description",item?.description||"",{required:true,maxlength:"240",placeholder:"e.g. December tuition"})),
         field("Amount (PKR)",textInput("amount",item?(Number(item.amountMinor)/100).toFixed(2):"",{type:"number",min:"0.01",max:"10000000",step:"0.01",required:true})),
         field("Category",textInput("category",item?.category||"",{maxlength:"80",placeholder:"Tuition, stationery, utilities…"})),
         field("Receipt or reference",textInput("reference",item?.reference||"",{maxlength:"100"}))
       ],async form=>{
-        await request("/finance","PUT",{action:"save",...(item?{id:item.id}:{}),kind:value(form,"kind"),entryDate:value(form,"entryDate"),studentId:value(form,"studentId"),description:value(form,"description"),amount:value(form,"amount"),category:value(form,"category"),reference:value(form,"reference")});
+        await request("/finance","PUT",{action:"save",...(item?{id:item.id}:{}),kind:value(form,"kind"),entryDate:value(form,"entryDate"),dueDate:value(form,"dueDate"),studentId:value(form,"studentId"),description:value(form,"description"),amount:value(form,"amount"),category:value(form,"category"),reference:value(form,"reference")});
       });
     }
 
@@ -1253,12 +1298,11 @@
       const status=note(),content=make("div",{class:"stack"});
       main.replaceChildren(header("Finances","Owner-only fee charges, payments, and expenses. Voiding keeps a reason and audit trail.",button("Add record","primary",()=>editFinanceEntry())),status,content);
       const filters=make("form",{class:"toolbar card"});
-      const from=textInput("from",today().slice(0,8)+"01",{type:"date"}),to=textInput("to",today(),{type:"date"}),kind=dropdown("kind",[["","All record types"],["fee_charge","Fee charges"],["fee_payment","Fee payments"],["expense","Expenses"]],""),className=dropdown("className",[["","All classes"],...academyClasses.map(name=>[name,name])],""),search=textInput("search","",{maxlength:"100",placeholder:"Search student, description or receipt"});
-      const formStatus=note();let page=1;
-      filters.append(field("From",from),field("To",to),field("Type",kind),field("Class",className),field("Search",search),make("button",{type:"submit",class:"button"},"Apply filters"));
-      content.append(filters,formStatus);
-      const summary=make("div",{class:"finance-stats"}),results=make("div",{class:"stack"}),historyPane=make("div",{class:"card stack",hidden:true});
-      content.append(summary,results,historyPane);
+      const from=textInput("from",today().slice(0,8)+"01",{type:"date"}),to=textInput("to",today(),{type:"date"}),kind=dropdown("kind",[["","All record types"],["fee_charge","Fee charges"],["fee_payment","Fee payments"],["expense","Expenses"]],""),className=dropdown("className",[["","All classes"],...academyClasses.map(name=>[name,name])],""),search=textInput("search","",{maxlength:"100",placeholder:"Search student, description or receipt"}),includeVoided=make("input",{type:"checkbox",name:"includeVoided"});
+      const formStatus=note();let page=1,reminderPage=1;
+      filters.append(field("From",from),field("To",to),field("Type",kind),field("Class",className),field("Search",search),field("Include voided records",includeVoided),make("button",{type:"submit",class:"button"},"Apply filters"));
+      const lifetimeSummary=make("div",{class:"stack"}),academyOverview=make("div",{class:"stack"}),summary=make("div",{class:"finance-stats"}),dueReminders=make("div",{class:"stack"}),results=make("div",{class:"stack"}),historyPane=make("div",{class:"card stack",hidden:true});
+      content.append(academyOverview,lifetimeSummary,filters,formStatus,summary,dueReminders,results,historyPane);
       const showHistory=async id=>{
         try{
           const data=await request("/finance?auditId="+encodeURIComponent(id));
@@ -1272,24 +1316,34 @@
       const load=async nextPage=>{
         page=nextPage;
         try{
-          const query=new URLSearchParams({from:from.value,to:to.value,kind:kind.value,className:className.value,search:search.value,page:String(page)});
+          const query=new URLSearchParams({from:from.value,to:to.value,kind:kind.value,className:className.value,search:search.value,page:String(page),reminderPage:String(reminderPage),includeVoided:includeVoided.checked?"1":"0"});
           const data=await request("/finance?"+query.toString());
           const cards=[["Fee charges",data.summary.charged],["Payments received",data.summary.received],["Period fee balance",data.summary.outstanding],["Expenses",data.summary.expenses],["Net received after expenses",data.summary.net]];
           summary.replaceChildren(...cards.map(([label,value])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},formatPKR(value)))));
+          const allTimeCards=[["All-time fees charged",data.allTime.charged],["All-time fees received",data.allTime.received],["All-time outstanding",data.allTime.outstanding],["All-time expenses",data.allTime.expenses],["All-time net received",data.allTime.net]];
+          lifetimeSummary.replaceChildren(make("h2",{},"All-time totals"),make("div",{class:"finance-stats"},...allTimeCards.map(([label,value])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},formatPKR(value))))));
+          const classRows=data.academy.classes.map(item=>[item.className,item.count]);
+          academyOverview.replaceChildren(make("section",{class:"card stack"},make("div",{class:"finance-overview-counts"},[["Active students",data.academy.activeStudents],["Active teachers",data.academy.activeTeachers],["Active helpers",data.academy.activeHelpers]].map(([label,count])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},String(count))))),make("h2",{},"Student strength by class"),table(["Class","Active students"],classRows,"No active students.")));
+          const reminderRows=data.reminders.entries.flatMap(item=>[
+            ...(item.overdueMinor>0?[[item,"Overdue",item.earliestOverdueDate,item.overdueMinor]]:[]),
+            ...(item.dueSoonMinor>0?[[item,"Due soon",item.nextDueDate,item.dueSoonMinor]]:[])
+          ]);
+          dueReminders.replaceChildren(make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Owner fee reminders"),make("span",{class:"muted"},data.reminders.overdueStudents+" overdue · "+data.reminders.dueSoonStudents+" due within 7 days · "+data.reminders.totalStudents+" students")),make("p",{class:"muted"},"Payments are applied to the oldest fee charges for reminders. These reminders are shown to the owner only; they do not send messages."),table(["Student","Class","Reminder","Due date","Balance","Action"],reminderRows.map(([item,label,dueDate,amount])=>[item.studentName,item.className,label,dueDate?displayDate(dueDate):"—",formatPKR(amount),button("Record payment","small",()=>editFinanceEntry(null,{kind:"fee_payment",studentId:item.studentId}))]),"No overdue or upcoming fee reminders."),make("div",{class:"actions end"},button("Previous reminders","small",()=>{if(reminderPage>1){reminderPage--;void load(page);}},{disabled:reminderPage<=1}),button("Next reminders","small",()=>{if(reminderPage<data.reminders.pages){reminderPage++;void load(page);}},{disabled:reminderPage>=data.reminders.pages}))));
           results.replaceChildren(
             make("div",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Finance records"),make("span",{class:"muted"},data.total+" records · page "+data.page+" of "+data.pages)),
-              table(["Date","Type","Student / class","Description","Category / reference","Amount","Actions"],data.entries.map(item=>[
-                displayDate(item.entryDate),({fee_charge:"Fee charge",fee_payment:"Payment",expense:"Expense"})[item.kind],item.studentName?item.studentName+" · "+item.className:"—",
+              table(["Date","Type","Student / class","Deadline","Description","Category / reference","Amount","Actions"],data.entries.map(item=>[
+                displayDate(item.entryDate),({fee_charge:"Fee charge",fee_payment:"Payment",expense:"Expense"})[item.kind],item.studentName?item.studentName+" · "+item.className:"—",item.dueDate?displayDate(item.dueDate):"—",
                 item.description,(item.category||"—")+(item.reference?" · "+item.reference:""),formatPKR(item.amountMinor),
-                make("div",{class:"actions"},button("Edit","small",()=>editFinanceEntry(item)),button("History","small",()=>showHistory(item.id)),button("Void","small danger",async()=>{
+                make("div",{class:"actions"},item.active?button("Edit","small",()=>editFinanceEntry(item)):null,button("History","small",()=>showHistory(item.id)),item.active?button("Void","small danger",async()=>{
                   modal("Void finance record",[make("p",{class:"muted"},"This removes it from totals but preserves it in the audit history."),field("Reason",make("textarea",{name:"reason",rows:"3",maxlength:"240",required:true}))],async form=>{await request("/finance","PUT",{action:"void",id:item.id,reason:value(form,"reason")});navigate("finance");});
-                }))
+                }):button("Restore","small",async()=>{try{await request("/finance","PUT",{action:"restore",id:item.id});void load(page);}catch(error){showNote(formStatus,error.message,"error");}}))
               ]),"No finance records match these filters."),
               make("div",{class:"actions end"},button("Previous","small",()=>{if(page>1)void load(page-1);},{disabled:page<=1}),button("Next","small",()=>{if(page<data.pages)void load(page+1);},{disabled:page>=data.pages})))
             );
         }catch(error){showNote(formStatus,error.message,"error");}
       };
       filters.addEventListener("submit",event=>{event.preventDefault();void load(1);});
+      includeVoided.addEventListener("change",()=>void load(1));
       await load(1);
     }
 
@@ -1308,11 +1362,11 @@
       });
     }
 
-    async function renderAnnouncements(){
+    async function renderAnnouncements(page=1){
       const status=note(),items=make("div",{class:"stack"});
       main.replaceChildren(header(isOwner()?"Announcements":"Academy announcements",isOwner()?"Write in-portal notices, choose who sees them, schedule them, and archive or restore them.":"Read academy notices selected for your account.",isOwner()?button("New announcement","primary",()=>editAnnouncement()):null),status,items);
       try{
-        const result=await request("/announcements");
+        const result=await request("/announcements"+(isOwner()?"?page="+page:""));
         if(isOwner()){
           items.replaceChildren(table(["Title","Audience","Dates","Read","Status","Actions"],result.announcements.map(item=>[
             item.title,(item.audience==="all"?"Everyone":roles[item.audience])+(item.audience==="student"&&item.className!=="*"?" · "+item.className:""),
@@ -1321,7 +1375,7 @@
               try{await request("/announcements","PUT",{action:"save",id:item.id,title:item.title,body:item.body,audience:item.audience,className:item.className,startsOn:item.startsOn,endsOn:item.endsOn||"",active:!item.active});navigate("announcements");}
               catch(error){showNote(status,error.message,"error");}
             }))
-          ]),"No announcements have been created."));
+          ]),"No announcements have been created."),listPager(result.total,result.page,result.pageSize,next=>void renderAnnouncements(next),"announcements"));
           return;
         }
         const cards=result.announcements.map(item=>make("article",{class:"card stack"},
@@ -1421,38 +1475,45 @@
           make("div",{class:"card stack"},make("h3",{},"Owner-only capabilities"),make("p",{class:"muted"},"Only the Owner can use these sensitive controls; staff and student checkboxes cannot grant them."),
             make("ul",{},["Teacher/helper accounts and credentials","Student records, guardian contacts, and enrollment changes","Attendance reports and school-day controls","Parent SMS/WhatsApp settings and outbound activity","Portal permissions, subject lists, student sign-ins, and owner password"].map(item=>make("li",{},item)))));
         const students=settings.students;
-        const testClassNames=["Pre 9th","9th","10th","11th","12th","Extra"];
-        const testStudents=students.filter(student=>testClassNames.includes(student.className));
-        const eligibleClassFilter=dropdown("class",[["","All eligible classes"],...testClassNames.map(name=>[name,name])]);
+        const testClassNames=["Pre 9th","9th","10th","11th","12th"];
+        const subjectEnrollmentClasses=[...testClassNames,"Extra"];
+        const subjectStudents=students.filter(student=>subjectEnrollmentClasses.includes(student.className));
+        const eligibleClassFilter=dropdown("class",[["","All subject-enrolled classes"],...subjectEnrollmentClasses.map(name=>[name,name])]);
         const enrollmentSearch=textInput("search","",{type:"search",placeholder:"Search student or subject", "aria-label":"Search test-session students"});
         const enrollmentCount=make("p",{class:"muted"});
         const enrollmentRows=make("div");
-        const renderEnrollments=()=>{
+        let enrollmentPage=1;
+        const renderEnrollments=(resetPage=false)=>{
+          if(resetPage)enrollmentPage=1;
           const term=enrollmentSearch.value.trim().toLocaleLowerCase();
-          const filtered=testStudents.filter(student=>(!eligibleClassFilter.value||student.className===eligibleClassFilter.value)&&(!term||student.name.toLocaleLowerCase().includes(term)||student.className.toLocaleLowerCase().includes(term)||(student.subjectIds||[]).some(id=>subjectName(id).toLocaleLowerCase().includes(term))));
-          enrollmentCount.textContent="Showing "+filtered.length+" of "+testStudents.length+" test-session students.";
-          enrollmentRows.replaceChildren(table(["Student","Class","Assigned subjects","Actions"],filtered.map(student=>[
+          const filtered=subjectStudents.filter(student=>(!eligibleClassFilter.value||student.className===eligibleClassFilter.value)&&(!term||student.name.toLocaleLowerCase().includes(term)||student.className.toLocaleLowerCase().includes(term)||(student.subjectIds||[]).some(id=>subjectName(id).toLocaleLowerCase().includes(term))));
+          enrollmentCount.textContent="Showing "+filtered.length+" of "+subjectStudents.length+" students with configurable subjects.";
+          const pages=Math.max(1,Math.ceil(filtered.length/50));if(enrollmentPage>pages)enrollmentPage=pages;
+          enrollmentRows.replaceChildren(table(["Student","Class","Assigned subjects","Actions"],filtered.slice((enrollmentPage-1)*50,enrollmentPage*50).map(student=>[
             student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings))
-          ]),"No test-session students match these filters."));
+          ]),"No students match these filters."),listPager(filtered.length,enrollmentPage,50,next=>{enrollmentPage=next;renderEnrollments();},"students"));
         };
-        eligibleClassFilter.addEventListener("change",renderEnrollments);enrollmentSearch.addEventListener("input",renderEnrollments);
-        const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Test-session subject enrollment"),make("p",{class:"muted"},"Only Extra and Pre 9th through 12th students can be enrolled in test subjects. A student appears in a test only for subjects assigned to that student."),make("div",{class:"owner-list-filters"},field("Filter class",eligibleClassFilter),field("Search students or subjects",enrollmentSearch)),enrollmentCount,enrollmentRows);
+        eligibleClassFilter.addEventListener("change",()=>renderEnrollments(true));enrollmentSearch.addEventListener("input",()=>renderEnrollments(true));
+        const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Student subject enrollment"),make("p",{class:"muted"},"Extra and Pre 9th through 12th students can have individual subject lists. Only Pre 9th through 12th classes can be selected for test sessions."),make("div",{class:"owner-list-filters"},field("Filter class",eligibleClassFilter),field("Search students or subjects",enrollmentSearch)),enrollmentCount,enrollmentRows);
         renderEnrollments();
         const accountClassFilter=dropdown("class",[["","All classes"],...academyClasses.map(name=>[name,name])]);
         const accountSearch=textInput("search","",{type:"search",placeholder:"Search student or username","aria-label":"Search student accounts"});
         const accountCount=make("p",{class:"muted"});
         const accountRows=make("div");
-        const renderAccounts=()=>{
+        let accountPage=1;
+        const renderAccounts=(resetPage=false)=>{
+          if(resetPage)accountPage=1;
           const term=accountSearch.value.trim().toLocaleLowerCase();
           const filtered=students.filter(student=>(!accountClassFilter.value||student.className===accountClassFilter.value)&&(!term||student.name.toLocaleLowerCase().includes(term)||student.className.toLocaleLowerCase().includes(term)||student.login?.username.toLocaleLowerCase().includes(term)));
           accountCount.textContent="Showing "+filtered.length+" of "+students.length+" active students.";
-          accountRows.replaceChildren(table(["Student","Class","Student login","Actions"],filtered.map(student=>[
+          const pages=Math.max(1,Math.ceil(filtered.length/50));if(accountPage>pages)accountPage=pages;
+          accountRows.replaceChildren(table(["Student","Class","Student login","Actions"],filtered.slice((accountPage-1)*50,accountPage*50).map(student=>[
             student.name,student.className,student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",make("div",{class:"actions"},
               button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student)),
-              student.login?button("Remove sign-in","small danger",()=>removeStudentSignIn(student)):null)
-          ]),"No students match these filters."));
+              student.login?button("Delete credentials","small danger",()=>removeStudentSignIn(student)):null)
+          ]),"No students match these filters."),listPager(filtered.length,accountPage,50,next=>{accountPage=next;renderAccounts();},"students"));
         };
-        accountClassFilter.addEventListener("change",renderAccounts);accountSearch.addEventListener("input",renderAccounts);
+        accountClassFilter.addEventListener("change",()=>renderAccounts(true));accountSearch.addEventListener("input",()=>renderAccounts(true));
         const studentAccounts=make("div",{class:"card stack"},make("h2",{},"Student portal accounts"),make("p",{class:"muted"},"Create or manage sign-ins for active students in every class. Each student account can view only that student's own marks, reports, and class learning materials."),make("div",{class:"owner-list-filters"},field("Filter class",accountClassFilter),field("Search students or usernames",accountSearch)),accountCount,accountRows);
         renderAccounts();
         const leaveDate=textInput("date",today(),{type:"date",required:true});
@@ -1497,8 +1558,8 @@
         const passForm=make("form",{class:"toolbar card"},make("div",{class:"stack"},make("h2",{},"Test pass threshold"),make("p",{class:"muted"},"Student dashboards count a result as passed when its percentage is at or above this threshold; lower results count as poor."),field("Passing percentage",textInput("value",String(settings.passPercent||50),{type:"number",min:"1",max:"100",step:"0.1",required:true})),make("button",{type:"submit",class:"button primary"},"Save threshold")));
         passForm.addEventListener("submit",async event=>{event.preventDefault();try{const result=await request("/owner","PUT",{action:"passPercent",value:Number(new FormData(passForm).get("value"))});showNote(status,"Student pass threshold set to "+result.passPercent+"%.","success");}catch(error){showNote(status,error.message,"error");}});
         const dayStats=academyClasses.map(className=>[className,state.roster.students.filter(student=>student.active&&student.class_name===className).length]);
-        const overview=make("div",{class:"card stack"},make("h2",{},"Academy class listing"),make("p",{class:"muted"},"The roster editor uses this fixed dropdown for every new and updated student record."),table(["Class","Active students","Test session"],dayStats.map(([name,count])=>[name,count,["Extra","Pre 9th","9th","10th","11th","12th"].includes(name)?pill("Eligible"):pill("Not eligible")]),"No students in the roster."));
-        const passwordForm=make("form",{class:"card stack"},make("h2",{},"Change owner password"),make("p",{class:"muted"},"Password changes are stored as a salted password hash. Saving signs out all owner sessions."),
+        const overview=make("div",{class:"card stack"},make("h2",{},"Academy class listing"),make("p",{class:"muted"},"The roster editor uses this fixed dropdown for every new and updated student record."),table(["Class","Active students","Test session"],dayStats.map(([name,count])=>[name,count,["Pre 9th","9th","10th","11th","12th"].includes(name)?pill("Eligible"):pill("Not eligible")]),"No students in the roster."));
+        const passwordForm=make("form",{class:"card stack"},make("h2",{},"Change owner password"),make("p",{class:"muted"},"Password changes are stored as a salted password hash. Saving signs out all owner sessions. If you forget the current password, use the one-time SFA_OWNER_RECOVERY_CODE configured in Cloudflare Worker secrets from the sign-in screen."),
           field("Current password",textInput("currentPassword","",{type:"password",autocomplete:"current-password",required:true})),
           field("New password",textInput("newPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
           field("Confirm new password",textInput("confirmPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
@@ -1507,7 +1568,8 @@
           await request("/owner/password","PUT",{currentPassword:values.get("currentPassword"),newPassword:values.get("newPassword")});
           state.user=null;state.roster={teachers:[],students:[],helpers:[]};showLogin("Password changed. Sign in again with your new password.");
         }catch(error){showNote(status,error.message,"error");}});
-        const profileSettings=await request("/profiles");
+        const profilePage=state.profileReviewPage||1;
+        const profileSettings=await request("/profiles?page="+profilePage);
         const profileFieldRows=profileSettings.fields.map(item=>{
           const enabled=tickbox("Enabled","enabled",Boolean(item.enabled));
           const required=tickbox("Required","required",Boolean(item.required));
@@ -1529,7 +1591,7 @@
           form.querySelector('[data-decision="reject"]').addEventListener("click",async()=>{try{await review("reject");}catch(error){showNote(status,error.message,"error");}});
           return form;
         });
-        const profileQueue=make("section",{class:"card stack"},make("h2",{},"Profile requests waiting for review"),...(reviewCards.length?reviewCards:[make("p",{class:"empty"},"No teacher or student profile changes are pending.")]));
+        const profileQueue=make("section",{class:"card stack"},make("h2",{},"Profile requests waiting for review"),...(reviewCards.length?reviewCards:[make("p",{class:"empty"},"No teacher or student profile changes are pending.")]),listPager(profileSettings.total,profileSettings.page,profileSettings.pageSize,next=>{state.profileReviewPage=next;navigate("owner");},"requests"));
         body.replaceChildren(overview,subjectForm,accessTable,permissionTable,teacherWorkRules,leaveManager,enrollmentTable,studentAccounts,profileFieldCard,profileQueue,passForm,passwordForm);
       }catch(error){showNote(status,error.message,"error");}
     }
@@ -1555,7 +1617,7 @@
     }
 
     async function removeStudentSignIn(student){
-      if(!window.confirm(`Remove the sign-in for ${student.name}? The student record, marks, reports and messages will remain.`))return;
+      if(!window.confirm(`Delete the portal login credentials for ${student.name}? The student record, marks, reports and messages will remain. You can create a new login later.`))return;
       try{await request("/owner","PUT",{action:"removeStudentLogin",studentId:student.id});navigate("owner");}
       catch(error){window.alert(error.message||"The student sign-in could not be removed.");}
     }
