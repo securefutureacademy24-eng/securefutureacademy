@@ -414,6 +414,20 @@ await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"results",
 assert.equal((await call("tests/report?from="+date+"&to="+date,"GET",student)).status,403,"owner can disable student results access");
 await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"results",enabled:true});
 
+const studentHistoryBefore=db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_marks WHERE student_id=?").bind("s1").first().count;
+const studentEdit=await dataCall("students","PUT",{id:"s1",name:"Student One Updated",class_name:"9th",teacher_id:"t1",active:true});
+assert.equal(studentEdit.status,200,"owner can edit an existing student record");
+assert.equal(db.prepare("SELECT name FROM sfa_students WHERE id='s1'").first().name,"Student One Updated","student edits update the existing record in place");
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_marks WHERE student_id=?").bind("s1").first().count,studentHistoryBefore,"editing a student does not remove saved test results");
+const studentArchive=await dataCall("students","PUT",{id:"s1",name:"Student One Updated",class_name:"9th",teacher_id:"t1",active:false});
+assert.equal(studentArchive.status,200,"owner can archive a student by setting the record inactive");
+assert.equal(db.prepare("SELECT active FROM sfa_students WHERE id='s1'").first().active,0,"archiving preserves the student record instead of hard-deleting it");
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_marks WHERE student_id=?").bind("s1").first().count,studentHistoryBefore,"archiving a student keeps historical marks intact");
+const archivedRosterResponse=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
+assert.equal((await archivedRosterResponse.json()).students.some(item=>item.id==="s1"),false,"archived students no longer appear in the teacher's active roster");
+assert.equal((await dataCall("students","PUT",{id:"s1",name:"Student One Updated",class_name:"9th",teacher_id:"t1",active:true})).status,200,"owner can restore an archived student without replacing historical data");
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_marks WHERE student_id=?").bind("s1").first().count,studentHistoryBefore,"restoring a student retains their prior test results");
+
 assert.equal((await call("tests","PUT",teacher,{date,className:"8",subjectId:subject.id,totalMarks:50,marks:[]})).status,400,"non-test-session class is rejected server-side");
 assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",60],["s2",37]]})).status,400,"marks above total are rejected server-side");
 assert.equal((await call("owner","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teacher cannot change owner settings");
