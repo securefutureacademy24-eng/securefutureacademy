@@ -107,6 +107,7 @@
     .report-preview-list{display:grid;gap:1rem;justify-items:center}
     .academic-report-sheet{position:relative;isolation:isolate;overflow:hidden;width:min(100%,820px);min-height:1120px;padding:34px 38px 88px;background:#fff;border:1px solid #d6dfeb;box-shadow:0 8px 28px #16365d16;color:#172840}
     .academic-report-sheet:before{content:"SECURE FUTURE ACADEMY  ·  OFFICIAL ACADEMIC RECORD";position:absolute;z-index:-1;left:8%;top:47%;width:84%;text-align:center;color:#153b830c;font-weight:800;font-size:30px;letter-spacing:.08em;transform:rotate(-32deg)}
+    .academic-report-watermark{position:absolute;z-index:-1;left:50%;top:51%;width:min(64%,480px);aspect-ratio:1;object-fit:contain;transform:translate(-50%,-50%);opacity:.075;pointer-events:none}
     .academic-report-head{display:flex;align-items:center;gap:18px;border-bottom:3px solid #c79b26;padding-bottom:18px;margin-bottom:16px}
     .academic-report-head img{width:80px;height:80px;object-fit:cover;border-radius:50%;border:2px solid #c79b26;background:#e9ffff;flex:none}
     .academic-report-head h1{font:700 25px/1.15 "Segoe UI",system-ui,sans-serif;letter-spacing:-.03em;color:#153b83}
@@ -117,15 +118,21 @@
     .academic-report-table th,.academic-report-table td{border:1px solid #cbd5e1;padding:7px 8px;color:#172840;vertical-align:middle;overflow-wrap:anywhere}
     .academic-report-table th{background:#e8effb;color:#153b83;font-weight:700}
     .academic-report-table tbody tr:nth-child(even){background:#f8fafc}
+    .academic-report-date-entries{display:grid;gap:4px}.academic-report-date-entries>div{font-size:10px;line-height:1.3;overflow-wrap:anywhere}
     .academic-report-note{font:11px/1.5 "Segoe UI",system-ui,sans-serif;color:#586b7f;margin-top:12px}
     .academic-report-footer{position:absolute;left:38px;right:38px;bottom:25px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-top:1px solid #cbd5e1;padding-top:10px;font:11px/1.3 "Segoe UI",system-ui,sans-serif;color:#586b7f}
-    .academic-report-signature{text-align:center;min-width:185px;color:#172840}.academic-report-signature:before{content:"";display:block;border-top:1px solid #344054;margin-bottom:5px}
+    .academic-report-signature{text-align:center;min-width:165px;color:#172840;display:grid;justify-items:center;gap:2px}.academic-report-signature-image{display:block;width:auto;height:44px;max-width:150px;object-fit:contain}.academic-report-signature small{font-size:10px}
+    .academic-report-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 4px}
+    .academic-report-stat{background:#23272d;color:#fff;border-radius:6px;padding:10px 8px;text-align:center;display:grid;gap:3px;min-height:70px;align-content:center}
+    .academic-report-stat span{font-size:10px;color:#cbd5e1;text-transform:uppercase;font-weight:700;line-height:1.25}.academic-report-stat strong{font-size:20px;line-height:1.2}
+    .academic-report-stat.pass strong{color:#4ade80}.academic-report-stat.poor strong{color:#fb923c}.academic-report-stat.absent strong{color:#f87171}
     #print-root{display:none}
     @keyframes rise-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
     @media print{@page{size:A4 portrait;margin:10mm}body>*{display:none!important}#print-root{display:block!important;position:static!important;color:#111;background:#fff;font:12pt/1.4 Georgia,serif;padding:0}#print-root .academic-report-sheet{width:auto;min-height:268mm;padding:5mm 4mm 22mm;border:0;box-shadow:none;break-after:page;page-break-after:always}#print-root .academic-report-sheet:last-child{break-after:auto;page-break-after:auto}#print-root .academic-report-head{gap:12px;padding-bottom:10px;margin-bottom:12px}#print-root .academic-report-head img{width:22mm;height:22mm}#print-root .academic-report-head h1{font-size:19pt}#print-root .academic-report-head p{font-size:10pt}#print-root .academic-report-title{font-size:15pt}#print-root .academic-report-meta{font-size:9pt}#print-root .academic-report-table{font-size:8pt}#print-root .academic-report-table th,#print-root .academic-report-table td{padding:4px 5px}#print-root .academic-report-footer{left:4mm;right:4mm;bottom:5mm}#print-root img{object-fit:cover}}
     @media(max-width:39rem){
-      .grid-two{grid-template-columns:minmax(0,1fr)}
+      .grid-two,.academic-report-summary{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+      .academic-report-sheet{padding:24px 18px 90px}
       .top-inner{align-items:flex-start}
       .identity{gap:.35rem}
       .identity span{display:none}
@@ -140,13 +147,13 @@
 <body>
   <header class="top">
     <div class="top-inner">
-      <div class="brand"><img src="{{ACADEMY_LOGO}}" alt="Secure Future Academy emblem"><span class="brand-copy">Secure Future Academy<small>Hadi Town · Sialkot</small></span></div>
+      <div class="brand"><img src="{{ACADEMY_LOGO}}" alt="Secure Future Academy emblem"><span class="brand-copy">Secure Future Academy<small>Hadi Town, Defence Road · Sialkot</small></span></div>
       <div id="identity" class="identity"></div>
     </div>
   </header>
   <div id="navigation" class="nav-wrap" hidden></div>
   <main id="main" class="workspace" tabindex="-1"></main>
-  <footer class="site-footer"><span>Secure Future Academy · Hadi Town, Sialkot</span><span>Attendance &amp; learning portal</span></footer>
+  <footer class="site-footer"><span>Secure Future Academy · Hadi Town, Defence Road, Sialkot, 51310 · 03343127215</span><span>Attendance &amp; learning portal</span></footer>
   <div id="dialog-root"></div>
   <noscript><p class="workspace">Enable JavaScript to use the attendance portal.</p></noscript>
   <script type="module">
@@ -155,6 +162,8 @@
     const navigation = document.querySelector("#navigation");
     const dialogRoot = document.querySelector("#dialog-root");
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+    const academyInfo = {name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot, 51310",phone:"03343127215"};
+    const academySignature = "{{ACADEMY_SIGNATURE}}";
     const academyClasses = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
     const navItems = [
       ["attendance", "Attendance"], ["teachers", "Teachers"], ["students", "Students"],
@@ -374,12 +383,12 @@
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
       const roleViews=teacher?["attendance","students","tests"]:helper?["attendance"]:student?["results","learning","conversation"]:[];
-      const availableNav = isOwner() ? navItems : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
+      const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
       navigation.hidden = !isOwner() && !availableNav.length;
       navigation.replaceChildren(make("nav", { class: "nav", "aria-label": "Attendance portal" },
-        availableNav.map(([id, label]) => button(label, "", () => navigate(id), { "aria-current": state.view === id ? "page" : null }))));
+        availableNav.map(([id, label]) => button(isOwner()&&id==="inbox"?"Student conversations":!isOwner()&&id==="conversation"?"Message the owner":label, "", () => navigate(id), { "aria-current": state.view === id ? "page" : null }))));
       identity.replaceChildren(
         make("span", {}, state.user.name + " · " + (roles[state.user.role] || "")),
         button("Sign out", "small", async event => {
@@ -794,6 +803,7 @@
     }
 
     const academicReportExportStyle=`*{box-sizing:border-box}body{margin:0;background:#fff;font-family:Arial,sans-serif;color:#172840}.academic-report-sheet{position:relative;overflow:hidden;width:820px;min-height:1120px;padding:34px 38px 88px;background:#fff;color:#172840}.academic-report-sheet:before{content:"SECURE FUTURE ACADEMY  ·  OFFICIAL ACADEMIC RECORD";position:absolute;left:8%;top:47%;width:84%;text-align:center;color:#153b830c;font-weight:800;font-size:30px;letter-spacing:.08em;transform:rotate(-32deg)}.academic-report-head{display:flex;align-items:center;gap:18px;border-bottom:3px solid #c79b26;padding-bottom:18px;margin-bottom:16px;position:relative}.academic-report-head img{width:80px;height:80px;object-fit:cover;border-radius:50%;border:2px solid #c79b26}.academic-report-head h1{font-size:25px;color:#153b83;margin:0}.academic-report-head p{font-size:14px;color:#586b7f;margin:5px 0 0}.academic-report-title{text-align:center;margin:18px 0 12px;font-size:20px}.academic-report-meta{display:flex;gap:8px 22px;flex-wrap:wrap;padding:10px 12px;background:#f5f8fc;border:1px solid #d6dfeb;margin-bottom:14px}.academic-report-table{width:100%;border-collapse:collapse;white-space:normal;font-size:11px}.academic-report-table th,.academic-report-table td{border:1px solid #cbd5e1;padding:7px 8px;text-align:left;overflow-wrap:anywhere}.academic-report-table th{background:#e8effb;color:#153b83}.academic-report-table tbody tr:nth-child(even){background:#f8fafc}.academic-report-note{font-size:11px;color:#586b7f;margin-top:12px}.academic-report-footer{position:absolute;left:38px;right:38px;bottom:25px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-top:1px solid #cbd5e1;padding-top:10px;font-size:11px;color:#586b7f}.academic-report-signature{text-align:center;min-width:185px;color:#172840}.academic-report-signature:before{content:"";display:block;border-top:1px solid #344054;margin-bottom:5px}`;
+    const academicReportExportExtras=".academic-report-sheet{isolation:isolate}.academic-report-watermark{position:absolute;z-index:-1;left:50%;top:51%;width:64%;height:auto;transform:translate(-50%,-50%);opacity:.075}.academic-report-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 4px}.academic-report-stat{background:#23272d;color:#fff;border-radius:6px;padding:10px 8px;text-align:center;display:grid;gap:3px;min-height:70px;align-content:center}.academic-report-stat span{font-size:10px;color:#cbd5e1;text-transform:uppercase;font-weight:700;line-height:1.25}.academic-report-stat strong{font-size:20px;line-height:1.2}.academic-report-stat.pass strong{color:#4ade80}.academic-report-stat.poor strong{color:#fb923c}.academic-report-stat.absent strong{color:#f87171}.academic-report-date-entries{display:grid;gap:4px}.academic-report-date-entries>div{font-size:10px;line-height:1.3;overflow-wrap:anywhere}.academic-report-signature{display:grid;justify-items:center;gap:2px}.academic-report-signature:before{display:none}.academic-report-signature-image{display:block;width:auto;height:44px;max-width:150px;object-fit:contain}.academic-report-signature small{font-size:10px}";
 
     function buildAcademicReportPages(data,filters){
       const rows=data.rows||[],tests=data.tests||[],students=data.students||[];
@@ -807,13 +817,15 @@
       }else{
         const classRows=rows.filter(row=>row.className===filters.className);
         const classTests=tests.filter(test=>classRows.some(row=>row.testId===test.id)).sort((a,b)=>a.date.localeCompare(b.date)||a.subjectName.localeCompare(b.subjectName));
+        const classDates=[...new Set(classRows.map(row=>row.date))].sort((a,b)=>a.localeCompare(b));
         const classStudents=students.filter(item=>item.className===filters.className);
-        for(let i=0;i<classTests.length;i+=3)pageGroups.push({tests:classTests.slice(i,i+3),students:classStudents,page:i/3+1,pages:Math.ceil(classTests.length/3),rows:classRows});
+        for(let i=0;i<classDates.length;i+=3){const dates=classDates.slice(i,i+3);pageGroups.push({dates,tests:classTests.filter(test=>dates.includes(test.date)),students:classStudents,page:i/3+1,pages:Math.ceil(classDates.length/3),rows:classRows});}
       }
       return pageGroups.map(group=>{
         const sheet=make("article",{class:"academic-report-sheet"});
         const logoImg=document.createElement("img");logoImg.src=logo;logoImg.alt="Secure Future Academy emblem";
-        const head=make("header",{class:"academic-report-head"},logoImg,make("div",{},make("h1",{},"Secure Future Academy"),make("p",{},"Hadi Town · Sialkot")));
+        const watermark=document.createElement("img");watermark.className="academic-report-watermark";watermark.src=logo;watermark.alt="";
+        const head=make("header",{class:"academic-report-head"},logoImg,make("div",{},make("h1",{},academyInfo.name),make("p",{},academyInfo.address)));
         const title=filters.mode==="individual"?"Student Performance Report":"Whole Class Performance Report";
         const heading=make("h2",{class:"academic-report-title"},title);
         const subjectLabel=filters.subjectName||"All subjects";
@@ -824,15 +836,27 @@
           ...(group.pages>1?[make("span",{},"Page: "+group.page+" of "+group.pages)]:[]));
         let tableEl;
         if(filters.mode==="individual"){
-          tableEl=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},... ["#","Date","Subject","Obtained","Total","Percentage"].map(x=>make("th",{},x)))),
-            make("tbody",{},...group.rows.map((row,index)=>make("tr",{},make("td",{},String((group.page-1)*10+index+1)),make("td",{},displayDate(row.date)),make("td",{},row.subjectName),make("td",{},String(row.obtained)),make("td",{},String(row.totalMarks)),make("td",{},((row.obtained/row.totalMarks)*100).toFixed(2)+"%")))));
+          tableEl=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},... ["#","Date","Subject","Obtained","Total","Percentage","Status"].map(x=>make("th",{},x)))),
+            make("tbody",{},...group.rows.map((row,index)=>make("tr",{},make("td",{},String((group.page-1)*10+index+1)),make("td",{},displayDate(row.date)),make("td",{},row.subjectName),make("td",{},row.absent?"Absent":String(row.obtained)),make("td",{},row.absent?"—":String(row.totalMarks)),make("td",{},row.absent?"—":((row.obtained/row.totalMarks)*100).toFixed(2)+"%"),make("td",{},row.absent?"Absent":row.obtained/row.totalMarks*100>=Number(data.passPercent||50)?"Passed":"Poor")))));
         }else{
           const testByStudent=new Map(group.rows.map(row=>[row.studentId+"/"+row.testId,row]));
-          const columns=[make("th",{},"Student"),...group.tests.map(test=>make("th",{},displayDate(test.date)+" · "+test.subjectName+" ("+test.totalMarks+")"))];
-          tableEl=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},...columns)),make("tbody",{},...group.students.map(item=>make("tr",{},make("td",{},item.name),...group.tests.map(test=>{const row=testByStudent.get(item.id+"/"+test.id);return make("td",{},row?row.obtained+" / "+row.totalMarks:"—");})))));
+          const columns=[make("th",{},"Student"),...group.dates.map(date=>make("th",{},displayDate(date)))];
+          tableEl=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},...columns)),make("tbody",{},...group.students.map(item=>make("tr",{},make("td",{},item.name),...group.dates.map(date=>{
+            const entries=group.tests.filter(test=>test.date===date).map(test=>{
+              const row=testByStudent.get(item.id+"/"+test.id);
+              return row?test.subjectName+": "+(row.absent?"Absent":row.obtained+" / "+row.totalMarks):null;
+            }).filter(Boolean);
+            return make("td",{},entries.length?make("div",{class:"academic-report-date-entries"},entries.map(entry=>make("div",{},entry))):"—");
+          })))));
         }
-        const footer=make("footer",{class:"academic-report-footer"},make("span",{},"Secure Future Academy · Official academic record"),make("span",{class:"academic-report-signature"},"Owner’s Signature"));
-        sheet.append(head,heading,meta,tableEl,make("p",{class:"academic-report-note"},"Generated from saved test marks. Percentages are calculated from obtained marks and the recorded total."),footer);
+        const footer=make("footer",{class:"academic-report-footer"},make("span",{},"Phone No. "+academyInfo.phone),make("span",{class:"academic-report-signature"},make("small",{},"Owner’s Signature"),make("img",{class:"academic-report-signature-image",src:academySignature,alt:"Owner signature"})));
+        const reportRows=group.student?rows.filter(row=>row.studentId===group.student.id):[];
+        const summary=group.student&&group.page===group.pages?make("div",{class:"academic-report-summary"},[
+          ["Total tests",reportRows.length,""],["Passed tests",reportRows.filter(row=>!row.absent&&row.totalMarks>0&&row.obtained/row.totalMarks*100>=Number(data.passPercent||50)).length,"pass"],
+          ["Poor tests",reportRows.filter(row=>!row.absent&&row.totalMarks>0&&row.obtained/row.totalMarks*100<Number(data.passPercent||50)).length,"poor"],
+          ["Absent / missed",reportRows.filter(row=>row.absent).length,"absent"]
+        ].map(([label,value,css])=>make("div",{class:"academic-report-stat "+css},make("span",{},label),make("strong",{},value)))):null;
+        sheet.append(watermark,head,heading,meta,tableEl,summary,make("p",{class:"academic-report-note"},"Passed tests meet the academy threshold of "+Number(data.passPercent||50)+"%. Absent tests are not included as poor marks."),footer);
         return sheet;
       });
     }
@@ -847,8 +871,9 @@
       const logoSrc=document.querySelector(".brand img")?.src||"";
       for(let index=0;index<sheets.length;index++){
         const sheet=sheets[index].cloneNode(true);const image=sheet.querySelector(".academic-report-head img");if(image)image.src=logoSrc;
+        const watermark=sheet.querySelector(".academic-report-watermark");if(watermark)watermark.src=logoSrc;
         const width=820,height=Math.max(1120,Math.ceil(sheets[index].scrollHeight));
-        const xhtml=`<div xmlns="http://www.w3.org/1999/xhtml"><style>${academicReportExportStyle}</style>${sheet.outerHTML}</div>`;
+        const xhtml=`<div xmlns="http://www.w3.org/1999/xhtml"><style>${academicReportExportStyle}${academicReportExportExtras}</style>${sheet.outerHTML}</div>`;
         const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width*2}" height="${height*2}" viewBox="0 0 ${width} ${height}"><foreignObject width="${width}" height="${height}">${xhtml}</foreignObject></svg>`;
         const url="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
         await new Promise((resolve,reject)=>{
@@ -877,8 +902,8 @@
           const data=await request("/tests/report?"+params);if(token!==requestId)return;
           const selected=subject.value;
           subject.replaceChildren(...[["","All subjects"],...(data.subjects||[]).map(item=>[item.id,item.name])].map(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;option.selected=value===selected;return option;}));
-          const rows=data.rows||[],passPercent=Number(data.passPercent||40),passed=rows.filter(row=>row.totalMarks>0&&row.obtained/row.totalMarks*100>=passPercent).length,poor=rows.length-passed;
-          const values=[["Total tests",rows.length],["Passed tests",passed],["Poor tests",poor],["Pass threshold",passPercent+"%"]];
+          const rows=data.rows||[],passPercent=Number(data.passPercent||50),absent=rows.filter(row=>row.absent).length,passed=rows.filter(row=>!row.absent&&row.totalMarks>0&&row.obtained/row.totalMarks*100>=passPercent).length,poor=rows.length-passed-absent;
+          const values=[["Total tests",rows.length],["Passed tests",passed],["Poor tests",poor],["Absent / missed",absent],["Pass threshold",passPercent+"%"]];
           metrics.replaceChildren(...values.map(([label,value])=>make("div",{class:"metric"},make("strong",{},value),make("span",{},label))));
           const pages=buildAcademicReportPages(data,{mode:"individual",studentId:state.user.studentId,subjectName:subject.selectedOptions[0]?.textContent||"All subjects",from:from.value,to:to.value});
           results.className="report-preview-list";results.replaceChildren(...pages);tools.querySelectorAll("button").forEach(item=>item.disabled=!pages.length);
@@ -900,19 +925,19 @@
       let model = {subjects:[],students:[],marks:{},audit:[]};
       let auditRows=[],auditOffset=0,auditHasMore=false;
       const historyActions=isOwner()?make("div",{class:"actions"},button("Download loaded history CSV","",()=>downloadCsv("SFA-test-mark-history.csv",
-        ["Changed (Pakistan time)","Date","Class","Subject","Student","Changed by","Previous marks","New marks","Total marks"],
-        auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.previousMarks??"New",row.newMarks,row.totalMarks]))),button("Load older changes","",loadOlder)):null;
+        ["Changed (Pakistan time)","Test date","Class","Subject","Student","Changed by","Change","Previous","New","Total marks"],
+        auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Marks",row.previousMarks??"New",row.newMarks,row.totalMarks]))),button("Load older changes","",loadOlder)):null;
       const exportButton=isOwner()?button("Download result CSV","",()=>downloadCsv("SFA-test-"+className.value+"-"+date.value+".csv",
-        ["Academy","Test date","Class","Subject","Total marks","Student","Obtained marks","Percentage"],
-        model.students.map(student=>["Secure Future Academy",date.value,className.value,subjectId.selectedOptions[0]?.textContent,total.value,student.name,model.marks?.[student.id]??"",model.marks?.[student.id]==null?"":(Number(model.marks[student.id])/Number(total.value)*100).toFixed(2)+"%"])),{disabled:true}):null;
+        ["Academy","Test date","Class","Subject","Total marks","Student","Obtained marks","Percentage","Status"],
+        model.students.map(student=>{const absent=Boolean(model.absences?.[student.id]);const mark=model.marks?.[student.id];return ["Secure Future Academy",date.value,className.value,subjectId.selectedOptions[0]?.textContent,total.value,student.name,absent?"":mark??"",absent?"":mark==null?"":(Number(mark)/Number(total.value)*100).toFixed(2)+"%",absent?"Absent":"Present"];})),{disabled:true}):null;
       const printButton=isOwner()?button("Print / Save PDF","",()=>printTestResults(model,{date:date.value,className:className.value,subject:subjectId.selectedOptions[0]?.textContent,total:total.value}),{disabled:true}):null;
       const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Total marks",total)), roster, save);
       main.replaceChildren(header("Test session marks", "Record and revise dated subject results. Only enrolled students in the selected class appear.",exportButton,printButton),
         make("div", {class:"stack"}, status, form, make("details", {class:"card"},make("summary",{},"Complete change history · loaded in pages of 500"),audit,historyActions)));
       let loadToken=0;
       function fillAudit() {
-        audit.replaceChildren(table(["Changed (Pakistan time)","Date","Class","Subject","Student","Changed by","Previous","New","Total"],
-          auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.previousMarks??"New",row.newMarks,row.totalMarks]),"No test mark changes yet."));
+        audit.replaceChildren(table(["Changed (Pakistan time)","Test date","Class","Subject","Student","Changed by","Change","Previous","New","Total"],
+          auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Marks",row.previousMarks??"New",row.newMarks,row.totalMarks]),"No test mark changes yet."));
         if(historyActions?.lastChild)historyActions.lastChild.disabled=!auditHasMore;
       }
       async function loadOlder(){
@@ -944,9 +969,13 @@
           if(!model.students?.length){roster.replaceChildren(make("div",{class:"card empty"},"No active students in "+className.value+" are enrolled in this subject."));showNote(status,"");return;}
           total.value=String(model.test?.totalMarks||total.value||100);
           roster.replaceChildren(make("div",{class:"card stack"},make("h2",{},"Student marks"),
-            make("p",{class:"muted"},model.students.length+" students · save creates an auditable test record; editing keeps the prior value in history."),
-            ...model.students.map(student=>make("label",{class:"toolbar"},make("span",{},student.name+" · "+student.class_name),
-              textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:true,"aria-label":"Obtained marks for "+student.name})))));
+            make("p",{class:"muted"},model.students.length+" students · enter obtained marks or check Absent. Both edits are recorded in owner history."),
+            ...model.students.map(student=>{
+              const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:!model.absences?.[student.id],disabled:Boolean(model.absences?.[student.id]),"aria-label":"Obtained marks for "+student.name});
+              const absent=tickbox("Absent","absent-"+student.id,Boolean(model.absences?.[student.id]));
+              absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked;markInput.required=!event.target.checked;if(event.target.checked)markInput.value="";});
+              return make("div",{class:"toolbar"},make("span",{},student.name+" · "+student.class_name),field("Obtained marks",markInput),absent);
+            })));
           showNote(status,model.test?"Existing test loaded. Editing marks will be recorded in owner change history.":"New test. Enter marks for each listed student.","success");
           save.disabled=false;
           if(exportButton)exportButton.disabled=false;
@@ -961,7 +990,7 @@
       form.addEventListener("submit",async event=>{
         event.preventDefault(); save.disabled=true; showNote(status,"Saving and recording the change history…");
         try{
-          const marks=model.students.map(student=>[student.id,Number(form.elements["marks-"+student.id].value)]);
+          const marks=model.students.map(student=>{const absent=form.elements["absent-"+student.id].checked;return [student.id,absent?0:Number(form.elements["marks-"+student.id].value),absent];});
           await request("/tests","PUT",{date:date.value,className:className.value,subjectId:subjectId.value,totalMarks:total.value,marks});
           showNote(status,"Test marks saved. The owner can review the full change history.","success");
           await load();
@@ -972,6 +1001,7 @@
     }
 
     async function renderLearningAdmin(status){
+      const returnView=state.view==="learning"?"learning":"owner";
       const data=await request("/learning");
       const section=make("section",{class:"card stack"},make("h2",{},"Learning materials"),
         make("p",{class:"muted"},"Create class sections, then add secure web links or upload files up to 1 MB. Students only see sections assigned to their class."));
@@ -980,10 +1010,10 @@
       const tabTitle=textInput("title","",{required:true,maxlength:"60",placeholder:"e.g. Smart syllabus"});
       const classSelect=dropdown("className",classChoices,"*");
       tabForm.append(field("Section name",tabTitle),field("Visible to",classSelect),make("button",{type:"submit",class:"button primary"},"Add section"));
-      tabForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/learning","PUT",{action:"tab",title:tabTitle.value,className:classSelect.value});navigate("owner");}catch(error){showNote(status,error.message,"error");}});
+      tabForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/learning","PUT",{action:"tab",title:tabTitle.value,className:classSelect.value});navigate(returnView);}catch(error){showNote(status,error.message,"error");}});
       const tabRows=data.tabs.map(tab=>[tab.title,tab.className==="*"?"All classes":tab.className,activePill(tab.active),make("div",{class:"actions"},
         button("Edit section","small",()=>modal("Edit learning section",[field("Section name",textInput("title",tab.title,{required:true,maxlength:"60"})),field("Visible to",dropdown("className",classChoices,tab.className)),tickbox("Active","active",Boolean(tab.active))],async form=>{
-          await request("/learning","PUT",{action:"tab",id:tab.id,title:value(form,"title"),className:value(form,"className"),active:form.has("active")});navigate("owner");
+          await request("/learning","PUT",{action:"tab",id:tab.id,title:value(form,"title"),className:value(form,"className"),active:form.has("active")});navigate(returnView);
         }))) ]);
       section.append(tabForm,table(["Section","Class access","Status","Actions"],tabRows,"No sections yet."));
       const choices=data.tabs.map(tab=>[tab.id,tab.title+(tab.className==="*"?" · all classes":" · "+tab.className)]);
@@ -992,17 +1022,17 @@
           field("Section",dropdown("tabId",choices)),field("Title",textInput("title","",{required:true,maxlength:"120"})),
           field("Description",textInput("description","",{maxlength:"2000"})),field("Secure https link",textInput("url","",{type:"url",required:true,placeholder:"https://…"})),
           make("button",{type:"submit",class:"button"},"Add link"));
-        linkForm.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(linkForm);try{await request("/learning","PUT",{action:"item",tabId:f.get("tabId"),title:f.get("title"),description:f.get("description"),url:f.get("url")});navigate("owner");}catch(error){showNote(status,error.message,"error");}});
+        linkForm.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(linkForm);try{await request("/learning","PUT",{action:"item",tabId:f.get("tabId"),title:f.get("title"),description:f.get("description"),url:f.get("url")});navigate(returnView);}catch(error){showNote(status,error.message,"error");}});
         const fileForm=make("form",{class:"card stack"},make("h3",{},"Upload a file"),make("p",{class:"muted"},"PDF, images, text, DOCX, XLSX and PPTX are supported; limit 1 MB per file."),
           field("Section",dropdown("tabId",choices)),field("Title",textInput("title","",{required:true,maxlength:"120"})),
           field("Description",textInput("description","",{maxlength:"2000"})),field("File",make("input",{type:"file",name:"file",required:true,accept:".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx"})),
           make("button",{type:"submit",class:"button"},"Upload file"));
-        fileForm.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(fileForm);try{await uploadRequest("/learning/upload",f);navigate("owner");}catch(error){showNote(status,error.message,"error");}});
+        fileForm.addEventListener("submit",async event=>{event.preventDefault();const f=new FormData(fileForm);try{await uploadRequest("/learning/upload",f);navigate(returnView);}catch(error){showNote(status,error.message,"error");}});
         section.append(linkForm,fileForm);
       }
       const itemRows=data.items.map(item=>[item.title,data.tabs.find(tab=>tab.id===item.tabId)?.title||"—",item.fileName?"File · "+item.fileName:make("a",{href:item.url,target:"_blank",rel:"noopener noreferrer"},"Open link"),activePill(item.active),button("Edit","small",()=>modal("Edit learning resource",[
         field("Title",textInput("title",item.title,{required:true,maxlength:"120"})),field("Description",textInput("description",item.description||"",{maxlength:"2000"})),field("Secure https link",textInput("url",item.url||"",{type:"url"})),tickbox("Active","active",Boolean(item.active))
-      ],async form=>{await request("/learning","PUT",{action:"item",id:item.id,tabId:item.tabId,title:value(form,"title"),description:value(form,"description"),url:value(form,"url"),active:form.has("active")});navigate("owner");}))]);
+      ],async form=>{await request("/learning","PUT",{action:"item",id:item.id,tabId:item.tabId,title:value(form,"title"),description:value(form,"description"),url:value(form,"url"),active:form.has("active")});navigate(returnView);}))]);
       section.append(make("h3",{},"Current resources"),table(["Title","Section","Resource","Status","Action"],itemRows,"No resources yet."));
       return section;
     }
@@ -1010,6 +1040,7 @@
     async function renderLearning(){
       const status=note();main.replaceChildren(header("Learning materials","Class resources shared by Secure Future Academy."),status);
       try{
+        if(isOwner()){main.append(await renderLearningAdmin(status));return;}
         const data=await request("/learning");
         if(!data.tabs.length){main.append(make("div",{class:"card empty"},"No learning materials are available for your class yet."));return;}
         const groups=data.tabs.map(tab=>{
@@ -1103,7 +1134,7 @@
         const enrollmentTable=make("div",{class:"card stack"},make("h2",{},"Student subject enrollment and sign-ins"),make("p",{class:"muted"},"Only students enrolled in the selected subject are included in tests. Student sign-ins can view only their own marks and reports."),table(["Student","Class","Assigned subjects","Student login","Actions"],students.filter(s=>["Pre 9th","9th","10th","11th","12th","Extra"].includes(s.className)).map(student=>[
           student.name,student.className,(student.subjectIds||[]).map(subjectName).join(", ")||"No subjects",student.login?(student.login.username+(student.login.active?" · active":" · disabled")):"Not created",make("div",{class:"actions"},button("Edit subjects","small",()=>editTestSubjects(student,activeSubjects,settings)),button(student.login?"Manage login":"Create login","small",()=>editStudentLogin(student)))
         ]),"No test-session students found."));
-        const passForm=make("form",{class:"toolbar card"},make("div",{class:"stack"},make("h2",{},"Test pass threshold"),make("p",{class:"muted"},"Student dashboards count a result as passed when its percentage is at or above this threshold; lower results count as poor."),field("Passing percentage",textInput("value",String(settings.passPercent||40),{type:"number",min:"1",max:"100",step:"0.1",required:true})),make("button",{type:"submit",class:"button primary"},"Save threshold")));
+        const passForm=make("form",{class:"toolbar card"},make("div",{class:"stack"},make("h2",{},"Test pass threshold"),make("p",{class:"muted"},"Student dashboards count a result as passed when its percentage is at or above this threshold; lower results count as poor."),field("Passing percentage",textInput("value",String(settings.passPercent||50),{type:"number",min:"1",max:"100",step:"0.1",required:true})),make("button",{type:"submit",class:"button primary"},"Save threshold")));
         passForm.addEventListener("submit",async event=>{event.preventDefault();try{const result=await request("/owner","PUT",{action:"passPercent",value:Number(new FormData(passForm).get("value"))});showNote(status,"Student pass threshold set to "+result.passPercent+"%.","success");}catch(error){showNote(status,error.message,"error");}});
         const dayStats=academyClasses.map(className=>[className,state.roster.students.filter(student=>student.active&&student.class_name===className).length]);
         const overview=make("div",{class:"card stack"},make("h2",{},"Academy class listing"),make("p",{class:"muted"},"The roster editor uses this fixed dropdown for every new and updated student record."),table(["Class","Active students","Test session"],dayStats.map(([name,count])=>[name,count,["Extra","Pre 9th","9th","10th","11th","12th"].includes(name)?pill("Eligible"):pill("Not eligible")]),"No students in the roster."));
@@ -1116,8 +1147,7 @@
           await request("/owner/password","PUT",{currentPassword:values.get("currentPassword"),newPassword:values.get("newPassword")});
           state.user=null;state.roster={teachers:[],students:[],helpers:[]};showLogin("Password changed. Sign in again with your new password.");
         }catch(error){showNote(status,error.message,"error");}});
-        const learningAdmin=await renderLearningAdmin(status);
-        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,learningAdmin,passForm,passwordForm);
+        body.replaceChildren(overview,subjectForm,accessTable,permissionTable,enrollmentTable,passForm,passwordForm);
       }catch(error){showNote(status,error.message,"error");}
     }
 
@@ -1157,7 +1187,8 @@
       const meta=make("p",{class:"print-meta"},"Date: "+displayDate(details.date)+" · Class: "+details.className+" · Subject: "+details.subject+" · Total marks: "+details.total);
       const results=table(["Student","Obtained marks","Percentage"],model.students.map(student=>{
         const obtained=Number(model.marks?.[student.id]??0);
-        return [student.name,obtained,Number(details.total)>0?(obtained/Number(details.total)*100).toFixed(2)+"%":"—"];
+        const absent=Boolean(model.absences?.[student.id]);
+        return [student.name,absent?"Absent":obtained,absent?"—":Number(details.total)>0?(obtained/Number(details.total)*100).toFixed(2)+"%":"—"];
       }),"No student results.");
       root.append(heading,title,meta,results,make("p",{class:"print-meta"},"Secure Future Academy · Official academic record"));
       document.body.append(root);

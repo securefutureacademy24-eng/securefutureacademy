@@ -95,10 +95,19 @@ assert.ok(listing.data.audit.some(row=>row.studentName==="Test total marks"&&row
 const ownerReport=await call("tests/report?from="+date+"&to="+date);
 assert.equal(ownerReport.status,200);
 assert.equal(ownerReport.data.rows.length,2,"owner report returns the saved subject marks");
-assert.equal(ownerReport.data.passPercent,40,"pass threshold has an owner-controlled default");
+assert.equal(ownerReport.data.passPercent,50,"pass threshold has an owner-controlled default matching the supplied report project");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&studentId=s1")).data.rows.length,1,"owner can filter reports to one student");
+const classReport=await call("tests/report?from="+date+"&to="+date+"&className=9th");
+assert.deepEqual(classReport.data.students.map(item=>item.id),["s1","s3","s2"],"whole-class reports include the full active class roster even when a student has no mark in the selected subject");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=8%27%20OR%201%3D1--")).status,400,"report filters reject unapproved classes and stay parameterized");
 assert.equal((await call("tests/report?from="+date+"&to="+date,"GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teachers cannot access owner reports");
+saved=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",0,true],["s2",37,false]]});
+assert.equal(saved.status,200,"teacher can mark a subject-enrolled student absent");
+listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id);
+assert.equal(listing.data.absences.s1,true,"absence status is preserved when a prior-date test is edited");
+assert.ok(listing.data.audit.some(row=>row.changeType==="attendance"&&row.studentName==="Student One"&&row.previousMarks==="Present"&&row.newMarks==="Absent"),"absence changes are included in the owner audit");
+const absenceReport=await call("tests/report?from="+date+"&to="+date+"&studentId=s1");
+assert.equal(absenceReport.data.rows[0].absent,true,"student and owner reports carry absent status separately from a zero mark");
 assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s1",username:"student.one",password:"student-secret-123",active:true})).status,200,"owner can create a student sign-in");
 const student={role:"student",username:"student.one",studentId:"s1"};
 assert.equal((await call("access","GET",student)).data.features.results,true,"student results access is represented in the role access API");
@@ -156,6 +165,7 @@ await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"conversat
 const studentReport=await call("tests/report?from="+date+"&to="+date, "GET", student);
 assert.equal(studentReport.status,200);
 assert.deepEqual(studentReport.data.rows.map(row=>row.studentId),["s1"],"student report is restricted to the signed-in student's own marks");
+assert.equal(studentReport.data.rows[0].absent,true,"student report retains the recorded absent status");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&studentId=s2","GET",student)).status,403,"student cannot request another student's marks");
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",student)).status,403,"student cannot use the teacher mark-entry endpoint");
 assert.equal((await call("owner","PUT",undefined,{action:"passPercent",value:65})).data.passPercent,65,"owner can set the pass threshold");

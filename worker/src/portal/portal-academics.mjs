@@ -44,6 +44,16 @@ CREATE TABLE IF NOT EXISTS sfa_portal_test_marks (
   updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(test_id,student_id)
 );
+CREATE TABLE IF NOT EXISTS sfa_portal_test_absences (
+  test_id TEXT NOT NULL REFERENCES sfa_portal_tests(id) ON DELETE CASCADE,
+  student_id TEXT NOT NULL REFERENCES sfa_students(id), marked_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(test_id,student_id)
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_test_status_audit (
+  id INTEGER PRIMARY KEY,test_id TEXT NOT NULL,test_date TEXT NOT NULL,class_name TEXT NOT NULL,subject_name TEXT NOT NULL,
+  student_id TEXT NOT NULL,student_name TEXT NOT NULL,changed_by TEXT NOT NULL,previous_status TEXT,new_status TEXT NOT NULL,
+  total_marks REAL NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS sfa_portal_test_audit (
   id INTEGER PRIMARY KEY, test_id TEXT NOT NULL, test_date TEXT NOT NULL, class_name TEXT NOT NULL, subject_name TEXT NOT NULL,
   student_id TEXT NOT NULL, student_name TEXT NOT NULL, changed_by TEXT NOT NULL, previous_marks REAL, new_marks REAL NOT NULL,
@@ -62,7 +72,7 @@ CREATE TABLE IF NOT EXISTS sfa_portal_student_users (
 CREATE TABLE IF NOT EXISTS sfa_portal_academic_settings (
   setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-INSERT INTO sfa_portal_academic_settings(setting_key,setting_value,updated_by) VALUES('pass_percent','40','system')
+INSERT INTO sfa_portal_academic_settings(setting_key,setting_value,updated_by) VALUES('pass_percent','50','system')
   ON CONFLICT(setting_key) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('student','results',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
@@ -114,6 +124,7 @@ async function getTests(db, url, user) {
   let students = [];
   let test = null;
   let marks = {};
+  let absences = {};
   if (date && className && subjectId) {
     validDate(date);
     if (!eligibleClasses.includes(className)) academicFail("Tests are limited to Pre 9th, 9th, 10th, 11th, 12th and Extra.");
@@ -121,8 +132,10 @@ async function getTests(db, url, user) {
     test = await academicBind(db, `SELECT t.*,s.name AS subject_name FROM sfa_portal_tests t
       JOIN sfa_portal_subjects s ON s.id=t.subject_id WHERE t.test_date=? AND t.class_name=? AND t.subject_id=?`, date,className,subjectId).first();
     if (test) {
-      const prior = await academicBind(db, "SELECT student_id,obtained FROM sfa_portal_test_marks WHERE test_id=?", test.id).all();
+      const prior = await academicBind(db, `SELECT m.student_id,m.obtained,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent
+        FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`, test.id).all();
       marks = Object.fromEntries(prior.results.map(row => [row.student_id, row.obtained]));
+      absences = Object.fromEntries(prior.results.map(row => [row.student_id, Boolean(row.absent)]));
     }
   }
   const auditOffsetRaw=Number(url.searchParams.get("auditOffset")||0);
@@ -132,11 +145,15 @@ async function getTests(db, url, user) {
   if (owner(user)) {
     const history = await academicBind(db, `SELECT id,test_date AS date,class_name AS className,subject_name AS subjectName,
       student_name AS studentName,changed_by AS changedBy,previous_marks AS previousMarks,new_marks AS newMarks,
-      total_marks AS totalMarks,changed_at AS changedAt FROM sfa_portal_test_audit ORDER BY id DESC LIMIT 501 OFFSET ?`,auditOffsetRaw).all();
+      total_marks AS totalMarks,changed_at AS changedAt,'marks' AS changeType FROM sfa_portal_test_audit
+      UNION ALL SELECT id,test_date AS date,class_name AS className,subject_name AS subjectName,
+      student_name AS studentName,changed_by AS changedBy,previous_status AS previousMarks,new_status AS newMarks,
+      total_marks AS totalMarks,changed_at AS changedAt,'attendance' AS changeType FROM sfa_portal_test_status_audit
+      ORDER BY changedAt DESC,changeType DESC LIMIT 501 OFFSET ?`,auditOffsetRaw).all();
     audit=history.results.slice(0,500);
     auditHasMore=history.results.length>500;
   }
-  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,audit,auditOffset:auditOffsetRaw,auditHasMore,canEdit:await permitted(db,user)};
+  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,absences,audit,auditOffset:auditOffsetRaw,auditHasMore,canEdit:await permitted(db,user)};
 }
 
 async function getTestReport(db, url, user) {
@@ -162,14 +179,17 @@ async function getTestReport(db, url, user) {
   if (subjectId) { filters.push("t.subject_id=?"); values.push(subjectId); }
   const result = await academicBind(db, `SELECT t.id AS testId,t.test_date AS date,t.class_name AS className,
     t.total_marks AS totalMarks,t.subject_id AS subjectId,p.name AS subjectName,
-    m.student_id AS studentId,s.name AS studentName,m.obtained AS obtained
+    m.student_id AS studentId,s.name AS studentName,m.obtained AS obtained,CASE WHEN absent.student_id IS NULL THEN 0 ELSE 1 END AS absent
     FROM sfa_portal_tests t JOIN sfa_portal_subjects p ON p.id=t.subject_id
     JOIN sfa_portal_test_marks m ON m.test_id=t.id JOIN sfa_students s ON s.id=m.student_id
+    LEFT JOIN sfa_portal_test_absences absent ON absent.test_id=m.test_id AND absent.student_id=m.student_id
     WHERE ${filters.join(" AND ")}
     ORDER BY t.test_date DESC,t.class_name COLLATE NOCASE,p.name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 10001`, ...values).all();
   if (result.results.length > 10000) academicFail("This report has more than 10,000 mark rows. Narrow the date range or select a class or student.", 413);
-  const students = [...new Map(result.results.map(row => [row.studentId, {id:row.studentId,name:row.studentName,className:row.className}])).values()]
-    .sort((a,b)=>a.className.localeCompare(b.className)||a.name.localeCompare(b.name));
+  const students = className&&owner(user)
+    ? (await academicBind(db,"SELECT id,name,class_name AS className FROM sfa_students WHERE active=1 AND class_name=? COLLATE NOCASE ORDER BY name COLLATE NOCASE",className).all()).results
+    : [...new Map(result.results.map(row => [row.studentId, {id:row.studentId,name:row.studentName,className:row.className}])).values()]
+      .sort((a,b)=>a.className.localeCompare(b.className)||a.name.localeCompare(b.name));
   const tests = [...new Map(result.results.map(row => [row.testId, {id:row.testId,date:row.date,className:row.className,
     subjectId:row.subjectId,subjectName:row.subjectName,totalMarks:Number(row.totalMarks)}])).values()]
     .sort((a,b)=>a.date.localeCompare(b.date)||a.subjectName.localeCompare(b.subjectName));
@@ -178,7 +198,7 @@ async function getTestReport(db, url, user) {
         JOIN sfa_portal_student_subjects ss ON ss.subject_id=p.id WHERE ss.student_id=? ORDER BY p.name COLLATE NOCASE`,studentId).all()).results
     : (await academicBind(db,"SELECT id,name,active FROM sfa_portal_subjects ORDER BY name COLLATE NOCASE").all()).results;
   const setting=await academicBind(db,"SELECT setting_value FROM sfa_portal_academic_settings WHERE setting_key='pass_percent'").first();
-  return {rows:result.results.map(row=>({...row,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained)})),students,tests,subjects,passPercent:Number(setting?.setting_value||40)};
+  return {rows:result.results.map(row=>({...row,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained),absent:Boolean(row.absent)})),students,tests,subjects,passPercent:Number(setting?.setting_value||50)};
 }
 
 async function saveTest(db,user,body) {
@@ -192,13 +212,14 @@ async function saveTest(db,user,body) {
   if(!Number.isFinite(total)||total<=0||total>100000) academicFail("Total marks must be greater than zero and no more than 100,000.");
   const students=await testRoster(db,className,subject.id);
   if(!students.length) academicFail("No active students in this class are enrolled in this subject.");
-  if(!Array.isArray(body.marks)||body.marks.length!==students.length) academicFail("Enter an obtained mark for every student enrolled in this subject.");
+  if(!Array.isArray(body.marks)||body.marks.length!==students.length) academicFail("Enter a mark or mark each student absent.");
   const map=new Map();
   for(const row of body.marks){
-    if(!Array.isArray(row)||row.length!==2||typeof row[0]!=="string"||map.has(row[0])) academicFail("The marks list is invalid. Reload and try again.");
-    const obtained=Number(row[1]);
-    if(!Number.isFinite(obtained)||obtained<0||obtained>total) academicFail("Obtained marks must be between 0 and total marks.");
-    map.set(row[0],obtained);
+    if(!Array.isArray(row)||![2,3].includes(row.length)||typeof row[0]!=="string"||map.has(row[0])||(row.length===3&&typeof row[2]!=="boolean")) academicFail("The marks list is invalid. Reload and try again.");
+    const absent=row.length===3&&row[2]===true;
+    const obtained=absent?0:Number(row[1]);
+    if(!absent&&(!Number.isFinite(obtained)||obtained<0||obtained>total)) academicFail("Obtained marks must be between 0 and total marks.");
+    map.set(row[0],{obtained,absent});
   }
   if(students.some(student=>!map.has(student.id))||map.size!==students.length) academicFail("The subject roster changed. Reload and enter marks again.",409);
   const previousTest=await academicBind(db,"SELECT id FROM sfa_portal_tests WHERE test_date=? AND class_name=? COLLATE NOCASE AND subject_id=?",testDate,className,subject.id).first();
@@ -208,19 +229,26 @@ async function saveTest(db,user,body) {
   const now=new Date().toISOString();
   const statements=[academicBind(db,`INSERT INTO sfa_portal_tests(id,test_date,class_name,subject_id,total_marks,created_by,updated_at)
     VALUES(?,?,?,?,?,?,?) ON CONFLICT(test_date,class_name,subject_id) DO UPDATE SET total_marks=excluded.total_marks,updated_at=excluded.updated_at`,testId,testDate,className,subject.id,total,actor,now)];
-  const oldRows=previousTest?await academicBind(db,"SELECT student_id,obtained FROM sfa_portal_test_marks WHERE test_id=?",testId).all():{results:[]};
-  const oldMap=new Map(oldRows.results.map(row=>[row.student_id,row.obtained]));
+  const oldRows=previousTest?await academicBind(db,`SELECT m.student_id,m.obtained,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent
+    FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`,testId).all():{results:[]};
+  const oldMap=new Map(oldRows.results.map(row=>[row.student_id,{obtained:Number(row.obtained),absent:Boolean(row.absent)}]));
   if(previousTotal&&Number(previousTotal.total_marks)!==total) statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
     (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,"","Test total marks",actor,Number(previousTotal.total_marks),total,total,now));
   for(const student of students){
-    const obtained=map.get(student.id);
+    const {obtained,absent}=map.get(student.id);
     const previous=oldMap.get(student.id);
     statements.push(academicBind(db,`INSERT INTO sfa_portal_test_marks(test_id,student_id,obtained,updated_by,updated_at) VALUES(?,?,?,?,?)
       ON CONFLICT(test_id,student_id) DO UPDATE SET obtained=excluded.obtained,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,testId,student.id,obtained,actor,now));
-    if(previous===undefined||Number(previous)!==obtained) statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
+    if(previous===undefined||previous.obtained!==obtained) statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
       (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,student.id,student.name,actor,previous??null,obtained,total,now));
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,student.id,student.name,actor,previous?.obtained??null,obtained,total,now));
+    if(absent)statements.push(academicBind(db,`INSERT INTO sfa_portal_test_absences(test_id,student_id,marked_by,updated_at) VALUES(?,?,?,?)
+      ON CONFLICT(test_id,student_id) DO UPDATE SET marked_by=excluded.marked_by,updated_at=excluded.updated_at`,testId,student.id,actor,now));
+    else statements.push(academicBind(db,"DELETE FROM sfa_portal_test_absences WHERE test_id=? AND student_id=?",testId,student.id));
+    if((previous?.absent||false)!==absent)statements.push(academicBind(db,`INSERT INTO sfa_portal_test_status_audit
+      (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_status,new_status,total_marks,changed_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,student.id,student.name,actor,previous?(previous.absent?"Absent":"Present"):null,absent?"Absent":"Present",total,now));
   }
   await db.batch(statements);
   return {saved:true,testId,changed:statements.length-1};
@@ -264,7 +292,7 @@ async function ownerSettings(db, method, body, user) {
       academicBind(db,"SELECT setting_value FROM sfa_portal_academic_settings WHERE setting_key='pass_percent'").first()
     ]);
     const loginMap=new Map(studentLogins.results.map(login=>[login.studentId,login]));
-    return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,passPercent:Number(passSetting?.setting_value||40),students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[],login:loginMap.get(student.id)||null})),classes};
+    return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,passPercent:Number(passSetting?.setting_value||50),students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[],login:loginMap.get(student.id)||null})),classes};
   }
   const action=body.action;
   if(action==="subject"){
