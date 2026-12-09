@@ -13,7 +13,10 @@ class BoundStatement {
 class LocalD1 {
   constructor() { this.sqlite=new DatabaseSync(":memory:"); }
   prepare(sql) { return new BoundStatement(this.sqlite,sql); }
-  exec(sql) { this.sqlite.exec(sql); }
+  exec(sql) {
+    assert.ok(sql.trimEnd().endsWith(";"),"D1 exec statements must end with a semicolon");
+    this.sqlite.exec(sql);
+  }
   batch(statements) {
     this.sqlite.exec("BEGIN");
     try { const result=statements.map(statement=>statement.run()); this.sqlite.exec("COMMIT"); return result; }
@@ -30,6 +33,13 @@ db.exec(`CREATE TABLE sfa_teachers(id TEXT PRIMARY KEY,name TEXT,active INTEGER)
   INSERT INTO sfa_teachers VALUES('t1','Teacher One',1),('t2','Teacher Two',1);
   INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1),('s3','Student Other Subject','9th','t1',1),('s4','Student Lower Class','8','t1',1);`);
 const env={DB:db,SFA_OWNER_PASSWORD:"original-owner-password"};
+const ownerLogin=await handlePortalAuth(new Request("https://portal.test/portal/api/login",{
+  method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username:"owner",password:"original-owner-password"})
+}),env,async()=>new Response("{}"));
+assert.equal(ownerLogin.status,200,"owner can sign in before changing the initial password");
+const ownerCookie=ownerLogin.headers.get("Set-Cookie").split(";")[0];
+const ownerSession=await handlePortalAuth(new Request("https://portal.test/portal/api/session",{headers:{cookie:ownerCookie}}),env,async()=>new Response("{}"));
+assert.equal((await ownerSession.json()).user.role,"owner","owner session can be read after the credential table is created");
 const call=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
   const request=new Request("https://portal.test/portal/api/"+path,{method});
   const result=await handlePortalAcademics(request,env,user,body);
