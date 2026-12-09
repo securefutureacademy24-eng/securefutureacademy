@@ -86,10 +86,9 @@ function portalToken(request) {
 
 async function portalAccount(env, username) {
   if (username === "owner") {
-    if (!ownerCredentialSchema) ownerCredentialSchema = Promise.resolve().then(()=>env.DB.exec(`CREATE TABLE IF NOT EXISTS sfa_portal_owner_credentials (
-      username TEXT PRIMARY KEY CHECK(username='owner'), salt TEXT NOT NULL, password_hash TEXT NOT NULL,
-      changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );`)).catch(error => { ownerCredentialSchema = null; throw error; });
+    if (!ownerCredentialSchema) ownerCredentialSchema = Promise.resolve().then(()=>env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS sfa_portal_owner_credentials (username TEXT PRIMARY KEY CHECK(username='owner'), salt TEXT NOT NULL, password_hash TEXT NOT NULL, changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    ).run()).catch(error => { ownerCredentialSchema = null; throw error; });
     await ownerCredentialSchema;
     const saved = await env.DB.prepare("SELECT salt,password_hash FROM sfa_portal_owner_credentials WHERE username='owner'").first();
     return saved
@@ -101,11 +100,9 @@ async function portalAccount(env, username) {
     "(u.role = 'helper' OR EXISTS(SELECT 1 FROM sfa_teachers t WHERE t.id = u.teacher_id AND t.active = 1))"
   ).bind(username).first();
   if (staff) return staff;
-  if (!studentCredentialSchema) studentCredentialSchema = Promise.resolve().then(()=>env.DB.exec(`CREATE TABLE IF NOT EXISTS sfa_portal_student_users (
-    username TEXT PRIMARY KEY, student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE,
-    salt TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );`)).catch(error=>{studentCredentialSchema=null;throw error;});
+  if (!studentCredentialSchema) studentCredentialSchema = Promise.resolve().then(()=>env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS sfa_portal_student_users (username TEXT PRIMARY KEY, student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE, salt TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+  ).run()).catch(error=>{studentCredentialSchema=null;throw error;});
   await studentCredentialSchema;
   return env.DB.prepare(
     "SELECT u.username,s.name,'student' AS role,s.id AS student_id,NULL AS teacher_id,u.salt,u.password_hash " +
