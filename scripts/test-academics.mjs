@@ -234,5 +234,19 @@ const login=async password=>handlePortalAuth(new Request("https://portal.test/po
 assert.equal((await login("original-owner-password")).status,401,"old password is no longer valid after change");
 assert.equal((await login("new-owner-passphrase")).status,200,"owner can sign in with the changed password");
 
+const {handlePortalAcademics: failingAcademicHandler}=await import("../worker/src/portal/portal-academics.mjs?failure-case");
+const logged=[];
+const previousConsoleError=console.error;
+console.error=(...values)=>logged.push(values.join(" "));
+let failedSchemaResponse;
+try{
+  failedSchemaResponse=await failingAcademicHandler(new Request("https://portal.test/portal/api/access"),{
+    DB:{prepare(){return {run(){throw new Error("no such column: sfa_portal_tab_settings.enabled")}}}}
+  },{role:"owner",username:"owner"},{});
+}finally{console.error=previousConsoleError;}
+assert.equal(failedSchemaResponse.status,500,"schema errors keep a generic server response");
+assert.equal((await failedSchemaResponse.json()).error,"The portal could not complete this request. Check the database setup and try again.","schema details are not sent to the browser");
+assert.ok(logged.some(line=>line.includes("no such column: sfa_portal_tab_settings.enabled")),"server logs include the sanitized D1 failure detail");
+
 db.sqlite.close();
 console.log("Academic portal checks passed: owner controls, multi-teacher grants, per-student subjects, mark edits, audit and server validation.");

@@ -368,7 +368,8 @@ export async function handlePortalAcademics(request,env,user,body){
   }catch(error){
     if(error instanceof AcademicError) return academicJson({error:error.message},error.status);
     if(error?.message?.includes("UNIQUE constraint failed")) return academicJson({error:"That subject already exists."},409);
-    console.error("SFA portal academic operation failed");
+    const detail=String(error?.message||error||"Unknown database error").replace(/[\r\n\t]+/g," ").slice(0,240);
+    console.error("SFA portal academic operation failed",url.pathname,error?.name||"Error",detail);
     return academicJson({error:"The portal could not complete this request. Check the database setup and try again."},500);
   }
 }
