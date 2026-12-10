@@ -521,6 +521,10 @@ async function teacherRecord(db, body) {
   const name = requiredText(body.name, "Teacher name");
   const number = phone(body.phone, "Teacher WhatsApp");
   const active = bool(body.active, previous?.active !== 0);
+  if (!active && previous?.active) {
+    const activeStudents = await bind(db, "SELECT COUNT(*) AS count FROM sfa_students WHERE teacher_id=? AND active=1", id).first();
+    if (Number(activeStudents?.count || 0) > 0) fail("Reassign or archive this teacher's active students first.");
+  }
   const current = previous && await bind(db, `SELECT username FROM sfa_portal_users
     WHERE teacher_id=? AND role='teacher' ORDER BY active DESC, rowid DESC LIMIT 1`, id).first();
   const username = (typeof body.username === "string" ? body.username.trim().toLowerCase() : "") || current?.username;
@@ -578,6 +582,14 @@ async function studentRecord(db, body) {
     statements.push(bind(db, `INSERT INTO sfa_portal_student_profiles(student_id,student_phone,guardian_name) VALUES(?,?,?)
       ON CONFLICT(student_id) DO UPDATE SET student_phone=excluded.student_phone,guardian_name=excluded.guardian_name`,
       id,studentPhone,guardianName));
+  }
+  if (!active) {
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_student_users (username TEXT PRIMARY KEY, student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE, salt TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    const login=await bind(db,"SELECT username FROM sfa_portal_student_users WHERE student_id=?",id).first();
+    if(login){
+      statements.push(bind(db,"UPDATE sfa_portal_student_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE student_id=?",id));
+      statements.push(bind(db,"DELETE FROM sfa_portal_sessions WHERE username=?",login.username));
+    }
   }
   await db.batch(statements);
   return { id, guardianVerified: approve };

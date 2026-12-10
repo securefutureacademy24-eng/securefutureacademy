@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="light">
   <meta name="robots" content="noindex,nofollow">
   <title>Academy Portal</title>
+  <link rel="icon" type="image/svg+xml" href="{{ACADEMY_FAVICON}}">
   <style>
     :root{font-family:"Segoe UI",system-ui,sans-serif;color:#172840;background:#f4f7fb;font-size:16px;line-height:1.5;--ink:#142945;--muted:#5b6d82;--line:#d9e3ef;--paper:#fff;--accent:#2357a5;--accent-dark:#173b78;--accent-soft:#e7effc;--teal:#147c78;--teal-dark:#0f615f;--teal-soft:#e5f5f2;--gold:#d6ad46;--danger:#8c3431;--danger-soft:#fbe9e7;--shadow:0 12px 32px #173d6810;--shadow-raised:0 18px 42px #173d681c;--radius:16px;--ease:cubic-bezier(.2,.75,.25,1)}
     *{box-sizing:border-box}
@@ -991,7 +992,7 @@
         field("Full name", textInput("name", teacher?.name, { required: true })),
         phoneField("WhatsApp number", "phone", teacher?.phone),
         usernameField(teacher?.username), passwordField(),
-        tickbox("Active teacher", "active", teacher ? Boolean(teacher.active) : true, "Uncheck to deactivate and keep past attendance.")
+        tickbox("Active teacher", "active", teacher ? Boolean(teacher.active) : true, "Uncheck to archive this teacher, stop sign-in, and keep attendance/test history.")
       ], form => request("/teachers", "PUT", {
         ...optional("id", teacher?.id), name: value(form, "name"), phone: value(form, "phone"),
         active: form.has("active"), ...optional("username", value(form, "username")),
@@ -1009,6 +1010,30 @@
       }catch(error){window.alert(error.message||"The sign-in could not be removed.");}
     }
 
+    async function setTeacherArchived(teacher){
+      const archive=Boolean(teacher.active);
+      const activeStudents=state.roster.students.filter(student=>student.active&&student.teacher_id===teacher.id).length;
+      if(archive&&activeStudents){window.alert("Reassign or archive the "+activeStudents+" active students before archiving this teacher.");return;}
+      const action=archive?"archive":"restore";
+      if(!window.confirm((archive?"Archive ":"Restore ")+teacher.name+"? "+(archive?"Their portal access will stop. Attendance and test history will be kept.":"This reactivates the teacher and their existing sign-in.")))return;
+      try{
+        await request("/teachers","PUT",{id:teacher.id,name:teacher.name,phone:teacher.phone||"",username:teacher.username||"",previousUsername:teacher.username||"",active:!archive});
+        await refreshRoster();navigate("teachers");
+      }catch(error){window.alert(error.message||"The teacher could not be "+action+"d.");}
+    }
+
+    async function setStudentArchived(student){
+      const archive=Boolean(student.active);
+      const teacher=state.roster.teachers.find(item=>item.id===student.teacher_id);
+      if(!archive&&teacher&&!teacher.active){window.alert("Restore or reassign the student to an active teacher first.");return;}
+      if(!window.confirm((archive?"Archive ":"Restore ")+student.name+"? "+(archive?"They will be removed from active lists, student sign-in will be disabled, and attendance/test history will be kept.":"This returns the student to active lists. Student sign-in stays disabled until you enable it in Student portal accounts.")))return;
+      try{
+        await request("/students","PUT",{id:student.id,name:student.name,class_name:student.class_name,teacher_id:student.teacher_id,active:!archive,
+          guardianPhone:student.guardianPhone||"",guardianName:student.guardianName||"",studentPhone:student.studentPhone||""});
+        await refreshRoster();navigate("students");
+      }catch(error){window.alert(error.message||"The student could not be archived or restored.");}
+    }
+
     function renderTeachers() {
       const list = teachersFor(true);
       main.replaceChildren(header("Teachers", "Manage teaching profiles and portal sign-ins.", button("Add teacher", "primary", () => editTeacher())),
@@ -1017,6 +1042,10 @@
           state.roster.students.filter(student => student.active && student.teacher_id === teacher.id).length,
           activePill(teacher.active), make("div",{class:"actions"},
             button("Edit", "small", () => editTeacher(teacher), { "aria-label": "Edit " + teacher.name }),
+            button(teacher.active?"Archive":"Restore","small danger",()=>setTeacherArchived(teacher),{
+              disabled:Boolean(teacher.active&&state.roster.students.some(student=>student.active&&student.teacher_id===teacher.id)),
+              title:teacher.active&&state.roster.students.some(student=>student.active&&student.teacher_id===teacher.id)?"Reassign or archive active students first":teacher.active?"Archive teacher and keep history":"Restore teacher"
+            }),
             teacher.username?button("Delete credentials","small danger",()=>removeStaffSignIn("teacher",teacher)):null)
         ]), "No teacher profiles yet."));
     }
@@ -1067,7 +1096,9 @@
         rows.replaceChildren(table(["Name", "Class", "Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], pageRows.map(student => [
           student.name, student.class_name, teacherName(student.teacher_id), student.guardianPhone || "—",
           student.guardianApproved ? pill("Verified", "good") : pill(student.guardianPhone ? "Unverified" : "No contact"),
-          activePill(student.active), button("Edit", "small", () => editStudent(student), { "aria-label": "Edit " + student.name })
+          activePill(student.active), make("div",{class:"actions"},
+            button("Edit", "small", () => editStudent(student), { "aria-label": "Edit " + student.name }),
+            button(student.active?"Archive":"Restore","small danger",()=>setStudentArchived(student),{ "aria-label":(student.active?"Archive ":"Restore ")+student.name }))
         ]), "No matching students."),listPager(view.length,studentPage,10,next=>{studentPage=next;update();},"students"));
       }
       search.addEventListener("input",()=>update(true));
@@ -1086,7 +1117,7 @@
         phoneField("Student phone", "studentPhone", student?.studentPhone),
         field("Guardian name", textInput("guardianName", student?.guardianName)),
         field("Guardian WhatsApp number", guardian, "This number will be treated as verified for attendance notices."),
-        tickbox("Active student", "active", student ? Boolean(student.active) : true, "Uncheck to remove from new lists and keep past attendance.")
+        tickbox("Active student", "active", student ? Boolean(student.active) : true, "Uncheck to archive from active lists, disable student sign-in, and keep attendance/test history.")
       ], form => request("/students", "PUT", {
         ...optional("id", student?.id), name: value(form, "name"), class_name: value(form, "class_name"),
         teacher_id: value(form, "teacher_id"), active: form.has("active"), guardianPhone: value(form, "guardianPhone"),

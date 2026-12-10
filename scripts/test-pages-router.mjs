@@ -9,6 +9,8 @@ assert.ok(landing.includes("<title>Academy Portal</title>"), "landing page uses 
 assert.ok(!/attendance/i.test(landing), "landing page avoids attendance-focused branding");
 assert.ok(page.includes("<title>Academy Portal</title>"), "portal browser title uses the requested Academy Portal name");
 assert.ok(!page.includes("{{ACADEMY_LOGO}}") && (page.match(/src="data:image\/jpeg;base64,/g)||[]).length>=2, "all portal logo images are embedded in the built page");
+assert.ok(!page.includes("{{ACADEMY_FAVICON}}") && page.includes('rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,'), "portal pages embed the academy favicon");
+assert.ok(!landing.includes("{{ACADEMY_FAVICON}}") && landing.includes('rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,'), "landing page embeds the same academy favicon");
 assert.ok(page.includes('make("h1", {}, "Academy Portal")'), "sign-in heading uses the requested portal name");
 assert.ok(page.includes('sidebarToggle.textContent=""') && page.includes('setAttribute("aria-label"'), "sidebar toggle is icon-only and keeps an accessible name");
 const inlineScripts=[...page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];

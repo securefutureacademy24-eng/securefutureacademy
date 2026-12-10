@@ -37,6 +37,8 @@ assert.match(portalHtml,/button\("This month"/ ,"teachers can quickly filter att
 assert.match(portalHtml,/Repeated-absence flags/ ,"teacher insights flag students at the selected repeated-absence threshold");
 assert.match(portalHtml,/Download filtered attendance CSV/ ,"teachers can export their currently filtered attendance records");
 assert.match(portalHtml,/Download attendance change audit CSV/ ,"the owner can download attendance change history");
+assert.match(portalHtml,/button\(teacher\.active\?"Archive":"Restore"/ ,"owner can archive and restore teacher profiles without deleting history");
+assert.match(portalHtml,/button\(student\.active\?"Archive":"Restore"/ ,"owner can archive and restore student profiles without deleting history");
 const testPhone = "+92" + "300" + "000" + "001";
 const studentTestPhone = "+92" + "333" + "111" + "2222";
 const guardianTestPhone = "+92" + "333" + "444" + "5555";
@@ -168,6 +170,33 @@ assert.equal(db.sqlite.prepare("SELECT password_hash FROM sfa_portal_users WHERE
 const removeHelperLogin=await dataCall("staff-credentials","PUT",{role:"helper",username:"helper.new"});
 assert.equal(removeHelperLogin.status,200,"owner can remove helper sign-ins");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_users WHERE username='helper.new'").get().count,0);
+db.prepare("CREATE TABLE sfa_portal_student_users(username TEXT PRIMARY KEY,student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE,salt TEXT NOT NULL,password_hash TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+db.prepare("INSERT INTO sfa_portal_student_users(username,student_id,salt,password_hash,active) VALUES(?,?,?,?,1)")
+  .bind("student.archive","s5","student-salt","student-hash").run();
+db.prepare("INSERT INTO sfa_portal_sessions(token_hash,username,auth_stamp,expires_at) VALUES(?,?,?,?)")
+  .bind("session-student-archive","student.archive","student-hash",Date.now()+60000).run();
+const archivedStudent=await dataCall("students","PUT",{id:"s5",name:"Extra Student",class_name:"Extra",teacher_id:"t2",active:false});
+assert.equal(archivedStudent.status,200,"owner can archive a student profile while retaining its record");
+assert.equal(db.sqlite.prepare("SELECT active FROM sfa_students WHERE id='s5'").get().active,0);
+assert.equal(db.sqlite.prepare("SELECT active FROM sfa_portal_student_users WHERE username='student.archive'").get().active,0,"archiving disables student sign-in");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_sessions WHERE username='student.archive'").get().count,0,"archiving revokes active student sessions");
+const restoredStudent=await dataCall("students","PUT",{id:"s5",name:"Extra Student",class_name:"Extra",teacher_id:"t2",active:true});
+assert.equal(restoredStudent.status,200,"owner can restore an archived student profile");
+assert.equal(db.sqlite.prepare("SELECT active FROM sfa_portal_student_users WHERE username='student.archive'").get().active,0,"restoring a profile does not silently re-enable its student login");
+db.prepare("INSERT INTO sfa_portal_sessions(token_hash,username,auth_stamp,expires_at) VALUES(?,?,?,?)")
+  .bind("session-teacher-archive","teacher.used","hash",Date.now()+60000).run();
+const blockedTeacherArchive=await dataCall("teachers","PUT",{id:"t2",name:"Teacher Two",phone:"+92"+"300"+"000"+"002",active:false});
+assert.equal(blockedTeacherArchive.status,400,"the server prevents archiving a teacher while active students remain assigned");
+await dataCall("students","PUT",{id:"s2",name:"Student Two",class_name:"9th",teacher_id:"t2",active:false});
+await dataCall("students","PUT",{id:"s5",name:"Extra Student",class_name:"Extra",teacher_id:"t2",active:false});
+const archivedTeacher=await dataCall("teachers","PUT",{id:"t2",name:"Teacher Two",phone:"+92"+"300"+"000"+"002",active:false});
+assert.equal(archivedTeacher.status,200,"owner can archive a teacher profile while retaining its record");
+assert.equal(db.sqlite.prepare("SELECT active FROM sfa_teachers WHERE id='t2'").get().active,0);
+assert.equal(db.sqlite.prepare("SELECT active FROM sfa_portal_users WHERE username='teacher.used'").get().active,0,"archiving disables teacher sign-in");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_sessions WHERE username='teacher.used'").get().count,0,"archiving revokes active teacher sessions");
+assert.equal((await dataCall("teachers","PUT",{id:"t2",name:"Teacher Two",phone:"+92"+"300"+"000"+"002",active:true})).status,200,"owner can restore an archived teacher profile");
+await dataCall("students","PUT",{id:"s2",name:"Student Two",class_name:"9th",teacher_id:"t2",active:true});
+await dataCall("students","PUT",{id:"s5",name:"Extra Student",class_name:"Extra",teacher_id:"t2",active:true});
 const yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);
 const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(yesterday);
 const shiftDay=(value,offset)=>new Date(Date.parse(value+"T00:00:00Z")+offset*86_400_000).toISOString().slice(0,10);

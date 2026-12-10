@@ -2,18 +2,21 @@ import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 
 const portalDir = "worker/src/portal/";
-const [source, auth, data, messaging, html, notifications, academics, learning, landingSource, logo, signature] = await Promise.all([
+const [source, auth, data, messaging, html, notifications, academics, learning, landingSource, logo, signature, favicon] = await Promise.all([
   fs.readFile("worker/src/automation.mjs", "utf8"),
   ...["portal-auth.mjs", "portal-data.mjs", "portal-messaging.mjs", "index.html", "portal-notifications.mjs", "portal-academics.mjs", "portal-learning.mjs"]
     .map(file => fs.readFile(portalDir + file, "utf8")),
   fs.readFile("site/index.html", "utf8"),
   fs.readFile(portalDir + "academy-logo.jpg"),
-  fs.readFile(portalDir + "academy-signature.png")
+  fs.readFile(portalDir + "academy-signature.png"),
+  fs.readFile("site/favicon.svg")
 ]);
 
 const portalHtml = html.replaceAll("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"))
-  .replace("{{ACADEMY_SIGNATURE}}", "data:image/png;base64," + signature.toString("base64"));
-const landingHtml=landingSource.replaceAll("{{ACADEMY_LOGO}}","data:image/jpeg;base64,"+logo.toString("base64"));
+  .replace("{{ACADEMY_SIGNATURE}}", "data:image/png;base64," + signature.toString("base64"))
+  .replaceAll("{{ACADEMY_FAVICON}}", "data:image/svg+xml;base64," + favicon.toString("base64"));
+const landingHtml=landingSource.replaceAll("{{ACADEMY_LOGO}}","data:image/jpeg;base64,"+logo.toString("base64"))
+  .replaceAll("{{ACADEMY_FAVICON}}","data:image/svg+xml;base64,"+favicon.toString("base64"));
 
 const sha = value => createHash("sha256").update(value).digest("base64");
 const scripts = [...portalHtml.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
