@@ -287,6 +287,81 @@
       body.portal-shell .identity .sidebar-toggle::after{content:"☰";font-size:1.1rem;line-height:1}
       body.portal-shell.sidebar-open .identity .sidebar-toggle::after{content:"×";font-size:1.6rem}
     }
+    @media(max-width:52rem){
+      h1{font-size:clamp(1.45rem,3.4vw,1.7rem);letter-spacing:-.035em}
+      h2{font-size:1.08rem}
+      body.portal-shell .workspace{padding-top:1rem;padding-bottom:1.5rem}
+      .page-head{gap:.55rem;margin-bottom:.8rem}
+      .page-head p{font-size:.9rem;line-height:1.4}
+      .stack{gap:.75rem}
+      .card{padding:.82rem;border-radius:13px}
+      .card.class-card{padding:0}
+      .toolbar.card{gap:.6rem}
+      .field label,.field-label{font-size:.82rem}
+      input,select,textarea{min-height:2.55rem;padding:.48rem .65rem;font-size:1rem;border-radius:9px}
+      .button{min-height:2.35rem;padding:.42rem .68rem;font-size:.84rem;border-radius:9px}
+      .button.small{min-height:1.9rem;padding:.25rem .48rem;font-size:.78rem}
+      .metrics{gap:.45rem}
+      .metric{padding:.6rem .7rem;border-radius:10px}
+      .metric strong{font-size:1.2rem}
+      .insight-kpis{gap:.5rem}
+      .insight-kpi{padding:.68rem;border-radius:11px}
+      .insight-kpi strong{font-size:1.2rem}
+      .insight-day-card,.insight-student-card{padding:.65rem}
+      .class-head{padding:.55rem .75rem}
+      .student-row{min-height:2.8rem;padding:.38rem .75rem}
+      .attendance-save{padding:.62rem;gap:.5rem}
+      th,td{padding:.52rem .62rem}
+      .missing-group{padding:.6rem}
+    }
+    @media(max-width:39rem){
+      body.portal-shell .workspace{padding-inline:max(.8rem,env(safe-area-inset-left)) max(.8rem,env(safe-area-inset-right))}
+      h1{font-size:1.45rem;line-height:1.18}
+      h2{font-size:1.02rem}
+      .page-head p,.muted{font-size:.9rem}
+      .card{padding:.72rem;border-radius:12px}
+      .card.class-card{padding:0}
+      .stack{gap:.65rem}
+      .toolbar{gap:.55rem}
+      .toolbar .field{flex-basis:auto}
+      .actions{gap:.4rem}
+      .actions .button{min-height:2.35rem}
+      .class-head{padding:.5rem .65rem;gap:.35rem}
+      .class-head h2{font-size:.96rem;line-height:1.25}
+      .class-head .button{flex:none}
+      .student-row{gap:.4rem;padding:.38rem .6rem;min-height:2.65rem}
+      .student-name{font-size:.9rem;line-height:1.25}
+      .marks{gap:.24rem}
+      .marks span{min-width:3.15rem;padding:.3rem .26rem;font-size:.74rem}
+      .attendance-toolbar{gap:.6rem}
+      .insight-kpis{gap:.4rem}
+      .insight-kpi{padding:.58rem}
+      .insight-kpi span,.insight-kpi small{font-size:.74rem}
+      .insight-detail-list{gap:.35rem}
+      .insight-detail-card{padding:.55rem;gap:.25rem .5rem;font-size:.86rem}
+      .learning-category-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+      .learning-category-card,.learning-resource-card{min-height:6.2rem;padding:.68rem;border-radius:11px}
+      .learning-category-card strong,.learning-resource-card strong{font-size:.92rem}
+      .learning-category-card span,.learning-resource-card span{font-size:.78rem}
+      .site-footer{font-size:.76rem;line-height:1.4}
+    }
+    @media(max-width:24rem){
+      body.portal-shell .workspace{padding-inline:.65rem}
+      body.portal-shell .top-inner{padding-inline:.6rem}
+      body.portal-shell .brand{font-size:.8rem}
+      body.portal-shell .brand img{width:2.05rem;height:2.05rem}
+      body.portal-shell .brand-copy small{font-size:.56rem;max-width:15ch}
+      body.portal-shell #identity-actions .button,body.portal-shell .identity .sidebar-toggle{min-width:2.15rem;width:auto;min-height:2.15rem;padding-inline:.35rem;font-size:.72rem}
+      .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .student-row{flex-direction:row;align-items:center;gap:.35rem;padding-inline:.5rem}
+      .student-name{flex:1 1 5.5rem;min-width:0;font-size:.82rem}
+      .marks{flex:0 0 auto;width:auto;gap:.15rem}
+      .marks label{flex:0 0 auto}
+      .marks span{min-width:0;padding:.27rem .2rem;font-size:.68rem}
+      .class-head .button{font-size:.7rem;padding:.28rem .38rem;min-height:1.8rem}
+      .learning-category-card,.learning-resource-card{min-height:5.8rem;padding:.58rem}
+      .insight-kpi strong{font-size:1.05rem}
+    }
     @media(prefers-reduced-motion:reduce){body.portal-shell .nav-wrap,body.portal-shell{transition:none}}
   </style>
 </head>
@@ -731,12 +806,8 @@
           const classes = [...new Set(roster.map(student => student.class_name))].sort(collator.compare);
           for (const className of classes) {
             const students = roster.filter(student => student.class_name === className);
-            const pageState={value:1};
             const section=make("section",{class:"card class-card"});
-            const drawClassPage=()=>{
-              const page=Math.min(pageState.value,Math.max(1,Math.ceil(students.length/10)));pageState.value=page;
-              const visible=students.slice((page-1)*10,page*10);
-              const rows = visible.map(student => {
+            const rows = students.map(student => {
               if(selection.get(student.id)==="L"&&!isOwner()){
                 const leave=prior.leaves?.find(item=>item.studentId===student.id);
                 return make("div",{class:"student-row"},make("span",{class:"student-name"},student.name),
@@ -753,18 +824,17 @@
               });
               section.replaceChildren(make("div", { class: "class-head" }, make("h2", {}, className+" class - No. of students "+students.length),
                 button("Mark unmarked present", "small", () => {
-                  visible.forEach((student, index) => {
+                  students.forEach((student, index) => {
                     if (!selection.has(student.id)) {
                       selection.set(student.id, "P");
                       rows[index].querySelector('input[value="P"]').checked = true;
                     }
                   });
                   count();
-                }, { disabled: locked, title: "Mark unmarked students on this page present" })),...rows,listPager(students.length,page,10,next=>{pageState.value=next;drawClassPage();},"students"));
-            };
-            groups.append(section);drawClassPage();
+                }, { disabled: locked, title: "Mark all unmarked students in this class present" })),...rows);
+            groups.append(section);
           }
-        submit.querySelector(".button-label").textContent = alreadySubmitted ? (locked ? "Submitted" : "Save correction") : "Submit attendance";
+          submit.querySelector(".button-label").textContent = alreadySubmitted ? (locked ? "Submitted" : "Save correction") : "Submit attendance";
           const savedText = "Attendance saved for " + displayDate(showingDate) + ".";
           const noticeText = prior.noticesAlreadySent ? " A notice already sent to a parent may need a manual correction." : "";
           showNote(status,pastReadOnly?"View only: your assigned students' past attendance is shown. The owner has not enabled past-date changes.":alreadySubmitted?savedText+noticeText:"",pastReadOnly?"": "success");
@@ -856,19 +926,17 @@
             make("div",{class:"insight-bar-track","aria-label":item.studentName+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
             make("small",{},item.present+" present · "+item.absent+" absent · "+item.leave+" leave")));
           const detailSearch=textInput("search","",{type:"search",placeholder:"Find a student in these records","aria-label":"Filter detailed attendance records"});
-          const detailList=make("div",{class:"insight-detail-list"}),detailPager=make("div");let detailPage=1;
+          const detailList=make("div",{class:"insight-detail-list"});
           function renderDetails(){
             const term=detailSearch.value.trim().toLocaleLowerCase();
             const filteredRows=exportRows.filter(row=>!term||[row.studentName,row.className,row.date].some(value=>String(value||"").toLocaleLowerCase().includes(term)));
-            const pages=Math.max(1,Math.ceil(filteredRows.length/10));detailPage=Math.min(detailPage,pages);
-            detailList.replaceChildren(...filteredRows.slice((detailPage-1)*10,detailPage*10).map(row=>make("article",{class:"insight-detail-card"},
+            detailList.replaceChildren(...filteredRows.map(row=>make("article",{class:"insight-detail-card"},
               make("strong",{},row.studentName),pill(row.mark==="P"?"Present":row.mark==="A"?"Absent":"Leave",row.mark==="P"?"good":row.mark==="A"?"bad":""),
               make("small",{},row.className+" · "+displayDate(row.date)))));
             if(!filteredRows.length)detailList.replaceChildren(make("p",{class:"empty"},"No matching records."));
-            detailPager.replaceChildren(listPager(filteredRows.length,detailPage,10,next=>{detailPage=next;renderDetails();},"attendance records"));
           }
-          const details=make("section",{class:"card stack"},make("h2",{},"Detailed attendance preview"),make("p",{class:"muted"},"Filter the submitted records by student, class, or date."),field("Search records",detailSearch),detailList,detailPager);
-          detailSearch.addEventListener("input",()=>{detailPage=1;renderDetails();});renderDetails();
+          const details=make("section",{class:"card stack"},make("h2",{},"Detailed attendance preview"),make("p",{class:"muted"},"Filter the submitted records by student, class, or date."),field("Search records",detailSearch),detailList);
+          detailSearch.addEventListener("input",renderDetails);renderDetails();
           content.replaceChildren(kpis,
             make("section",{class:"card stack"},make("h2",{},"Compare classes"),make("div",{class:"insight-bars"},classCards)),
             make("section",{class:"card stack"},make("h2",{},"Daily trend"),make("p",{class:"subtext"},"Most recent 14 submitted school days."),make("div",{class:"insight-day-list"},days.length?days:make("p",{class:"empty"},"No day data."))),
@@ -1068,10 +1136,10 @@
         button("This month", "", () => {const now=today();from.value=now.slice(0,8)+"01";to.value=now;form.requestSubmit();}));
       const status = note();
       const results = make("div", { class: "stack" });
-      let reportRows=[],loadedRange={from:start,to:end},reportPage=1,missingPage=1,activeFilters={};
+      let reportRows=[],loadedRange={from:start,to:end},activeFilters={};
       const attendanceExport=isOwner()?button("Download attendance CSV","",async()=>{
         attendanceExport.disabled=true;showNote(status,"Loading attendance export…");
-        try{const all=[];let page=1,total=0;do{const params=new URLSearchParams({...activeFilters,page:String(page)});const data=await request("/reports?"+params);total=data.total||0;all.push(...(data.rows||[]));page++;if(all.length>100000)throw new Error("This export exceeds 100,000 attendance rows. Narrow the date range and export in smaller parts.");}while((page-1)*10<total);
+        try{const all=[];let page=1,total=0,pageSize=500;do{const params=new URLSearchParams({...activeFilters,page:String(page)});const data=await request("/reports?"+params);total=data.total||0;pageSize=data.pageSize||pageSize;all.push(...(data.rows||[]));page++;if(all.length>100000)throw new Error("This export exceeds 100,000 attendance rows. Narrow the date range and export in smaller parts.");}while((page-1)*pageSize<total);
           if(!all.length){showNote(status,"No attendance matches these filters.");return;}
           downloadCsv("Secure-Future-Academy-attendance-"+activeFilters.from+"-to-"+activeFilters.to+".csv",["Date","Student","Class","Teacher","Attendance"],all.map(row=>[row.date,row.studentName,row.className,row.teacherName,row.mark==="A"?"Absent":row.mark==="L"?"Leave":"Present"]));
           showNote(status,"Downloaded "+all.length+" attendance rows.","success");
@@ -1101,7 +1169,7 @@
         isOwner() ? button("Test results", "primary", renderTestReports) : null,attendanceExport,attendanceAuditExport),
         make("div", { class: "stack" }, form, status, results));
       let requestId = 0;
-      async function load(event, resetPages=true) {
+      async function load(event) {
         event?.preventDefault();
         const token = ++requestId;
         reportRows=[];
@@ -1110,15 +1178,25 @@
         try {
           activeFilters=Object.fromEntries([...new FormData(form)].filter(([,input])=>input));
           if(activeFilters.from>activeFilters.to){showNote(status,"The start date must be on or before the end date.","error");return;}
-          if(resetPages){reportPage=1;missingPage=1;}
-          const params = new URLSearchParams({...activeFilters,page:String(reportPage),missingPage:String(missingPage)});
-          const data = await request("/reports?" + params);
+          const data = await request("/reports?" + new URLSearchParams({...activeFilters,page:"1",missingPage:"1"}));
           if (token !== requestId) return;
-          const rows = data.rows || [];
+          const rows = [...(data.rows||[])];
+          let page=2;
+          while(rows.length<Number(data.total||0)){
+            const next=await request("/reports?"+new URLSearchParams({...activeFilters,page:String(page),missingPage:"1"}));
+            rows.push(...(next.rows||[]));page++;
+            if(rows.length>100000)throw new Error("This filtered view exceeds 100,000 attendance records. Narrow the date range to keep the report manageable.");
+          }
+          const missing=[...(data.missing||[])];
+          let missingPage=2;
+          while(missing.length<Number(data.missingTotal||0)){
+            const next=await request("/reports?"+new URLSearchParams({...activeFilters,page:"1",missingPage:String(missingPage)}));
+            missing.push(...(next.missing||[]));missingPage++;
+            if(missing.length>100000)throw new Error("This filtered view exceeds 100,000 missing attendance records. Narrow the date range to keep the report manageable.");
+          }
           reportRows=rows;
           loadedRange={from:activeFilters.from,to:activeFilters.to};
           if(attendanceExport)attendanceExport.disabled=!rows.length;
-          const missing = data.missing || [];
           const rowCounts=rows.reduce((sum,row)=>{sum[row.mark]=(sum[row.mark]||0)+1;return sum;},{P:0,A:0,L:0});
           const summaryLine=make("p",{class:"muted"},"Showing "+rows.length+" of "+data.total+" attendance records · "+rowCounts.P+" present · "+rowCounts.A+" absent · "+rowCounts.L+" on leave");
           const missingGroups=new Map();for(const item of missing){const key=item.date;if(!missingGroups.has(key))missingGroups.set(key,[]);missingGroups.get(key).push(item);}
@@ -1126,8 +1204,7 @@
             make("p",{class:"muted"},"A list is missing when a teacher has active students and no attendance submission for that school day."),
             missing.length?make("div",{class:"missing-groups"},[...missingGroups].map(([day,items])=>make("section",{class:"missing-group"},
               make("header",{},make("strong",{},displayDate(day)),pill(items.length+" teacher"+(items.length===1?"":"s"))),make("ul",{},items.map(item=>make("li",{},item.teacherName+" · "+item.studentCount+" students")))))):
-              make("p",{class:"empty"},"No missing lists match these filters."),
-            Number(data.missingPages)>1?listPager(data.missingTotal,missingPage,data.missingPageSize,next=>{missingPage=next;load(null,false);},"missing lists"):null);
+              make("p",{class:"empty"},"No missing lists match these filters."));
           const totals=data.totalsByStudent||[];
           const summary=make("section",{class:"card stack"},make("h2",{},"Totals by student"),make("p",{class:"muted"},"Filtered by the selected date range, class and teacher."),
             table(["Student","Class","Teacher","Present","Absent","Leave"],totals.map(total=>[total.studentName,total.className,total.teacherName,total.present,total.absent,total.leaveCount]),"No student totals for this filter."));
@@ -1135,7 +1212,7 @@
             table(["Date","Student","Class","Teacher","Attendance"], rows.map(row=>
               [displayDate(row.date), row.studentName, row.className, row.teacherName,
                 row.mark === "A" ? pill("Absent", "bad") : row.mark === "L" ? pill("Leave","good") : pill("Present", "good")]),
-            "No attendance matches these filters."),listPager(data.total,reportPage,data.pageSize,next=>{reportPage=next;load(null,false);},"attendance records"));
+            "No attendance matches these filters."));
           results.replaceChildren(summaryLine,missingDetail,summary,records);
           showNote(status, "");
         } catch (error) {

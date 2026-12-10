@@ -829,7 +829,7 @@ async function reports(env, params) {
   const student = params.get("studentId") || "";
   const className = params.get("className") || "";
   const teacher = params.get("teacherId") || "";
-  const pageValue=Number(params.get("page")||1),missingPageValue=Number(params.get("missingPage")||1),pageSize=10;
+  const pageValue=Number(params.get("page")||1),missingPageValue=Number(params.get("missingPage")||1),pageSize=500;
   if(!Number.isSafeInteger(pageValue)||pageValue<1||pageValue>100000||!Number.isSafeInteger(missingPageValue)||missingPageValue<1||missingPageValue>100000)fail("Choose a valid report page.");
   const where=`a.day BETWEEN ? AND ? AND COALESCE(strftime('%w',a.day),'0')<>'0'
       AND (?='' OR json_extract(m.value,'$[0]')=?)

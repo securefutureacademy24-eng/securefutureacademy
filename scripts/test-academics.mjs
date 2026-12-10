@@ -25,7 +25,9 @@ assert.match(portalHtml,/@media\(max-width:24rem\)/,"mobile layout includes narr
 assert.match(portalHtml,/permission-cards-mobile/ ,"role permissions have a dedicated mobile card layout instead of a clipped wide matrix");
 assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem/ ,"mobile navigation uses a compact menu icon with visible contrast");
 assert.match(portalHtml,/helper\?\["attendance","tests","announcements"\]/,"helpers have a visible test marks navigation entry");
-assert.match(portalHtml,/\)\),\.\.\.rows,listPager\(/,"attendance roster appends each student row as a DOM node");
+assert.match(portalHtml,/const rows = students\.map\(student => \{/,"attendance roster renders each student's row as a DOM node");
+assert.doesNotMatch(portalHtml,/Mark unmarked students on this page present|listPager\(students\.length,page,10,next=>\{pageState\.value/,
+  "attendance rosters show the full class list without pagination");
 assert.doesNotMatch(portalHtml,/dateInput\.disabled\s*=\s*teacherIsLimitedToToday/,"attendance save cleanup does not reference the removed date-limit variable");
 assert.match(portalHtml,/async function renderTeacherAttendanceInsights\(/,"teachers have a date-filtered attendance analysis dashboard");
 assert.match(portalHtml,/Array\.isArray\(data\?\.days\)/,"teacher insights tolerate an incomplete dashboard response without calling slice on undefined");
