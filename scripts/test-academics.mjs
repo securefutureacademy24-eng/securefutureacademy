@@ -11,6 +11,7 @@ assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed 
 assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek\{grid-template-columns:16rem minmax\(0,1fr\)\}/,"desktop hover expansion resizes the content grid instead of covering it");
 assert.match(portalHtml,/body\.portal-shell #main:focus-visible\{outline:none\}/,"programmatic focus does not draw a page-sized outline around the workspace");
 assert.match(portalHtml,/body\.portal-shell\.sidebar-collapsed \.nav button::after\{content:none\}/,"collapsed navigation shows icons without single-letter labels");
+assert.match(portalHtml,/body\.portal-shell \.identity \.sidebar-toggle\{background:#fff;color:#153b83/,"desktop sidebar toggle keeps readable contrast against the academy header");
 assert.match(portalHtml,/body\.portal-shell \.nav-wrap\{[^}]*scrollbar-width:none/,"sidebar scrollbar is visually hidden while its menu remains scrollable");
 assert.match(portalHtml,/body\.portal-shell \.nav-wrap::-webkit-scrollbar\{display:none/,"sidebar scrollbar is also hidden in Chromium browsers");
 assert.match(portalHtml,/body\.portal-shell \.nav\{[^}]*overflow:visible/,"sidebar links do not create a second nested scroller");
