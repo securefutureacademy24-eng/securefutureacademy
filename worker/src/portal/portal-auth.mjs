@@ -5,9 +5,9 @@ const portalSessionSeconds = 8 * 60 * 60;
 const portalUsername = /^[a-z0-9][a-z0-9._-]{2,39}$/;
 const portalIterations = 100000;
 const portalSecretMinimum = 7;
-let ownerCredentialSchema;
-let studentCredentialSchema;
-let ownerRecoverySchema;
+let ownerCredentialSchemaReady=false;
+let studentCredentialSchemaReady=false;
+let ownerRecoverySchemaReady=false;
 
 function portalJson(value, status = 200, extraHeaders = {}) {
   return Response.json(value, {
@@ -100,10 +100,12 @@ function portalToken(request) {
 
 async function portalAccount(env, username) {
   if (username === "owner") {
-    if (!ownerCredentialSchema) ownerCredentialSchema = Promise.resolve().then(()=>env.DB.prepare(
+    if (!ownerCredentialSchemaReady) {
+      await env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS sfa_portal_owner_credentials (username TEXT PRIMARY KEY CHECK(username='owner'), salt TEXT NOT NULL, password_hash TEXT NOT NULL, changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
-    ).run()).catch(error => { ownerCredentialSchema = null; throw error; });
-    await ownerCredentialSchema;
+      ).run();
+      ownerCredentialSchemaReady=true;
+    }
     const saved = await env.DB.prepare("SELECT salt,password_hash FROM sfa_portal_owner_credentials WHERE username='owner'").first();
     return saved
       ? {username, name: "Academy Owner", role: "owner", salt: saved.salt, password_hash: saved.password_hash}
@@ -114,10 +116,12 @@ async function portalAccount(env, username) {
     "(u.role = 'helper' OR EXISTS(SELECT 1 FROM sfa_teachers t WHERE t.id = u.teacher_id AND t.active = 1))"
   ).bind(username).first();
   if (staff) return staff;
-  if (!studentCredentialSchema) studentCredentialSchema = Promise.resolve().then(()=>env.DB.prepare(
+  if (!studentCredentialSchemaReady) {
+    await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS sfa_portal_student_users (username TEXT PRIMARY KEY, student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE, salt TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
-  ).run()).catch(error=>{studentCredentialSchema=null;throw error;});
-  await studentCredentialSchema;
+    ).run();
+    studentCredentialSchemaReady=true;
+  }
   return env.DB.prepare(
     "SELECT u.username,s.name,'student' AS role,s.id AS student_id,NULL AS teacher_id,u.salt,u.password_hash " +
     "FROM sfa_portal_student_users u JOIN sfa_students s ON s.id=u.student_id " +
@@ -209,8 +213,10 @@ export async function recoverOwnerPassword(request, env, body) {
   if(Number(attempt?.attempts||0)>5)return portalJson({error:"Too many recovery attempts. Try again in a few minutes."},429);
   if(!recoveryCode||recoveryCode.length>160||!equalHex(await portalDigest(recoveryCode),await portalDigest(env.SFA_OWNER_RECOVERY_CODE)))
     return portalJson({error:"The recovery code is invalid or has already been used."},401);
-  if(!ownerRecoverySchema)ownerRecoverySchema=Promise.resolve().then(()=>env.DB.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_owner_recovery_uses(code_hash TEXT PRIMARY KEY,used_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run()).catch(error=>{ownerRecoverySchema=null;throw error;});
-  await ownerRecoverySchema;
+  if(!ownerRecoverySchemaReady){
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_owner_recovery_uses(code_hash TEXT PRIMARY KEY,used_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    ownerRecoverySchemaReady=true;
+  }
   const codeHash=await portalDigest(env.SFA_OWNER_RECOVERY_CODE);
   const claim=await env.DB.prepare("INSERT INTO sfa_portal_owner_recovery_uses(code_hash) VALUES(?) ON CONFLICT(code_hash) DO NOTHING").bind(codeHash).run();
   if(!claim.meta?.changes)return portalJson({error:"The recovery code is invalid or has already been used."},401);

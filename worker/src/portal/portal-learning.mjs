@@ -1,6 +1,6 @@
 import { portalFeatureAllowed, portalClasses } from "./portal-academics.mjs";
 
-let learningSchemaPromise;
+let learningSchemaReady = false;
 const maxFileBytes=1_000_000;
 const extensionTypes={
   pdf:"application/pdf",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",txt:"text/plain",
@@ -45,12 +45,11 @@ const bind=(db,sql,...values)=>db.prepare(sql).bind(...values);
 const idFor=prefix=>prefix+"-"+crypto.randomUUID();
 
 async function ensureLearningSchema(db){
-  if(!learningSchemaPromise)learningSchemaPromise=Promise.resolve().then(async()=>{
-    for(const statement of learningSchema.split(";").map(value=>value.trim()).filter(Boolean))await db.prepare(statement).run();
-    try{await db.prepare("ALTER TABLE sfa_portal_learning_tabs ADD COLUMN parent_id TEXT").run();}
-    catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
-  }).catch(error=>{learningSchemaPromise=null;throw error;});
-  return learningSchemaPromise;
+  if(learningSchemaReady)return;
+  for(const statement of learningSchema.split(";").map(value=>value.trim()).filter(Boolean))await db.prepare(statement).run();
+  try{await db.prepare("ALTER TABLE sfa_portal_learning_tabs ADD COLUMN parent_id TEXT").run();}
+  catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
+  learningSchemaReady=true;
 }
 export async function ensurePortalLearningSchema(db){return ensureLearningSchema(db);}
 function cleanText(value,label,max,optional=false){

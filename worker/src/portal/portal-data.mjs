@@ -17,34 +17,32 @@ function json(value, status = 200) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-let attendancePolicySchema;
-let studentLeaveSchema;
-let profileWorkflowSchema;
-let announcementsSchema;
-let financeSchema;
-let attendanceAuditSchema;
+let attendancePolicySchemaReady=false;
+let studentLeaveSchemaReady=false;
+let profileWorkflowSchemaReady=false;
+let announcementsSchemaReady=false;
+let financeSchemaReady=false;
+let attendanceAuditSchemaReady=false;
 const profileFieldCatalog={
   teacher:{phone:"Contact phone"},
   student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone"}
 };
 async function ensureAttendancePolicySchema(db){
-  if(!attendancePolicySchema)attendancePolicySchema=Promise.resolve().then(async()=>{
+  if(attendancePolicySchemaReady)return;
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_policy_settings (setting_key TEXT PRIMARY KEY,setting_value TEXT NOT NULL CHECK(setting_value IN ('0','1')),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_teacher_work_rules (teacher_id TEXT NOT NULL REFERENCES sfa_teachers(id) ON DELETE CASCADE,rule_key TEXT NOT NULL,enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(teacher_id,rule_key))").run();
     for(const [key,value] of [["teacher_previous_attendance","0"],["teacher_previous_tests","1"],["teacher_edit_test_marks","1"]])
       await db.prepare("INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES(?,?, 'system') ON CONFLICT(setting_key) DO NOTHING").bind(key,value).run();
-  }).catch(error=>{attendancePolicySchema=null;throw error;});
-  return attendancePolicySchema;
+  attendancePolicySchemaReady=true;
 }
 async function ensureAttendanceAuditSchema(db){
-  if(!attendanceAuditSchema)attendanceAuditSchema=Promise.resolve().then(async()=>{
+  if(attendanceAuditSchemaReady)return;
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_attendance_audit (id INTEGER PRIMARY KEY,day TEXT NOT NULL,teacher_id TEXT NOT NULL,username TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('submit','correct')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,previous_marks_json TEXT,new_marks_json TEXT)").run();
     const columns=(await db.prepare("PRAGMA table_info(sfa_portal_attendance_audit)").all()).results.map(row=>row.name);
-    if(!columns.includes("previous_marks_json"))await db.prepare("ALTER TABLE sfa_portal_attendance_audit ADD COLUMN previous_marks_json TEXT").run();
-    if(!columns.includes("new_marks_json"))await db.prepare("ALTER TABLE sfa_portal_attendance_audit ADD COLUMN new_marks_json TEXT").run();
+    if(!columns.includes("previous_marks_json"))try{await db.prepare("ALTER TABLE sfa_portal_attendance_audit ADD COLUMN previous_marks_json TEXT").run();}catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
+    if(!columns.includes("new_marks_json"))try{await db.prepare("ALTER TABLE sfa_portal_attendance_audit ADD COLUMN new_marks_json TEXT").run();}catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_attendance_audit_day_id ON sfa_portal_attendance_audit(day,id DESC)").run();
-  }).catch(error=>{attendanceAuditSchema=null;throw error;});
-  return attendanceAuditSchema;
+  attendanceAuditSchemaReady=true;
 }
 async function attendancePolicy(db,key,fallback=false){
   await ensureAttendancePolicySchema(db);
@@ -58,16 +56,15 @@ async function teacherAttendancePolicy(db,user,key,fallback=false){
   return row?Boolean(row.enabled):await attendancePolicy(db,key,fallback);
 }
 async function ensureStudentLeaveSchema(db){
-  if(!studentLeaveSchema)studentLeaveSchema=Promise.resolve().then(async()=>{
+  if(studentLeaveSchemaReady)return;
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_student_leaves (day TEXT NOT NULL,student_id TEXT NOT NULL REFERENCES sfa_students(id),reason TEXT NOT NULL DEFAULT '',changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(day,student_id))").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_student_leaves_day ON sfa_portal_student_leaves(day,student_id)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_leave_audit (id INTEGER PRIMARY KEY,day TEXT NOT NULL,student_id TEXT NOT NULL,student_name TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_leave_audit_day ON sfa_portal_leave_audit(day,changed_at DESC)").run();
-  }).catch(error=>{studentLeaveSchema=null;throw error;});
-  return studentLeaveSchema;
+  studentLeaveSchemaReady=true;
 }
 async function ensureProfileWorkflowSchema(db){
-  if(!profileWorkflowSchema)profileWorkflowSchema=Promise.resolve().then(async()=>{
+  if(profileWorkflowSchemaReady)return;
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_profile_fields(role TEXT NOT NULL,field_key TEXT NOT NULL,enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),required INTEGER NOT NULL CHECK(required IN (0,1)),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(role,field_key))").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_profile_requests(id TEXT PRIMARY KEY,role TEXT NOT NULL,profile_id TEXT NOT NULL,changes_json TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected')),submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewed_at TEXT,reviewed_by TEXT,review_note TEXT)").run();
     await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS sfa_portal_profile_one_pending ON sfa_portal_profile_requests(role,profile_id) WHERE status='pending'").run();
@@ -75,8 +72,7 @@ async function ensureProfileWorkflowSchema(db){
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_profile_audit(id INTEGER PRIMARY KEY,request_id TEXT NOT NULL,role TEXT NOT NULL,profile_id TEXT NOT NULL,action TEXT NOT NULL,old_json TEXT NOT NULL,new_json TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     for(const [role,fields] of Object.entries(profileFieldCatalog))for(const key of Object.keys(fields))
       await db.prepare("INSERT INTO sfa_portal_profile_fields(role,field_key,enabled,required,updated_by) VALUES(?,?,1,0,'system') ON CONFLICT(role,field_key) DO NOTHING").bind(role,key).run();
-  }).catch(error=>{profileWorkflowSchema=null;throw error;});
-  return profileWorkflowSchema;
+  profileWorkflowSchemaReady=true;
 }
 
 function profileCleanValue(role,key,value,required=false){
@@ -203,21 +199,20 @@ async function ownProfile(db,user,method,body){
 }
 
 async function ensureAnnouncementsSchema(db){
-  if(!announcementsSchema)announcementsSchema=Promise.resolve().then(async()=>{
+  if(announcementsSchemaReady)return;
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_announcements(id TEXT PRIMARY KEY,title TEXT NOT NULL,body TEXT NOT NULL,audience TEXT NOT NULL CHECK(audience IN ('all','teacher','helper','student')),class_name TEXT NOT NULL DEFAULT '*',starts_on TEXT NOT NULL,ends_on TEXT,active INTEGER NOT NULL CHECK(active IN (0,1)),created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     const columns=(await db.prepare("PRAGMA table_info(sfa_portal_announcements)").all()).results.map(row=>row.name);
-    if(!columns.includes("target_user_id"))await db.prepare("ALTER TABLE sfa_portal_announcements ADD COLUMN target_user_id TEXT").run();
+    if(!columns.includes("target_user_id"))try{await db.prepare("ALTER TABLE sfa_portal_announcements ADD COLUMN target_user_id TEXT").run();}catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_announcements_visible ON sfa_portal_announcements(active,starts_on,ends_on,audience,class_name)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_announcement_reads(announcement_id TEXT NOT NULL REFERENCES sfa_portal_announcements(id),role TEXT NOT NULL,user_id TEXT NOT NULL,read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(announcement_id,role,user_id))").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_announcement_reads_user ON sfa_portal_announcement_reads(role,user_id,read_at DESC)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_announcement_audit(id INTEGER PRIMARY KEY,announcement_id TEXT NOT NULL,action TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_announcement_audit_id ON sfa_portal_announcement_audit(announcement_id,changed_at DESC)").run();
-  }).catch(error=>{announcementsSchema=null;throw error;});
-  return announcementsSchema;
+  announcementsSchemaReady=true;
 }
 
 async function ensureFinanceSchema(db){
-  if(!financeSchema)financeSchema=Promise.resolve().then(async()=>{
+  if(financeSchemaReady)return;
     await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_finance_entries(
       id TEXT PRIMARY KEY,entry_date TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('fee_charge','fee_payment','expense')),
       student_id TEXT REFERENCES sfa_students(id),due_date TEXT,category TEXT NOT NULL DEFAULT '',description TEXT NOT NULL,
@@ -227,14 +222,13 @@ async function ensureFinanceSchema(db){
     )`).run();
     const columns=await db.prepare("PRAGMA table_info(sfa_portal_finance_entries)").all();
     if(!columns.results.some(column=>column.name==="due_date"))
-      await db.prepare("ALTER TABLE sfa_portal_finance_entries ADD COLUMN due_date TEXT").run();
+      try{await db.prepare("ALTER TABLE sfa_portal_finance_entries ADD COLUMN due_date TEXT").run();}catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_finance_date ON sfa_portal_finance_entries(active,entry_date DESC,id)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_finance_student_date ON sfa_portal_finance_entries(student_id,entry_date DESC,active)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_finance_due ON sfa_portal_finance_entries(active,kind,due_date,student_id)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_finance_audit(id INTEGER PRIMARY KEY,entry_id TEXT NOT NULL,action TEXT NOT NULL,old_json TEXT NOT NULL,new_json TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_finance_audit_entry ON sfa_portal_finance_audit(entry_id,id DESC)").run();
-  }).catch(error=>{financeSchema=null;throw error;});
-  return financeSchema;
+  financeSchemaReady=true;
 }
 
 const financeKinds=new Set(["fee_charge","fee_payment","expense"]);

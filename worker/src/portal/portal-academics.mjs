@@ -1,7 +1,7 @@
 const eligibleClasses = ["Pre 9th", "9th", "10th", "11th", "12th"];
 const subjectClasses = [...eligibleClasses, "Extra"];
 const classes = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
-let schemaPromise;
+let schemaReady = false;
 
 class AcademicError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -152,12 +152,11 @@ INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('stud
   ON CONFLICT(role,tab_id) DO NOTHING;
 `;
 async function ensureSchema(db) {
-  if (!schemaPromise) schemaPromise = Promise.resolve().then(async()=>{
-    for (const statement of schema.split(";").map(value=>value.trim()).filter(Boolean)) {
-      await db.prepare(statement).run();
-    }
-  }).catch(error => { schemaPromise = null; throw error; });
-  return schemaPromise;
+  if (schemaReady) return;
+  for (const statement of schema.split(";").map(value=>value.trim()).filter(Boolean)) {
+    await db.prepare(statement).run();
+  }
+  schemaReady = true;
 }
 const permitted = async (db, user) => {
   if(owner(user))return true;
