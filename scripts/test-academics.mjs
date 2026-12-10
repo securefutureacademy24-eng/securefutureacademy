@@ -315,7 +315,7 @@ assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=Extra
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
-assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,results:true,profile:true,announcements:true},"teacher access defaults to attendance reports as well as attendance insights, test marks, profile completion and announcements");
+assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,results:true,learning:true,profile:true,announcements:true},"teacher access includes owner-published learning materials by default");
 const helper={role:"helper",username:"helper.test"};
 const helperAccess=await call("access","GET",helper);
 assert.deepEqual(helperAccess.data.features,{attendance:true,tests:true,announcements:true},"helpers can work with any teacher's attendance and test marks unless the owner disables either role permission");
