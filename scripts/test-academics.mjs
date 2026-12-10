@@ -232,9 +232,12 @@ if(new Date(pakistanToday+"T00:00:00Z").getUTCDay()!==0){
   assert.equal((await attendanceCall("POST",pakistanToday,teacher,{marks:attendanceMarks})).status,400,"Sunday remains report-only");
 }
 
+const seededSubjects=(await call("owner")).data.subjects;
+const requestedSubjects=["English","Urdu","Islamiat Lazmi","Tarjama tul Quran","Physics","Chemistry","Computer","Biology","Mathematics","Poultry","Health and Physical Sciences","Pak Studies","Islamiat Elective","Education","General Science","Banking","Geography","Business Statistics","ICS Statistics","Accounting","Economics","Business Math","Commerce"];
+assert.ok(requestedSubjects.every(name=>seededSubjects.some(subject=>subject.name===name)),"owner catalog is automatically seeded with the requested subject names");
 let result=await call("owner","PUT",undefined,{action:"subject",name:"Statistics"});
 assert.equal(result.status,200);
-const subject=(await call("owner")).data.subjects[0];
+const subject=(await call("owner")).data.subjects.find(item=>item.name==="Statistics");
 for(const studentId of ["s1","s2"]) assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId,subjectIds:[subject.id]})).status,200);
 await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s3",subjectIds:[]});
 assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s4",subjectIds:[subject.id]})).status,400,"the API prevents non-test-session students from receiving test subjects");

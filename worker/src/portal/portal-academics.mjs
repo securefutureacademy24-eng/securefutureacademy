@@ -22,6 +22,30 @@ const schema = `
 CREATE TABLE IF NOT EXISTS sfa_portal_subjects (
   id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+INSERT OR IGNORE INTO sfa_portal_subjects(id,name) VALUES
+  ('subject-english','English'),
+  ('subject-urdu','Urdu'),
+  ('subject-islamiat-lazmi','Islamiat Lazmi'),
+  ('subject-tarjama-tul-quran','Tarjama tul Quran'),
+  ('subject-physics','Physics'),
+  ('subject-chemistry','Chemistry'),
+  ('subject-computer','Computer'),
+  ('subject-biology','Biology'),
+  ('subject-mathematics','Mathematics'),
+  ('subject-poultry','Poultry'),
+  ('subject-health-and-physical-sciences','Health and Physical Sciences'),
+  ('subject-pak-studies','Pak Studies'),
+  ('subject-islamiat-elective','Islamiat Elective'),
+  ('subject-education','Education'),
+  ('subject-general-science','General Science'),
+  ('subject-banking','Banking'),
+  ('subject-geography','Geography'),
+  ('subject-business-statistics','Business Statistics'),
+  ('subject-ics-statistics','ICS Statistics'),
+  ('subject-accounting','Accounting'),
+  ('subject-economics','Economics'),
+  ('subject-business-math','Business Math'),
+  ('subject-commerce','Commerce');
 CREATE TABLE IF NOT EXISTS sfa_portal_student_subjects (
   student_id TEXT NOT NULL REFERENCES sfa_students(id) ON DELETE CASCADE,
   subject_id TEXT NOT NULL REFERENCES sfa_portal_subjects(id) ON DELETE CASCADE,
