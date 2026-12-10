@@ -90,6 +90,16 @@ CREATE TABLE IF NOT EXISTS sfa_portal_test_audit (
   student_id TEXT NOT NULL, student_name TEXT NOT NULL, changed_by TEXT NOT NULL, previous_marks REAL, new_marks REAL NOT NULL,
   total_marks REAL NOT NULL, changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS sfa_portal_test_correction_requests (
+  id TEXT PRIMARY KEY, test_id TEXT NOT NULL REFERENCES sfa_portal_tests(id) ON DELETE CASCADE,
+  test_date TEXT NOT NULL, class_name TEXT NOT NULL, subject_id TEXT NOT NULL, subject_name TEXT NOT NULL,
+  requester_username TEXT NOT NULL, requester_name TEXT NOT NULL, request_note TEXT NOT NULL DEFAULT '',
+  old_total REAL NOT NULL, new_total REAL NOT NULL, changes_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','stale')),
+  reviewed_by TEXT, reviewed_at TEXT, review_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sfa_portal_one_pending_test_correction
+  ON sfa_portal_test_correction_requests(test_id) WHERE status='pending';
 CREATE TABLE IF NOT EXISTS sfa_portal_tab_settings (
   role TEXT NOT NULL CHECK(role IN ('teacher','helper','student')), tab_id TEXT NOT NULL,
   enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -273,8 +283,87 @@ async function getTests(db, url, user) {
     audit=history.results.slice(0,10);
     auditHasMore=history.results.length>10;
   }
+  let pendingCorrection=null;
+  if(test&&user.role==="teacher"){
+    const pending=await academicBind(db,"SELECT id,requester_username,created_at AS createdAt FROM sfa_portal_test_correction_requests WHERE test_id=? AND status='pending'",test.id).first();
+    if(pending)pendingCorrection={id:pending.id,createdAt:pending.createdAt,submittedBySelf:pending.requester_username===(user.username||user.name)};
+  }
   const editAllowed=!test||user.role!=="teacher"||await teacherRuleEnabled(db,user.teacherId,"teacher_edit_test_marks",await policyEnabled(db,"teacher_edit_test_marks",true));
-  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,absences,lockedStudents,dailyMarks,audit,auditOffset:auditOffsetRaw,auditHasMore,canEdit:editAllowed&&await permitted(db,user)};
+  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,absences,lockedStudents,dailyMarks,audit,auditOffset:auditOffsetRaw,auditHasMore,pendingCorrection,canEdit:editAllowed&&!pendingCorrection&&await permitted(db,user)};
+}
+
+async function listCorrectionRequests(db,url,user){
+  if(!owner(user))academicFail("Only the owner can review test correction requests.",403);
+  const rawPage=Number(url.searchParams.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0?rawPage:1;
+  if(page>100000)academicFail("Choose a lower correction-request page.");
+  const [count,result]=await Promise.all([
+    academicBind(db,"SELECT COUNT(*) AS total FROM sfa_portal_test_correction_requests WHERE status='pending'").first(),
+    academicBind(db,`SELECT id,test_id AS testId,test_date AS date,class_name AS className,subject_id AS subjectId,
+      subject_name AS subjectName,requester_username AS requesterUsername,requester_name AS requesterName,
+      request_note AS note,old_total AS oldTotal,new_total AS newTotal,changes_json AS changesJson,created_at AS createdAt
+      FROM sfa_portal_test_correction_requests WHERE status='pending' ORDER BY created_at,id LIMIT 10 OFFSET ?`,(page-1)*10).all()
+  ]);
+  return {requests:result.results.map(row=>{let data={changes:[],initialEntries:[]};try{data=JSON.parse(row.changesJson)||data;}catch{}
+    const {changesJson,...request}=row;return {...request,changes:data.changes||[],initialEntries:data.initialEntries||[]};}),page,pageSize:10,total:Number(count?.total||0),pages:Math.max(1,Math.ceil(Number(count?.total||0)/10))};
+}
+
+async function reviewCorrectionRequest(db,user,body){
+  if(!owner(user))academicFail("Only the owner can review test correction requests.",403);
+  const id=typeof body.requestId==="string"?body.requestId:"",decision=body.decision;
+  if(!id||id.length>160||!['approve','reject'].includes(decision))academicFail("Choose a valid correction request and decision.");
+  const request=await academicBind(db,"SELECT * FROM sfa_portal_test_correction_requests WHERE id=? AND status='pending'",id).first();
+  if(!request)academicFail("This correction request is no longer pending. Refresh the owner review list.",404);
+  const reviewer=user.username||user.name||"owner",reviewNote=typeof body.note==="string"?body.note.trim().replace(/\s+/g," ").slice(0,500):"",now=new Date().toISOString();
+  if(decision==="reject"){
+    await academicBind(db,"UPDATE sfa_portal_test_correction_requests SET status='rejected',reviewed_by=?,reviewed_at=?,review_note=? WHERE id=? AND status='pending'",reviewer,now,reviewNote,id).run();
+    return {reviewed:true,status:"rejected",requestId:id};
+  }
+  const test=await academicBind(db,"SELECT total_marks AS totalMarks FROM sfa_portal_tests WHERE id=?",request.test_id).first();
+  let data;try{data=JSON.parse(request.changes_json)||{};}catch{data={};}
+  const changes=Array.isArray(data.changes)?data.changes:[],initialEntries=Array.isArray(data.initialEntries)?data.initialEntries:[];
+  let stale=!test||Number(test.totalMarks)!==Number(request.old_total);
+  const priorRows=await academicBind(db,`SELECT m.student_id AS studentId,m.obtained,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent
+    FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`,request.test_id).all();
+  const priorMap=new Map(priorRows.results.map(row=>[row.studentId,{obtained:Number(row.obtained),absent:Boolean(row.absent)}]));
+  for(const change of changes){const prior=priorMap.get(change.studentId);if(!prior||prior.obtained!==Number(change.oldObtained)||prior.absent!==Boolean(change.oldAbsent))stale=true;}
+  const enrolled=await testRoster(db,request.class_name,request.subject_id),enrolledIds=new Set(enrolled.map(student=>student.id));
+  for(const entry of initialEntries)if(priorMap.has(entry.studentId)||!enrolledIds.has(entry.studentId))stale=true;
+  if(Number(request.new_total)<=0||Number(request.new_total)>100000||[...changes.map(item=>item.newObtained),...initialEntries.map(item=>item.obtained)].some(value=>!Number.isFinite(Number(value))||Number(value)<0||Number(value)>Number(request.new_total)))stale=true;
+  if(stale){
+    await academicBind(db,"UPDATE sfa_portal_test_correction_requests SET status='stale',reviewed_by=?,reviewed_at=?,review_note='Saved test data changed after this request was submitted.' WHERE id=? AND status='pending'",reviewer,now,id).run();
+    return {reviewed:false,stale:true,requestId:id};
+  }
+  const statements=[],entryAuthor=request.requester_username;
+  if(Number(request.old_total)!==Number(request.new_total)){
+    statements.push(academicBind(db,"UPDATE sfa_portal_tests SET total_marks=?,updated_at=? WHERE id=?",Number(request.new_total),now,request.test_id));
+    statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit(test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,"","Test total marks",entryAuthor,Number(request.old_total),Number(request.new_total),Number(request.new_total),now));
+  }
+  for(const change of changes){
+    statements.push(academicBind(db,"UPDATE sfa_portal_test_marks SET obtained=?,updated_by=?,updated_at=? WHERE test_id=? AND student_id=?",Number(change.newObtained),entryAuthor,now,request.test_id,change.studentId));
+    if(Number(change.oldObtained)!==Number(change.newObtained))statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
+      (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,change.studentId,change.studentName,entryAuthor,Number(change.oldObtained),Number(change.newObtained),Number(request.new_total),now));
+    if(Boolean(change.newAbsent))statements.push(academicBind(db,`INSERT INTO sfa_portal_test_absences(test_id,student_id,marked_by,updated_at) VALUES(?,?,?,?)
+      ON CONFLICT(test_id,student_id) DO UPDATE SET marked_by=excluded.marked_by,updated_at=excluded.updated_at`,request.test_id,change.studentId,entryAuthor,now));
+    else statements.push(academicBind(db,"DELETE FROM sfa_portal_test_absences WHERE test_id=? AND student_id=?",request.test_id,change.studentId));
+    if(Boolean(change.oldAbsent)!==Boolean(change.newAbsent))statements.push(academicBind(db,`INSERT INTO sfa_portal_test_status_audit
+      (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_status,new_status,total_marks,changed_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,change.studentId,change.studentName,entryAuthor,change.oldAbsent?"Absent":"Present",change.newAbsent?"Absent":"Present",Number(request.new_total),now));
+  }
+  for(const entry of initialEntries){
+    statements.push(academicBind(db,"INSERT INTO sfa_portal_test_marks(test_id,student_id,obtained,updated_by,updated_at) VALUES(?,?,?,?,?)",request.test_id,entry.studentId,Number(entry.obtained),entryAuthor,now));
+    statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit(test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,entry.studentId,entry.studentName,entryAuthor,null,Number(entry.obtained),Number(request.new_total),now));
+    if(entry.absent){
+      statements.push(academicBind(db,"INSERT INTO sfa_portal_test_absences(test_id,student_id,marked_by,updated_at) VALUES(?,?,?,?)",request.test_id,entry.studentId,entryAuthor,now));
+      statements.push(academicBind(db,`INSERT INTO sfa_portal_test_status_audit(test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_status,new_status,total_marks,changed_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,entry.studentId,entry.studentName,entryAuthor,null,"Absent",Number(request.new_total),now));
+    }
+  }
+  statements.push(academicBind(db,"UPDATE sfa_portal_test_correction_requests SET status='approved',reviewed_by=?,reviewed_at=?,review_note=? WHERE id=? AND status='pending'",reviewer,now,reviewNote,id));
+  await db.batch(statements);
+  return {reviewed:true,status:"approved",requestId:id};
 }
 
 async function getTestReport(db, url, user) {
@@ -368,6 +457,7 @@ async function saveTest(db,user,body) {
   const oldRows=previousTest?await academicBind(db,`SELECT m.student_id,m.obtained,m.updated_by,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,a.marked_by
     FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`,testId).all():{results:[]};
   const oldMap=new Map(oldRows.results.map(row=>[row.student_id,{obtained:Number(row.obtained),absent:Boolean(row.absent),updatedBy:row.updated_by,markedBy:row.marked_by}]));
+  if(previousTest&&Number(previousTest.total_marks)!==total&&[...oldMap.values()].some(row=>!row.absent&&row.obtained>total))academicFail("Maximum marks cannot be lower than a student's already saved obtained marks.");
   const attendanceAbsent=await attendanceAbsencesForTest(db,testDate,className,subject.id);
   const map=new Map();
   for(const row of body.marks){
@@ -401,6 +491,31 @@ async function saveTest(db,user,body) {
     }
   }
   const now=new Date().toISOString();
+  if(previousTest&&user.role==="teacher"){
+    const correctionChanges=[],initialEntries=[];
+    for(const student of students){
+      if(lockedExisting.has(student.id))continue;
+      const prior=oldMap.get(student.id),next=finalMap.get(student.id);
+      if(!prior){initialEntries.push({studentId:student.id,studentName:student.name,obtained:next.obtained,absent:next.absent});continue;}
+      if(prior.obtained!==next.obtained||prior.absent!==next.absent)correctionChanges.push({
+        studentId:student.id,studentName:student.name,oldObtained:prior.obtained,newObtained:next.obtained,
+        oldAbsent:prior.absent,newAbsent:next.absent
+      });
+    }
+    const totalChanged=Number(previousTest.total_marks)!==total;
+    if(totalChanged||correctionChanges.length){
+      const pending=await academicBind(db,"SELECT id FROM sfa_portal_test_correction_requests WHERE test_id=? AND status='pending'",testId).first();
+      if(pending)academicFail("A correction request for this test is already waiting for the owner. Wait for a decision before submitting another one.",409);
+      const requestId="correction-"+crypto.randomUUID(),actor=user.username||user.name;
+      const requestNote=typeof body.correctionNote==="string"?body.correctionNote.trim().replace(/\s+/g," ").slice(0,500):"";
+      await academicBind(db,`INSERT INTO sfa_portal_test_correction_requests
+        (id,test_id,test_date,class_name,subject_id,subject_name,requester_username,requester_name,request_note,old_total,new_total,changes_json,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,requestId,testId,testDate,className,subject.id,subject.name,actor,user.name||actor,
+        requestNote,Number(previousTest.total_marks),total,
+        JSON.stringify({changes:correctionChanges,initialEntries}),now).run();
+      return {saved:false,requestPending:true,requestId,changed:correctionChanges.length,totalChanged};
+    }
+  }
   const statements=[academicBind(db,`INSERT INTO sfa_portal_tests(id,test_date,class_name,subject_id,total_marks,created_by,updated_at)
     VALUES(?,?,?,?,?,?,?) ON CONFLICT(test_date,class_name,subject_id) DO UPDATE SET total_marks=excluded.total_marks,updated_at=excluded.updated_at`,testId,testDate,className,subject.id,total,actor,now)];
   if(previousTotal&&Number(previousTotal.total_marks)!==total) statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
@@ -546,7 +661,7 @@ async function ownerSettings(db, method, body, user) {
 
 export async function handlePortalAcademics(request,env,user,body){
   const url=new URL(request.url);
-  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/owner"&&url.pathname!=="/portal/api/tests/report"&&url.pathname!=="/portal/api/access") return null;
+  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/tests/requests"&&url.pathname!=="/portal/api/owner"&&url.pathname!=="/portal/api/tests/report"&&url.pathname!=="/portal/api/access") return null;
   try{
     await ensureSchema(env.DB);
     if(url.pathname==="/portal/api/access"){
@@ -561,6 +676,12 @@ export async function handlePortalAcademics(request,env,user,body){
         return academicJson(await getTests(env.DB,url,user));
       }
       if(request.method==="PUT") return academicJson(await saveTest(env.DB,user,body));
+    }else if(url.pathname==="/portal/api/tests/requests"){
+      if(request.method==="GET")return academicJson(await listCorrectionRequests(env.DB,url,user));
+      if(request.method==="PUT"){
+        const result=await reviewCorrectionRequest(env.DB,user,body);
+        return academicJson(result.stale?{...result,error:"Saved test data changed after this request was submitted. The request was closed as stale; review the current result before submitting another."}:result,result.stale?409:200);
+      }
     }else if(url.pathname==="/portal/api/tests/report"){
       if(request.method==="GET") return academicJson(await getTestReport(env.DB,url,user));
     }else{

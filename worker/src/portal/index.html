@@ -1434,7 +1434,11 @@
       const total = textInput("totalMarks", "100", {type:"number", min:"0.01", max:"100000", step:"any", required:true});
       const roster = make("div", {class:"stack"});
       const dailySummary=make("section",{class:"card stack"});
+      const correctionRequests=isOwner()?make("section",{class:"card stack"},make("h2",{},"Teacher correction requests")):null;
       const audit = make("div", {class:"stack"});
+      const correctionNote=textInput("correctionNote","",{maxlength:"500",placeholder:"Optional context for the owner"});
+      const correctionNoteField=field("Reason for correction (optional)",correctionNote);
+      correctionNoteField.hidden=true;
       const save = make("button", {type:"submit", class:"button primary"}, "Save test marks");
       let model = {subjects:[],students:[],marks:{},audit:[],dailyMarks:[]};
       let auditRows=[],auditOffset=0,auditHasMore=false;
@@ -1446,10 +1450,11 @@
         ["Academy","Test date","Class","Subject","Total marks","Student","Obtained marks","Percentage","Status"],
         model.students.map(student=>{const absent=Boolean(model.absences?.[student.id]);const mark=model.marks?.[student.id];return ["Secure Future Academy",date.value,className.value,subjectId.selectedOptions[0]?.textContent,total.value,student.name,absent?"":mark??"",absent?"":mark==null?"":(Number(mark)/Number(total.value)*100).toFixed(2)+"%",absent?"Absent":"Present"];})),{disabled:true}):null;
       const printButton=isOwner()?button("Print / Save PDF","",()=>printTestResults(model,{date:date.value,className:className.value,subject:subjectId.selectedOptions[0]?.textContent,total:total.value}),{disabled:true}):null;
-      const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Maximum marks",total,"The highest score a student can receive for this subject and test. Obtained marks cannot exceed this number.")), roster, save);
+      const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Maximum marks",total,"The highest score a student can receive for this subject and test. Obtained marks cannot exceed this number.")), correctionNoteField,roster, save);
       main.replaceChildren(header("Test session marks", "Record and revise dated subject results. Only enrolled students in the selected class appear.",exportButton,printButton),
-        make("div", {class:"stack"}, status, dailySummary, form, make("details", {class:"card"},make("summary",{},"Complete change history · loaded 10 rows at a time"),audit,historyActions)));
+        make("div", {class:"stack"}, status, ...(correctionRequests?[correctionRequests]:[]),dailySummary, form, make("details", {class:"card"},make("summary",{},"Complete change history · loaded 10 rows at a time"),audit,historyActions)));
       let loadToken=0;
+      let correctionRequestPage=1;
       function fillAudit() {
         audit.replaceChildren(table(["Changed (Pakistan time)","Test date","Class","Subject","Student","Changed by","Change","Previous","New","Total"],
           auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Test marks",row.previousMarks??"New",row.newMarks,row.totalMarks]),"No test mark changes yet."));
@@ -1477,6 +1482,43 @@
           make("p",{class:"muted"},"Subject-by-subject results are grouped by student. Owners and helpers can review all entries; teachers see entries they entered and results for their assigned students."),
           make("div",{class:"daily-mark-grid"},...cards),listPager(students.length,page,10,next=>{dailyPage=next;fillDailySummary();},"students"));
       }
+      async function loadCorrectionRequests(page=correctionRequestPage){
+        if(!correctionRequests)return;
+        correctionRequestPage=page;
+        correctionRequests.replaceChildren(make("h2",{},"Teacher correction requests"),make("p",{class:"muted"},"Loading requests…"));
+        try{
+          const queue=await request("/tests/requests?"+new URLSearchParams({page:String(page)}));
+          const cards=(queue.requests||[]).map(item=>{
+            const displayValue=(absent,obtained,totalMarks)=>absent?"Absent":String(obtained)+" / "+String(totalMarks);
+            const rows=[];
+            if(Number(item.oldTotal)!==Number(item.newTotal))rows.push(["Maximum marks",String(item.oldTotal),String(item.newTotal)]);
+            for(const change of item.changes||[])rows.push([change.studentName,displayValue(change.oldAbsent,change.oldObtained,item.oldTotal),displayValue(change.newAbsent,change.newObtained,item.newTotal)]);
+            for(const entry of item.initialEntries||[])rows.push([entry.studentName,"No saved entry",displayValue(entry.absent,entry.obtained,item.newTotal)]);
+            const approve=button("Approve","small primary",async event=>{
+              if(!window.confirm("Approve these test corrections for "+item.className+" · "+item.subjectName+"?"))return;
+              event.currentTarget.disabled=true;
+              try{
+                const result=await request("/tests/requests","PUT",{requestId:item.id,decision:"approve"});
+                showNote(status,result.stale?"The saved test changed after this request. It was closed as stale; check the current entry.":"Correction approved. The accepted marks are now saved.",result.stale?"error":"success");
+                await loadCorrectionRequests(page);await load();
+              }catch(error){if(error.status===409){await loadCorrectionRequests(page);await load();}showNote(status,error.message,"error");if(event.currentTarget.isConnected)event.currentTarget.disabled=false;}
+            });
+            const reject=button("Reject","small danger",async event=>{
+              const note=window.prompt("Optional reason for rejecting this request:","");if(note===null)return;
+              event.currentTarget.disabled=true;
+              try{await request("/tests/requests","PUT",{requestId:item.id,decision:"reject",note});showNote(status,"Correction request rejected. Existing marks are unchanged.","success");await loadCorrectionRequests(page);}
+              catch(error){showNote(status,error.message,"error");event.currentTarget.disabled=false;}
+            });
+            return make("article",{class:"card stack"},make("div",{class:"actions"},make("h3",{},item.requesterName+" · "+item.className+" · "+item.subjectName),make("span",{class:"muted"},displayDate(item.date)+" · "+displayTimestamp(item.createdAt))),
+              item.note?make("p",{},"Teacher note: "+item.note):null,
+              table(["Student / field","Previous entry","Requested entry"],rows,"No changed entries in this request."),make("div",{class:"actions"},approve,reject));
+          });
+          correctionRequests.replaceChildren(make("div",{class:"actions"},make("h2",{},"Teacher correction requests"),pill(String(queue.total||0)+" pending",queue.total?"warn":"good")),
+            make("p",{class:"muted"},"Approving applies the requested entries. Rejecting leaves saved results unchanged. Requests become stale if the saved test changes while they wait."),
+            ...(cards.length?cards:[make("div",{class:"empty"},"No test-mark correction requests are waiting.")]),
+            listPager(queue.total,queue.page,queue.pageSize,next=>void loadCorrectionRequests(next),"requests"));
+        }catch(error){correctionRequests.replaceChildren(make("h2",{},"Teacher correction requests"),make("p",{class:"status error"},error.message));}
+      }
       async function loadOlder(){
         if(!auditHasMore)return;
         const previous=historyActions.lastChild;previous.disabled=true;
@@ -1502,23 +1544,26 @@
           if((model.subjects||[]).some(item=>item.id===currentSubject))subjectId.value=currentSubject;
           else subjectId.value=model.subjects?.[0]?.id||"";
           if(subjectId.value!==currentSubject&&subjectId.value){await load();return;}
-          if(!model.canEdit){showNote(status,"The owner has not granted test-mark access to this account.","error");return;}
+          if(!model.canEdit&&!model.pendingCorrection){showNote(status,"The owner has not granted test-mark access to this account.","error");return;}
           if(!model.subjects?.length){showNote(status,"No subjects are active. Ask the owner to add subjects in Owner controls.","error");return;}
           if(!model.students?.length){roster.replaceChildren(make("div",{class:"card empty"},"No active students in "+className.value+" are enrolled in this subject."));showNote(status,"");return;}
           total.value=String(model.test?.totalMarks||total.value||100);
+          const teacherCorrection=Boolean(model.test&&state.user?.role==="teacher");
+          correctionNoteField.hidden=!teacherCorrection;
+          save.querySelector(".button-label").textContent=teacherCorrection?"Request owner approval":"Save test marks";
           roster.replaceChildren(make("div",{class:"card stack"},make("h2",{},"Student marks"),
-            make("p",{class:"muted"},model.students.length+" students · attendance absences for this date are prechecked. The assigned teacher, a helper, or the owner can change them to marks. Other teachers can enter the first mark but cannot overwrite another teacher's saved mark."),
+            make("p",{class:"muted"},model.students.length+" students · attendance absences for this date are prechecked. First submissions save directly. Changes to submitted teacher entries wait for owner approval."),
             ...model.students.map(student=>{
               const locked=Boolean(model.lockedStudents?.[student.id]);
               const isAbsent=Boolean(model.absences?.[student.id]);
-              const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:!isAbsent,disabled:isAbsent||locked,"aria-label":"Obtained marks for "+student.name});
+              const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:!isAbsent,disabled:isAbsent||locked||Boolean(model.pendingCorrection),"aria-label":"Obtained marks for "+student.name});
               const absent=locked?make("span",{class:"pill "+(isAbsent?"bad":""),"aria-label":isAbsent?student.name+" is absent":"Result is protected"},isAbsent?"Absent":"Result protected"):
                 tickbox("Absent","absent-"+student.id,isAbsent);
-              if(!locked)absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked;markInput.required=!event.target.checked;if(event.target.checked)markInput.value="";});
+              if(!locked){absent.querySelector("input").disabled=Boolean(model.pendingCorrection);absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked;markInput.required=!event.target.checked;if(event.target.checked)markInput.value="";});}
               return make("div",{class:"toolbar"},make("span",{},student.name+" · "+student.class_name,locked?make("small",{class:"subtext"},model.lockedStudents[student.id]):null),field("Obtained marks",markInput),absent);
             })));
-          showNote(status,model.test?"Existing test loaded. Editing marks will be recorded in owner change history.":"New test. Enter marks for each listed student.","success");
-          save.disabled=false;
+          showNote(status,model.pendingCorrection?"A correction request is waiting for owner review. This test is read-only until the owner accepts or rejects it.":model.test&&teacherCorrection?"Existing marks are saved. Submit changes as a request for owner approval.":model.test?"Existing test loaded. Owner and helper changes save directly.":"New test. Enter marks for each listed student.",model.pendingCorrection?"": "success");
+          save.disabled=!model.canEdit||Boolean(model.pendingCorrection);
           if(exportButton)exportButton.disabled=false;
           if(printButton)printButton.disabled=false;
         }catch(error){
@@ -1532,13 +1577,15 @@
         event.preventDefault(); save.disabled=true; showNote(status,"Saving and recording the change history…");
         try{
           const marks=model.students.filter(student=>!model.lockedStudents?.[student.id]).map(student=>{const absent=form.elements["absent-"+student.id].checked;return [student.id,absent?0:Number(form.elements["marks-"+student.id].value),absent];});
-          await request("/tests","PUT",{date:date.value,className:className.value,subjectId:subjectId.value,totalMarks:total.value,marks});
-          showNote(status,"Test marks saved. The owner can review the full change history.","success");
+          const result=await request("/tests","PUT",{date:date.value,className:className.value,subjectId:subjectId.value,totalMarks:total.value,marks,correctionNote:correctionNote.value});
           await load();
+          showNote(status,result.requestPending?"Correction request sent to the owner. The current saved marks remain unchanged until approval.":"Test marks saved. The owner can review the full change history.","success");
         }catch(error){showNote(status,error.message,"error");save.disabled=false;}
       });
+      total.addEventListener("input",()=>roster.querySelectorAll('input[name^="marks-"]').forEach(input=>input.max=total.value));
       for(const input of [date,className,subjectId])input.addEventListener("change",load);
       void load();
+      if(isOwner())void loadCorrectionRequests();
     }
 
     async function renderLearningAdmin(status,parentId=null){
