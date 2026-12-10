@@ -104,23 +104,29 @@ async function listLearning(db,user){
     ]);
     return {owner:true,tabs:tabs.results,items:items.results.map(item=>({...item,fileUrl:item.fileName?"/portal/api/learning/file?id="+encodeURIComponent(item.id):null}))};
   }
-  if(user.role!=="student")fail("Only students and the owner can open learning materials.",403);
+  if(user.role!=="student"&&user.role!=="teacher")fail("Only teachers, students, and the owner can open learning materials.",403);
   if(!(await portalFeatureAllowed(db,user,"learning")))fail("The owner has disabled learning-material access.",403);
-  const student=await studentRecord(db,user);
-  const visibleTree=`WITH RECURSIVE visible(id,title,class_name,parent_id,position) AS (
+  const student=user.role==="student"?await studentRecord(db,user):null;
+  const visibleTree=student?`WITH RECURSIVE visible(id,title,class_name,parent_id,position) AS (
     SELECT id,title,class_name,parent_id,position FROM sfa_portal_learning_tabs
       WHERE parent_id IS NULL AND active=1 AND (class_name='*' OR class_name=?)
     UNION ALL
     SELECT child.id,child.title,child.class_name,child.parent_id,child.position FROM sfa_portal_learning_tabs child
       JOIN visible parent ON child.parent_id=parent.id
       WHERE child.active=1 AND (child.class_name='*' OR child.class_name=?)
+  ) `:`WITH RECURSIVE visible(id,title,class_name,parent_id,position) AS (
+    SELECT id,title,class_name,parent_id,position FROM sfa_portal_learning_tabs WHERE parent_id IS NULL AND active=1
+    UNION ALL
+    SELECT child.id,child.title,child.class_name,child.parent_id,child.position FROM sfa_portal_learning_tabs child
+      JOIN visible parent ON child.parent_id=parent.id WHERE child.active=1
   ) `;
+  const scopeArgs=student?[student.class_name,student.class_name]:[];
   const [tabs,items]=await Promise.all([
-    bind(db,visibleTree+"SELECT id,title,class_name AS className,position,parent_id AS parentId FROM visible ORDER BY position,title COLLATE NOCASE",student.class_name,student.class_name).all(),
+    bind(db,visibleTree+"SELECT id,title,class_name AS className,position,parent_id AS parentId FROM visible ORDER BY position,title COLLATE NOCASE",...scopeArgs).all(),
     bind(db,visibleTree+`SELECT r.id,r.tab_id AS tabId,r.title,r.description,r.url,r.file_name AS fileName,r.file_type AS fileType,r.file_size AS fileSize
-      FROM sfa_portal_learning_items r JOIN visible t ON t.id=r.tab_id WHERE r.active=1 ORDER BY t.position,t.title COLLATE NOCASE,r.title COLLATE NOCASE`,student.class_name,student.class_name).all()
+      FROM sfa_portal_learning_items r JOIN visible t ON t.id=r.tab_id WHERE r.active=1 ORDER BY t.position,t.title COLLATE NOCASE,r.title COLLATE NOCASE`,...scopeArgs).all()
   ]);
-  return {owner:false,student:{id:student.id,name:student.name,className:student.class_name},tabs:tabs.results,
+  return {owner:false,student:student?{id:student.id,name:student.name,className:student.class_name}:null,tabs:tabs.results,
     items:items.results.filter(item=>item.url).map(item=>({...item,fileUrl:null}))};
 }
 async function saveLearning(db,user,body){

@@ -705,7 +705,7 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","attendance_insights","tests","results","profile","announcements"]:helper?["attendance","tests","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
+      const roleViews=teacher?["attendance","attendance_insights","tests","results","learning","profile","announcements"]:helper?["attendance","tests","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
       const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile','attendance_insights'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
@@ -1975,7 +1975,7 @@
           {label:"Attendance insights",help:"Teachers can compare attendance only for students assigned to their own teacher account.",roles:{teacher:["teacher","attendance_insights","View my students’ attendance analysis"]}},
           {label:"Test-mark entry",help:"Teachers need individual approval. Helpers can enter and correct marks across classes; the owner controls helper role access.",roles:{teacher:["teacher","tests","Open test marks"],helper:["helper","tests","Open any class and teacher’s test marks"]}},
           {label:"Test reports",help:"Students see their own marks and anonymous class summaries; teachers see reports for students assigned to them.",roles:{teacher:["teacher","results","Assigned student reports"],student:["student","results","View own results"]}},
-          {label:"Learning materials",help:"Students open class resources through links supplied by the owner. Direct file uploads are disabled.",roles:{student:["student","learning","Open class learning materials"]}},
+          {label:"Learning materials",help:"Teachers and students can open class resources through links supplied by the owner. Direct file uploads are disabled.",roles:{teacher:["teacher","learning","Open class learning materials"],student:["student","learning","Open class learning materials"]}},
           {label:"Messages with owner",help:"Students can privately message the owner with text and Drive links. Attachments are disabled.",roles:{student:["student","conversation","Message the owner"]}},
           {label:"Profile completion",help:"Teachers and students can request contact-detail corrections. The owner reviews before official records change.",roles:{teacher:["teacher","profile","Submit profile changes"],student:["student","profile","Submit profile changes"]}},
           {label:"Announcements",help:"Teachers, helpers, and students can read notices selected by the owner. Read status is tracked per account.",roles:{teacher:["teacher","announcements","Read announcements"],helper:["helper","announcements","Read announcements"],student:["student","announcements","Read announcements"]}}
