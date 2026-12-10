@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS sfa_portal_policy_settings (
 INSERT INTO sfa_portal_academic_settings(setting_key,setting_value,updated_by) VALUES('pass_percent','50','system')
   ON CONFLICT(setting_key) DO NOTHING;
 INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES
-  ('teacher_previous_attendance','0','system'),('teacher_previous_tests','1','system'),('teacher_edit_test_marks','1','system')
+  ('teacher_previous_attendance','0','system'),('teacher_previous_tests','1','system'),('teacher_edit_test_marks','1','system'),('student_class_results','0','system')
   ON CONFLICT(setting_key) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('student','results',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
@@ -240,13 +240,14 @@ async function getTests(db, url, user) {
     for(const student of students){
       const row=priorByStudent.get(student.id);
       if(row){
+        absences[student.id]=Boolean(row.absent);
         const actor=user.username||user.name;
         const mainTeacher=student.assignedTeacherId===user.teacherId;
         const entryAuthor=row.absent?row.marked_by:row.updated_by;
         if(user.role==="teacher"&&!mainTeacher&&entryAuthor!==actor){
           lockedStudents[student.id]=row.mainTeacherUsername===entryAuthor?"The assigned main teacher entered this result. Only that teacher, a helper or the owner can change it.":"Another teacher entered this result. Only its author, the student's assigned main teacher, a helper or the owner can change it.";
         }else{
-          marks[student.id]=Number(row.obtained);absences[student.id]=Boolean(row.absent);
+          marks[student.id]=Number(row.obtained);
         }
       }else{
         const absent=attendanceAbsent.has(student.id);
@@ -323,11 +324,30 @@ async function getTestReport(db, url, user) {
         JOIN sfa_portal_student_subjects ss ON ss.subject_id=p.id WHERE ss.student_id=? ORDER BY p.name COLLATE NOCASE`,studentId).all()).results
     : (await academicBind(db,"SELECT id,name,active FROM sfa_portal_subjects ORDER BY name COLLATE NOCASE").all()).results;
   const setting=await academicBind(db,"SELECT setting_value FROM sfa_portal_academic_settings WHERE setting_key='pass_percent'").first();
+  let classSummary=null;
+  if(user.role==="student"&&await policyEnabled(db,"student_class_results",false)){
+    const own=await academicBind(db,"SELECT class_name AS className FROM sfa_students WHERE id=? AND active=1",studentId).first();
+    if(own?.className&&eligibleClasses.includes(own.className)){
+      const classFilters=["t.test_date BETWEEN ? AND ?","t.class_name=? COLLATE NOCASE"];
+      const classValues=[from,to,own.className];
+      if(subjectId){classFilters.push("t.subject_id=?");classValues.push(subjectId);}
+      const aggregate=await academicBind(db,`SELECT COUNT(DISTINCT s.id) AS participants,COUNT(*) AS testRecords,
+        ROUND(AVG(CASE WHEN absent.student_id IS NULL THEN 100.0*m.obtained/t.total_marks END),1) AS averagePercent,
+        ROUND(100.0*SUM(CASE WHEN absent.student_id IS NULL AND 100.0*m.obtained/t.total_marks>=? THEN 1 ELSE 0 END)/
+          NULLIF(SUM(CASE WHEN absent.student_id IS NULL THEN 1 ELSE 0 END),0),1) AS passRate
+        FROM sfa_portal_tests t JOIN sfa_portal_test_marks m ON m.test_id=t.id
+        JOIN sfa_students s ON s.id=m.student_id
+        LEFT JOIN sfa_portal_test_absences absent ON absent.test_id=m.test_id AND absent.student_id=m.student_id
+        WHERE ${classFilters.join(" AND ")}`,Number(setting?.setting_value||50),...classValues).first();
+      if(Number(aggregate?.participants)>=5)classSummary={participants:Number(aggregate.participants),testRecords:Number(aggregate.testRecords),
+        averagePercent:aggregate.averagePercent===null?null:Number(aggregate.averagePercent),passRate:aggregate.passRate===null?null:Number(aggregate.passRate)};
+    }
+  }
   const rows=result.results.map(row=>{
     const {markedBy:editorName,...publicRow}=row;
     return {...publicRow,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained),absent:Boolean(row.absent),...(owner(user)?{markedBy:editorName}: {})};
   });
-  return {rows,students,tests,subjects,passPercent:Number(setting?.setting_value||50),showEditors:owner(user)};
+  return {rows,students,tests,subjects,passPercent:Number(setting?.setting_value||50),showEditors:owner(user),classSummary};
 }
 
 async function saveTest(db,user,body) {
@@ -447,7 +467,7 @@ async function ownerSettings(db, method, body, user) {
       academicBind(db,"SELECT teacher_id AS teacherId,rule_key AS key,enabled FROM sfa_portal_teacher_work_rules").all()
     ]);
     const loginMap=new Map(studentLogins.results.map(login=>[login.studentId,login]));
-    const policies={teacher_previous_attendance:false,teacher_previous_tests:true,teacher_edit_test_marks:true};
+    const policies={teacher_previous_attendance:false,teacher_previous_tests:true,teacher_edit_test_marks:true,student_class_results:false};
     for(const policy of policyRows.results)policies[policy.key]=policy.value==="1";
     const teacherRules={};for(const row of teacherWorkRules.results){if(!teacherRules[row.teacherId])teacherRules[row.teacherId]={};teacherRules[row.teacherId][row.key]=Boolean(row.enabled);}
     return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,policies,teacherWorkRules:teacherRules,passPercent:Number(passSetting?.setting_value||50),students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[],login:loginMap.get(student.id)||null})),classes};
@@ -477,7 +497,7 @@ async function ownerSettings(db, method, body, user) {
     return {saved:true};
   }
   if(action==="policy"){
-    const allowed=new Set(["teacher_previous_attendance","teacher_previous_tests","teacher_edit_test_marks"]);
+    const allowed=new Set(["teacher_previous_attendance","teacher_previous_tests","teacher_edit_test_marks","student_class_results"]);
     if(!allowed.has(body.key)||typeof body.enabled!=="boolean")academicFail("Choose a valid teacher work setting.");
     await academicBind(db,"INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES(?,?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",body.key,body.enabled?"1":"0",user.username||user.name).run();
     return {saved:true,key:body.key,enabled:body.enabled};
@@ -532,7 +552,7 @@ export async function handlePortalAcademics(request,env,user,body){
     if(url.pathname==="/portal/api/access"){
       if(request.method!=="GET")return academicJson({error:"Method unavailable."},405);
       const policies=Object.fromEntries(await Promise.all([
-        ["teacher_previous_attendance",false],["teacher_previous_tests",true],["teacher_edit_test_marks",true]
+        ["teacher_previous_attendance",false],["teacher_previous_tests",true],["teacher_edit_test_marks",true],["student_class_results",false]
       ].map(async([key,fallback])=>[key,user.role==="teacher"?await teacherRuleEnabled(env.DB,user.teacherId,key,await policyEnabled(env.DB,key,fallback)):await policyEnabled(env.DB,key,fallback)])));
       return academicJson({features:owner(user)?{}:await roleAccess(env.DB,user),owner:owner(user),policies});
     }else if(url.pathname==="/portal/api/tests"){

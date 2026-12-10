@@ -120,7 +120,7 @@ async function listLearning(db,user){
       FROM sfa_portal_learning_items r JOIN visible t ON t.id=r.tab_id WHERE r.active=1 ORDER BY t.position,t.title COLLATE NOCASE,r.title COLLATE NOCASE`,student.class_name,student.class_name).all()
   ]);
   return {owner:false,student:{id:student.id,name:student.name,className:student.class_name},tabs:tabs.results,
-    items:items.results.map(item=>({...item,fileUrl:item.fileName?"/portal/api/learning/file?id="+encodeURIComponent(item.id):null}))};
+    items:items.results.filter(item=>item.url).map(item=>({...item,fileUrl:null}))};
 }
 async function saveLearning(db,user,body){
   if(!owner(user))fail("Only the owner can manage learning materials.",403);
@@ -192,13 +192,13 @@ async function saveLearning(db,user,body){
     const tab=await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id=?",body.tabId).first();
     if(!tab)fail("Choose an existing learning section.");
     if(typeof body.id==="string"){
-      const previous=await bind(db,"SELECT file_name FROM sfa_portal_learning_items WHERE id=? AND tab_id=?",body.id,tab.id).first();
+      const previous=await bind(db,"SELECT id FROM sfa_portal_learning_items WHERE id=? AND tab_id=?",body.id,tab.id).first();
       if(!previous)fail("Learning material not found.",404);
-      if(!url&&!previous.file_name)fail("Add a secure link or upload a file.");
+      if(!url)fail("Add a secure Drive or other https link. Direct uploads are disabled.");
       await bind(db,"UPDATE sfa_portal_learning_items SET title=?,description=?,url=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tab_id=?",title,description,url,active,body.id,tab.id).run();
       return {saved:true,id:body.id};
     }
-    if(!url)fail("Add a secure link. To upload a file, use the file upload control.");
+    if(!url)fail("Add a secure Drive or other https link. Direct uploads are disabled.");
     const id=idFor("resource");
     await bind(db,"INSERT INTO sfa_portal_learning_items(id,tab_id,title,description,url,active,created_by) VALUES(?,?,?,?,?,?,?)",id,tab.id,title,description,url,active,actor).run();
     return {saved:true,id};
@@ -252,12 +252,22 @@ async function conversationList(db,user,params=new URLSearchParams()){
       SUM(CASE WHEN m.sender_role='student' AND m.owner_read_at IS NULL THEN 1 ELSE 0 END) AS unread,
       MAX(m.id) AS lastId,
       (SELECT message_text FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastMessage,
-      (SELECT file_name FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastFile,
       (SELECT created_at FROM sfa_portal_messages x WHERE x.student_id=s.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS lastAt
     FROM sfa_students s JOIN sfa_portal_messages m ON m.student_id=s.id
     LEFT JOIN sfa_portal_conversation_state c ON c.student_id=s.id
     GROUP BY s.id ORDER BY lastAt DESC,s.class_name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 10 OFFSET ?`,(page-1)*10).all()]);
   return {page,pageSize:10,total:count.total,pages:Math.max(1,Math.ceil(count.total/10)),conversations:rows.results.map(row=>({...row,unread:Number(row.unread||0)}))};
+}
+async function unreadMessageCount(db,user){
+  if(owner(user)){
+    const row=await bind(db,"SELECT COUNT(*) AS total FROM sfa_portal_messages WHERE sender_role='student' AND owner_read_at IS NULL").first();
+    return {unread:Number(row?.total||0)};
+  }
+  if(user.role!=="student")fail("Only the owner and students can use student conversations.",403);
+  if(!(await portalFeatureAllowed(db,user,"conversation")))fail("The owner has disabled student messages.",403);
+  const student=await studentRecord(db,user);
+  const row=await bind(db,"SELECT COUNT(*) AS total FROM sfa_portal_messages WHERE student_id=? AND sender_role='owner' AND student_read_at IS NULL",student.id).first();
+  return {unread:Number(row?.total||0)};
 }
 async function setConversationArchived(db,user,body){
   if(!owner(user))fail("Only the owner can archive or restore student conversations.",403);
@@ -295,7 +305,7 @@ async function readThread(db,user,url){
   const rawPage=Number(url.searchParams.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0?rawPage:1;
   if(page>100000)fail("Choose a lower message-history page.");
   const [count,data]=await Promise.all([bind(db,"SELECT COUNT(*) AS total FROM sfa_portal_messages WHERE student_id=?",studentId).first(),bind(db,`SELECT id,sender_role AS senderRole,sender_username AS senderUsername,message_text AS text,
-      file_name AS fileName,file_type AS fileType,file_size AS fileSize,owner_read_at AS ownerReadAt,student_read_at AS studentReadAt,created_at AS createdAt
+      owner_read_at AS ownerReadAt,student_read_at AS studentReadAt,created_at AS createdAt
     FROM sfa_portal_messages WHERE student_id=? ORDER BY created_at DESC,id DESC LIMIT 10 OFFSET ?`,studentId,(page-1)*10).all()]);
   const rows=data.results.reverse();
   if(rows.length){
@@ -303,7 +313,7 @@ async function readThread(db,user,url){
     if(owner(user))await bind(db,`UPDATE sfa_portal_messages SET owner_read_at=? WHERE student_id=? AND sender_role='student' AND owner_read_at IS NULL AND id IN (${marks})`,now,studentId,...ids).run();
     else await bind(db,`UPDATE sfa_portal_messages SET student_read_at=? WHERE student_id=? AND sender_role='owner' AND student_read_at IS NULL AND id IN (${marks})`,now,studentId,...ids).run();
   }
-  return {studentId,page,pageSize:10,total:count.total,pages:Math.max(1,Math.ceil(count.total/10)),messages:rows.map(row=>({...row,fileUrl:row.fileName?"/portal/api/messages/file?id="+encodeURIComponent(row.id):null}))};
+  return {studentId,page,pageSize:10,total:count.total,pages:Math.max(1,Math.ceil(count.total/10)),messages:rows};
 }
 async function sendMessage(db,user,body){
   let studentId;
@@ -317,11 +327,12 @@ async function sendMessage(db,user,body){
     studentId=(await studentRecord(db,user)).id;
     if(body.studentId&&body.studentId!==studentId)fail("You can only message the academy owner in your own conversation.",403);
   }
-  const text=cleanText(body.text,"Message",4000,true),file=body.file?fileRecord(body.file):null;
-  if(!text&&!file)fail("Write a message or attach a file.");
+  if(body.file)fail("File attachments are not supported. Paste a Drive link in your message instead.",415);
+  const text=cleanText(body.text,"Message",4000,true);
+  if(!text)fail("Write a message before sending.");
   const senderRole=owner(user)?"owner":"student",sender=user.username||user.name||senderRole,id=idFor("message"),createdAt=new Date().toISOString();
-  const statements=[bind(db,`INSERT INTO sfa_portal_messages(id,student_id,sender_role,sender_username,message_text,file_name,file_type,file_size,file_data,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?)`,id,studentId,senderRole,sender,text,file?.name||null,file?.type||null,file?.size??null,file?.bytes||null,createdAt)];
+  const statements=[bind(db,`INSERT INTO sfa_portal_messages(id,student_id,sender_role,sender_username,message_text,created_at)
+    VALUES(?,?,?,?,?,?)`,id,studentId,senderRole,sender,text,createdAt)];
   if(senderRole==="student")statements.push(
     bind(db,"UPDATE sfa_portal_conversation_state SET archived=0,changed_by=?,changed_at=CURRENT_TIMESTAMP WHERE student_id=? AND archived=1",sender,studentId),
     bind(db,"INSERT INTO sfa_portal_conversation_audit(student_id,action,changed_by) SELECT ?,'reopen',? WHERE changes()>0",studentId,sender)
@@ -344,7 +355,8 @@ async function getMessageFile(db,user,url){
 
 export async function handlePortalLearning(request,env,user,body={}){
   const url=new URL(request.url),path=url.pathname,method=request.method;
-  if(!["/portal/api/learning","/portal/api/learning/file","/portal/api/learning/upload","/portal/api/conversations","/portal/api/messages","/portal/api/messages/file"].includes(path))return null;
+  if(["/portal/api/learning/file","/portal/api/learning/upload","/portal/api/messages/file"].includes(path))return json({error:"File attachments and uploads are disabled. Add a secure Drive link instead."},410);
+  if(!["/portal/api/learning","/portal/api/conversations","/portal/api/messages","/portal/api/messages/unread"].includes(path))return null;
   try{
     await ensureLearningSchema(env.DB);
     if(path==="/portal/api/learning"){
@@ -355,9 +367,9 @@ export async function handlePortalLearning(request,env,user,body={}){
     if(path==="/portal/api/learning/file"&&method==="GET")return await getLearningFile(env.DB,user,url);
     if(path==="/portal/api/conversations"&&method==="GET")return json(await conversationList(env.DB,user,url.searchParams));
     if(path==="/portal/api/conversations"&&method==="PUT")return json(await setConversationArchived(env.DB,user,body));
+    if(path==="/portal/api/messages/unread"&&method==="GET")return json(await unreadMessageCount(env.DB,user));
     if(path==="/portal/api/messages"&&method==="GET")return json(await readThread(env.DB,user,url));
     if(path==="/portal/api/messages"&&method==="POST")return json(await sendMessage(env.DB,user,body));
-    if(path==="/portal/api/messages/file"&&method==="GET")return await getMessageFile(env.DB,user,url);
     return json({error:"Method unavailable."},405);
   }catch(error){
     if(error instanceof LearningError)return json({error:error.message},error.status);

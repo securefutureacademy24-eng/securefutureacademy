@@ -691,7 +691,7 @@ async function saveAttendance(db, user, body) {
   const existing = await bind(db, "SELECT marks_json FROM sfa_submissions WHERE day=? AND teacher_id=?", day, teacher.id).first();
   if(user.role==="teacher"&&existing&&!(await teacherAttendancePolicy(db,user,"teacher_today_attendance_edit",true)))fail("The owner has disabled correcting today's saved attendance.",403);
   if (!existing && !teacher.active) fail("This teacher is inactive.", 409);
-  if (existing && !["owner", "teacher"].includes(user.role)) fail("This list has already been submitted. Ask the owner to correct it.", 409);
+  if (existing && !["owner", "teacher", "helper"].includes(user.role)) fail("This list has already been submitted. Ask the owner to correct it.", 409);
   if (!Array.isArray(body.marks) || body.marks.length === 0 || body.marks.length > 1000) fail("Add one mark for every student.");
   const marks = new Map();
   for (const row of body.marks) {

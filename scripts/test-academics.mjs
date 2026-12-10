@@ -28,6 +28,7 @@ assert.match(portalHtml,/helper\?\["attendance","tests","announcements"\]/,"help
 assert.match(portalHtml,/\)\),\.\.\.rows,listPager\(/,"attendance roster appends each student row as a DOM node");
 assert.doesNotMatch(portalHtml,/dateInput\.disabled\s*=\s*teacherIsLimitedToToday/,"attendance save cleanup does not reference the removed date-limit variable");
 assert.match(portalHtml,/async function renderTeacherAttendanceInsights\(/,"teachers have a date-filtered attendance analysis dashboard");
+assert.match(portalHtml,/Array\.isArray\(data\?\.days\)/,"teacher insights tolerate an incomplete dashboard response without calling slice on undefined");
 assert.match(portalHtml,/attendance-insights\?/ ,"attendance insights are loaded from the teacher-scoped API");
 assert.match(portalHtml,/button\("This week"/ ,"teachers can quickly filter attendance insights to the current week");
 assert.match(portalHtml,/button\("This month"/ ,"teachers can quickly filter attendance insights to the current month");
@@ -47,6 +48,14 @@ assert.match(portalHtml,/Delete credentials/,"owner can clearly delete staff and
 assert.match(portalHtml,/async function renderProfile\(\)/,"teachers and students have a profile completion page");
 assert.match(portalHtml,/Profile requests waiting for review/,"owner dashboard includes a profile review queue");
 assert.match(portalHtml,/async function renderAnnouncements\(/,"portal has a staff and student announcement screen");
+assert.match(portalHtml,/nav-unread-count/,"student and owner navigation has a visible unread conversation badge");
+assert.match(portalHtml,/Show students anonymized class result statistics/,"owner can control anonymized class statistics on student results");
+assert.match(portalHtml,/setInterval\(\(\)=>\{if\(document\.visibilityState==="visible"\)void refreshUnreadCount\(\);\},20000\)/,"unread message counts refresh periodically while the portal is visible");
+assert.doesNotMatch(portalHtml,/type:"file",name:"file"/,"owner-student chat has no file attachment input");
+assert.match(portalHtml,/setInterval\(\(\)=>\{[\s\S]*?renderThread\(container,studentId,isOwnerView,studentName,page\)/,"open chat threads refresh message and seen state periodically");
+assert.match(portalHtml,/id="academy-loader" class="academy-loader"/,"portal starts with the fullscreen branded logo loader");
+assert.match(portalHtml,/2000-\(performance\.now\(\)-loadingStartedAt\)/,"portal loader stays visible for at least two seconds");
+assert.match(portalHtml,/const absent=locked\?make\("span"[\s\S]{0,200}tickbox\("Absent"/,"teachers who cannot change an absence see a status label without a disabled checkbox");
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
@@ -198,11 +207,22 @@ assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["
 assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_attendance",enabled:false})).status,200,"owner can turn prior-date attendance back off");
 assert.equal((await attendanceCall("GET",attendanceYesterday,teacher)).status,200,"turning off past-date changes does not block historical attendance review");
 assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[ ["s1","A"] ]})).status,403,"turning off past-date changes still blocks historical attendance submissions and corrections");
+assert.equal((await call("owner","PUT",undefined,{action:"teacherRule",teacherId:"t1",key:"teacher_previous_attendance",enabled:true})).status,200,"owner can grant previous-date attendance corrections to one teacher");
+assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["s1","A"]]})).status,200,"individual teacher permission overrides the disabled global default");
+assert.equal((await call("owner","PUT",undefined,{action:"teacherRule",teacherId:"t1",key:"teacher_previous_attendance",enabled:false})).status,200,"owner can revoke previous-date attendance corrections for one teacher");
+assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_attendance",enabled:true})).status,200);
+assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["s1","P"]]})).status,403,"individual revocation blocks historical edits even when the global default is enabled");
+assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_attendance",enabled:false})).status,200);
 const ownerHistoricalAttendance=await attendanceCall("GET",attendanceYesterday,{role:"owner",username:"owner",teacherId:"t1"});
 assert.equal(ownerHistoricalAttendance.status,200,"owner can view an earlier attendance record");
 assert.equal(ownerHistoricalAttendance.data.submitted,true);
 const ownerHistoricalCorrection=await attendanceCall("POST",attendanceYesterday,{role:"owner",username:"owner",teacherId:"t1"},{marks:[["s1","P"]]});
 assert.equal(ownerHistoricalCorrection.status,200,"owner can correct a previous day's attendance");
+const helperDate=teachingDay(-2);
+db.prepare("INSERT INTO sfa_submissions(day,teacher_id,marks_json,submitted_by_helper) VALUES(?,?,?,0)").bind(helperDate,"t2",JSON.stringify([["s2","A"]])).run();
+const helperCrossTeacherCorrection=await attendanceCall("POST",helperDate,{role:"helper",username:"helper.test",teacherId:"t2"},{marks:[["s2","P"]]});
+assert.equal(helperCrossTeacherCorrection.status,200,"helper can correct another teacher's past attendance list");
+assert.deepEqual((await attendanceCall("GET",helperDate,{role:"helper",username:"helper.test",teacherId:"t2"})).data.marks,[["s2","P"]],"helper correction is visible on the affected teacher's attendance list");
 assert.equal(ownerHistoricalCorrection.data.corrected,true);
 assert.equal(db.prepare("SELECT username || ':' || action AS event FROM sfa_portal_attendance_audit WHERE day=? AND teacher_id=? ORDER BY id DESC LIMIT 1").bind(attendanceYesterday,"t1").first().event,"owner:correct","owner attendance corrections record the actor, date, teacher and action");
 const auditUrl=new URL("https://portal.test/portal/api/attendance-audit");auditUrl.searchParams.set("from",attendanceYesterday);auditUrl.searchParams.set("to",attendanceYesterday);
@@ -306,6 +326,7 @@ assert.equal(listing.status,200);
 assert.deepEqual(listing.data.students.map(student=>student.id),["s1","s2"],"teachers see every student in the selected class who is enrolled in that subject");
 assert.equal(listing.data.absences.s2,true,"the test roster prechecks a student who was absent in attendance on the selected date");
 assert.match(listing.data.lockedStudents.s2,/assigned main teacher/,"a non-main teacher cannot clear an attendance-derived absence");
+assert.match(portalHtml,/if\(!locked\)absent\.querySelector\("input"\)\.addEventListener/,"only teachers permitted to change an absence receive an editable control");
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"unapproved",teacherId:"missing"})).status,403);
 
 let saved=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",41]]});
@@ -470,35 +491,33 @@ studentLearning=await learningCall("learning","GET",student);
 assert.ok(!studentLearning.data.tabs.some(tab=>tab.id===lowerTab.data.id),"student cannot see a different class's section");
 const bytes=new TextEncoder().encode("academy attachment");
 const uploaded=await learningCall("learning/upload","POST",undefined,{tabId:classTab,title:"Handout",description:"File test",file:{name:"handout.txt",bytes}});
-assert.equal(uploaded.status,200,"owner can upload a supported small file");
+assert.equal(uploaded.status,410,"owner learning-material upload endpoint is disabled in favor of Drive links");
 const multipart=new FormData();
 multipart.set("tabId",classTab);multipart.set("title","Multipart handout");multipart.set("description","Auth parser check");
 multipart.set("file",new Blob(["multipart upload"]),"multipart.txt");
 const multipartResponse=await handlePortalAuth(new Request("https://portal.test/portal/api/learning/upload",{
   method:"POST",headers:{origin:"https://portal.test",cookie:ownerCookie},body:multipart
 }),env,(request,bindings,user,body)=>handlePortalData(request,bindings,user,body));
-assert.equal(multipartResponse.status,200,"authenticated multipart upload passes through the portal parser");
-const studentFile=await learningCall("learning/file?id="+uploaded.data.id,"GET",student);
-assert.equal(studentFile.response.status,200,"student can download a file assigned to their class");
-assert.equal(await studentFile.response.text(),"academy attachment");
-assert.equal((await learningCall("learning/file?id="+uploaded.data.id,"GET",{role:"student",username:"student.lower",studentId:"s4"})).response.status,403,"student cannot download another class's file");
-assert.equal((await learningCall("learning/upload","POST",student,{tabId:classTab,title:"No",file:{name:"no.txt",bytes}})).status,403,"students cannot upload owner-managed learning resources");
-assert.equal((await learningCall("learning","PUT",student,{action:"deleteItem",id:uploaded.data.id})).status,403,"students cannot delete learning materials");
-assert.equal((await learningCall("learning","PUT",{role:"teacher",username:"teacher.one"},{action:"deleteItem",id:uploaded.data.id})).status,403,"teachers cannot delete learning materials");
-assert.deepEqual((await learningCall("learning","PUT",undefined,{action:"deleteItem",id:uploaded.data.id})).data,{deleted:true,id:uploaded.data.id},"owner can delete an individual learning resource");
-assert.equal((await learningCall("learning/file?id="+uploaded.data.id,"GET",student)).response.status,404,"deleting an uploaded resource removes its stored file");
+assert.equal(multipartResponse.status,410,"authenticated multipart uploads are rejected by the portal");
+assert.equal((await learningCall("learning/file?id=legacy","GET",student)).response.status,410,"learning-file downloads are disabled in favor of Drive links");
+assert.equal((await learningCall("learning","PUT",undefined,{action:"item",tabId:classTab,title:"No direct file",description:"",url:""})).status,400,"learning materials require an https link instead of a file upload");
+const linkToDelete=(await learningCall("learning","PUT",undefined,{action:"item",tabId:classTab,title:"Delete this link",url:"https://drive.google.com/file/d/delete/view"})).data.id;
+assert.equal((await learningCall("learning","PUT",student,{action:"deleteItem",id:linkToDelete})).status,403,"students cannot delete learning materials");
+assert.equal((await learningCall("learning","PUT",{role:"teacher",username:"teacher.one"},{action:"deleteItem",id:linkToDelete})).status,403,"teachers cannot delete learning materials");
+assert.deepEqual((await learningCall("learning","PUT",undefined,{action:"deleteItem",id:linkToDelete})).data,{deleted:true,id:linkToDelete},"owner can delete an individual learning resource");
 const deleteTab=(await learningCall("learning","PUT",undefined,{action:"tab",title:"Remove this section",className:"9th"})).data.id;
 const cascadeItem=(await learningCall("learning","PUT",undefined,{action:"item",tabId:deleteTab,title:"Resource to cascade",url:"https://example.org/delete-me.pdf"})).data.id;
-await learningCall("learning/upload","POST",undefined,{tabId:deleteTab,title:"File to cascade",file:{name:"cascade.txt",bytes}});
 const nestedDeleteTab=(await learningCall("learning","PUT",undefined,{action:"tab",title:"Nested category to cascade",className:"9th",parentId:deleteTab})).data.id;
 await learningCall("learning","PUT",undefined,{action:"item",tabId:nestedDeleteTab,title:"Nested link to cascade",url:"https://example.org/nested-delete.pdf"});
 assert.equal((await learningCall("learning","PUT",student,{action:"deleteTab",id:deleteTab})).status,403,"students cannot delete learning sections");
 const sectionDelete=await learningCall("learning","PUT",undefined,{action:"deleteTab",id:deleteTab});
-assert.deepEqual(sectionDelete.data,{deleted:true,id:deleteTab,deletedItems:3},"owner can delete a section and all its nested categories, links and files atomically");
-assert.equal((await learningCall("learning/file?id="+cascadeItem,"GET",student)).response.status,404,"section deletion removes its child resources");
+assert.deepEqual(sectionDelete.data,{deleted:true,id:deleteTab,deletedItems:2},"owner can delete a section and its nested link cards atomically");
+assert.ok(cascadeItem,"cascade link fixture created in the disposable local database");
 assert.ok(!(await learningCall("learning")).data.tabs.some(tab=>[deleteTab,nestedDeleteTab].includes(tab.id)),"deleted section and nested category no longer appear in owner list");
 assert.equal((await learningCall("learning","PUT",undefined,{action:"deleteTab",id:deleteTab})).status,404,"deleting a missing section returns not found");
 assert.equal((await learningCall("messages","POST",student,{text:"Please share tomorrow's homework."})).status,200,"student can message the owner");
+assert.equal((await learningCall("messages","POST",student,{text:"",file:{name:"notes.pdf",bytes:new Uint8Array([1,2,3])}})).status,415,"student messages reject file attachments");
+assert.equal((await learningCall("messages/unread","GET",undefined)).data.unread,1,"owner unread count includes an unviewed student message");
 const ownerThreads=await learningCall("conversations","GET");
 assert.equal(ownerThreads.data.conversations[0].studentId,"s1","owner can see the student inbox");
 assert.equal(ownerThreads.data.total,1,"the owner inbox includes a total for its paginated conversation list");
@@ -513,8 +532,12 @@ assert.equal((await learningCall("conversations","PUT",undefined,{action:"restor
 assert.equal((await learningCall("conversations","GET")).data.total,1,"restored conversations return to the active inbox");
 assert.equal((await learningCall("messages?studentId=s2","GET",{role:"student",username:"student.one",studentId:"s1"})).status,403,"student cannot open another student's conversation");
 assert.equal((await learningCall("messages","POST",undefined,{studentId:"s1",text:"We will share the notes."})).status,200,"owner can reply to the student");
+assert.equal((await learningCall("messages/unread","GET",student)).data.unread,1,"student unread count includes an unviewed owner reply");
 const ownThread=await learningCall("messages","GET",student);
 assert.equal(ownThread.data.messages.length,2,"student sees the private owner reply and their sent message");
+assert.equal((await learningCall("messages/unread","GET",student)).data.unread,0,"opening the student thread marks owner replies as seen");
+await learningCall("messages?studentId=s1","GET",undefined);
+assert.equal((await learningCall("messages/unread","GET",undefined)).data.unread,0,"opening the owner thread marks student messages as seen");
 await learningCall("conversations","PUT",undefined,{action:"archive",studentId:"s1"});
 assert.equal((await learningCall("messages","POST",student,{text:"I have one more question."})).status,200,"a student can still reply after the owner archives the thread");
 assert.equal((await learningCall("conversations","GET")).data.conversations[0].studentId,"s1","a new student message keeps the conversation available in the single inbox");
@@ -535,6 +558,7 @@ const studentReport=await call("tests/report?from="+date+"&to="+date, "GET", stu
 assert.equal(studentReport.status,200);
 assert.deepEqual(studentReport.data.rows.map(row=>row.studentId),["s1"],"student report is restricted to the signed-in student's own marks");
 assert.equal(studentReport.data.rows[0].absent,true,"student report retains the recorded absent status");
+assert.equal(studentReport.data.classSummary,null,"class statistics are off by default and hidden from students");
 const injectionFilter=encodeURIComponent("s1' OR 1=1 --");
 const injectionReport=await call("tests/report?from="+date+"&to="+date+"&studentId="+injectionFilter);
 assert.equal(injectionReport.status,200);
@@ -633,6 +657,72 @@ assert.equal((await revokedOwnerSession.json()).user,null,"password recovery rev
 assert.equal((await recover(env.SFA_OWNER_RECOVERY_CODE,"another-owner-passphrase")).status,401,"a recovery code can only be used once");
 assert.equal((await login("new-owner-passphrase")).status,401,"the previous owner password is invalid after recovery");
 assert.equal((await login("recovered-owner-passphrase")).status,200,"owner can sign in with the recovered password");
+
+const stressStudentIds=Array.from({length:1000},(_,index)=>"stress-student-"+String(index).padStart(4,"0"));
+const stressDays=[],stressAttendanceJson=new Map();
+let stressTestId="stress-test-disposable",stressDate="2020-02-01",stressTestCreated=false;
+try{
+  for(let index=0;index<stressStudentIds.length;index++){
+    const id=stressStudentIds[index];
+    db.prepare("INSERT INTO sfa_students(id,name,class_name,teacher_id,active) VALUES(?,?, '11th','t1',1)").bind(id,"Stress Student "+String(index+1).padStart(4,"0")).run();
+    db.prepare("INSERT INTO sfa_portal_student_subjects(student_id,subject_id) VALUES(?,?)").bind(id,"subject-english").run();
+  }
+  let cursor="2020-01-02";
+  while(stressDays.length<10){
+    if(new Date(cursor+"T00:00:00Z").getUTCDay()!==0&&!db.prepare("SELECT 1 FROM sfa_submissions WHERE day=? AND teacher_id='t1'").bind(cursor).first())stressDays.push(cursor);
+    cursor=shiftDay(cursor,1);
+  }
+  for(const day of stressDays){
+    const marks=stressStudentIds.map((id,index)=>[id,index%5===0?"A":"P"]),serialized=JSON.stringify(marks);
+    db.prepare("INSERT INTO sfa_submissions(day,teacher_id,marks_json,submitted_by_helper) VALUES(?,'t1',?,0)").bind(day,serialized).run();
+    stressAttendanceJson.set(day,serialized);
+  }
+  const stressFrom=stressDays[0],stressTo=stressDays.at(-1);
+  const stressInsightUrl=new URL("https://portal.test/portal/api/attendance-insights");
+  stressInsightUrl.searchParams.set("from",stressFrom);stressInsightUrl.searchParams.set("to",stressTo);stressInsightUrl.searchParams.set("className","11th");
+  const stressInsightsResponse=await handlePortalData(new Request(stressInsightUrl),env,teacher,{}),stressInsights=await stressInsightsResponse.json();
+  assert.equal(stressInsightsResponse.status,200,"teacher dashboard handles a seeded ten-thousand-mark attendance history");
+  assert.equal(stressInsights.rows.length,10000,"attendance insights paginate and aggregate a large teacher roster without dropping rows");
+  const helperAttendanceUrl=new URL("https://portal.test/portal/api/attendance?date="+stressDays[0]+"&teacherId=t1");
+  const helperAttendance=await handlePortalData(new Request(helperAttendanceUrl),env,{role:"helper",username:"helper.stress"},{});
+  assert.equal(helperAttendance.status,200,"helper dashboard can open a large class roster");
+  const helperAttendanceData=await helperAttendance.json();
+  assert.equal(helperAttendanceData.marks.length,1000,"helper dashboard sees the full authorized teacher roster");
+  while(db.prepare("SELECT 1 FROM sfa_portal_tests WHERE test_date=? AND class_name='11th' AND subject_id='subject-english'").bind(stressDate).first())stressDate=shiftDay(stressDate,1);
+  db.prepare("INSERT INTO sfa_portal_tests(id,test_date,class_name,subject_id,total_marks,created_by) VALUES(?,?,'11th','subject-english',100,'owner')").bind(stressTestId,stressDate).run();
+  stressTestCreated=true;
+  for(let index=0;index<stressStudentIds.length;index++){
+    const id=stressStudentIds[index];
+    db.prepare("INSERT INTO sfa_portal_test_marks(test_id,student_id,obtained,updated_by) VALUES(?,?,?,'teacher.one')").bind(stressTestId,id,index%101).run();
+  }
+  const stressTeacherTests=await call("tests?date="+stressDate+"&className=11th&subjectId=subject-english","GET",teacher);
+  assert.equal(stressTeacherTests.status,200,"teacher marks dashboard loads a thousand assigned students");
+  assert.equal(stressTeacherTests.data.students.length,1000,"teacher marks dashboard returns each assigned student once");
+  const stressHelperTests=await call("tests?date="+stressDate+"&className=11th&subjectId=subject-english","GET",{role:"helper",username:"helper.stress"});
+  assert.equal(stressHelperTests.status,200,"helper marks dashboard loads across the teacher roster");
+  assert.equal(stressHelperTests.data.students.length,1000,"helper can manage the entire class test roster");
+  const stressStudentReport=await call("tests/report?from="+stressDate+"&to="+stressDate,"GET",{role:"student",username:"student.stress",studentId:stressStudentIds[0]});
+  assert.equal(stressStudentReport.status,200,"student results dashboard loads for a student in the large test session");
+  assert.equal(stressStudentReport.data.rows.length,1,"student results stay scoped to the individual student in the large session");
+  assert.equal(stressStudentReport.data.classSummary,null,"class comparison stays hidden until the owner enables it");
+  assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"student_class_results",enabled:true})).status,200,"owner can enable anonymized class result comparisons");
+  const comparedStudentReport=await call("tests/report?from="+stressDate+"&to="+stressDate,"GET",{role:"student",username:"student.stress",studentId:stressStudentIds[0]});
+  assert.deepEqual(comparedStudentReport.data.rows.map(row=>row.studentId),[stressStudentIds[0]],"enabling class analytics never exposes named classmates' marks");
+  assert.equal(comparedStudentReport.data.classSummary.participants,1000,"class comparison returns an anonymized count only after five or more participants");
+  assert.equal(comparedStudentReport.data.classSummary.averagePercent,49.5,"class average is calculated as an aggregate percentage");
+  assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"student_class_results",enabled:false})).status,200,"owner can disable anonymized result comparisons");
+  const stressOwnerReport=await call("tests/report?from="+stressDate+"&to="+stressDate+"&className=11th","GET");
+  assert.equal(stressOwnerReport.status,200,"owner results dashboard handles the large class test session");
+  assert.equal(stressOwnerReport.data.rows.length,1000,"owner report includes all test-session students");
+}finally{
+  if(stressTestCreated){db.prepare("DELETE FROM sfa_portal_test_absences WHERE test_id=?").bind(stressTestId).run();db.prepare("DELETE FROM sfa_portal_test_marks WHERE test_id=?").bind(stressTestId).run();db.prepare("DELETE FROM sfa_portal_tests WHERE id=?").bind(stressTestId).run();}
+  for(const [day,serialized] of stressAttendanceJson)db.prepare("DELETE FROM sfa_submissions WHERE day=? AND teacher_id='t1' AND marks_json=?").bind(day,serialized).run();
+  db.prepare("DELETE FROM sfa_portal_student_subjects WHERE student_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(stressStudentIds)).run();
+  db.prepare("DELETE FROM sfa_students WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(stressStudentIds)).run();
+}
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_students WHERE id LIKE 'stress-student-%'").first().count,0,"all synthetic student fixtures are removed after stress testing");
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_submissions WHERE marks_json LIKE '%stress-student-%'").first().count,0,"all synthetic attendance submissions are removed after stress testing");
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_tests WHERE id='stress-test-disposable'").first().count,0,"all synthetic test records are removed after stress testing");
 
 const {handlePortalAcademics: failingAcademicHandler}=await import("../worker/src/portal/portal-academics.mjs?failure-case");
 const logged=[];
