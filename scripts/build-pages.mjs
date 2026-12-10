@@ -10,8 +10,11 @@ const [rawSource, rawLanding, logo, signature] = await Promise.all([
 const source = rawSource.replace("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"))
   .replace("{{ACADEMY_SIGNATURE}}", "data:image/png;base64," + signature.toString("base64"));
 const landing = rawLanding.replaceAll("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"));
-const scripts = [...source.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
-if (!scripts.length) throw new Error("Portal HTML has no inline script to secure.");
+const scripts = [
+  ...source.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g),
+  ...landing.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)
+];
+if (!scripts.length) throw new Error("Portal and landing HTML have no inline scripts to secure.");
 
 const scriptHashes = scripts.map(({ 1: body }) => {
   const normalized = body.replace(/\r\n?/g, "\n");
