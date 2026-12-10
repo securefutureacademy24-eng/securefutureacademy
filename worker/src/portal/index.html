@@ -929,22 +929,10 @@
             make("span",{class:"pill "+(item.absent>=threshold||item.rate<75?"bad":"good")},item.absent>=threshold?"Repeated absence · "+item.absent:item.rate<75?"Short attendance · "+percent(item.rate):percent(item.rate)),
             make("div",{class:"insight-bar-track","aria-label":item.studentName+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
             make("small",{},item.present+" present · "+item.absent+" absent · "+item.leave+" leave")));
-          const detailSearch=textInput("search","",{type:"search",placeholder:"Find a student in these records","aria-label":"Filter detailed attendance records"});
-          const detailList=make("div",{class:"insight-detail-list"});
-          function renderDetails(){
-            const term=detailSearch.value.trim().toLocaleLowerCase();
-            const filteredRows=exportRows.filter(row=>!term||[row.studentName,row.className,row.date].some(value=>String(value||"").toLocaleLowerCase().includes(term)));
-            detailList.replaceChildren(...filteredRows.map(row=>make("article",{class:"insight-detail-card"},
-              make("strong",{},row.studentName),pill(row.mark==="P"?"Present":row.mark==="A"?"Absent":"Leave",row.mark==="P"?"good":row.mark==="A"?"bad":""),
-              make("small",{},row.className+" · "+displayDate(row.date)))));
-            if(!filteredRows.length)detailList.replaceChildren(make("p",{class:"empty"},"No matching records."));
-          }
-          const details=make("section",{class:"card stack"},make("h2",{},"Detailed attendance preview"),make("p",{class:"muted"},"Filter the submitted records by student, class, or date."),field("Search records",detailSearch),detailList);
-          detailSearch.addEventListener("input",renderDetails);renderDetails();
           content.replaceChildren(kpis,
             make("section",{class:"card stack"},make("h2",{},"Compare classes"),make("div",{class:"insight-bars"},classCards)),
             make("section",{class:"card stack"},make("h2",{},"Daily trend"),make("p",{class:"subtext"},"Most recent 14 submitted school days."),make("div",{class:"insight-day-list"},days.length?days:make("p",{class:"empty"},"No day data."))),
-            make("section",{class:"card stack"},make("h2",{},"Student attendance comparison"),make("p",{class:"muted"},"Attendance cards follow the selected student filter. Short attendance means below 75%; repeated absence uses the selected absence threshold."),make("div",{class:"insight-student-list"},students.length?students:make("p",{class:"empty"},"No students match this filter for the selected dates."))),details,
+            make("section",{class:"card stack"},make("h2",{},"Student attendance comparison"),make("p",{class:"muted"},"Attendance cards follow the selected student filter. Short attendance means below 75%; repeated absence uses the selected absence threshold. Use the Attendance tab for a specific date’s full roster."),make("div",{class:"insight-student-list"},students.length?students:make("p",{class:"empty"},"No students match this filter for the selected dates."))),
             make("p",{class:"subtext"},"Analysis uses submitted attendance lists only. Leave is excluded from the attendance-rate calculation; missing lists are not counted."));
           showNote(status,data.truncated?"Showing the first 10,000 attendance records. Narrow the date range for a complete preview and export.":"");
         }catch(error){showNote(status,error.message,"error");}
