@@ -12,6 +12,10 @@ assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek\{grid-template-columns:
 assert.match(portalHtml,/body\.portal-shell #main:focus-visible\{outline:none\}/,"programmatic focus does not draw a page-sized outline around the workspace");
 assert.match(portalHtml,/body\.portal-shell\.sidebar-collapsed \.nav button::after\{content:none\}/,"collapsed navigation shows icons without single-letter labels");
 assert.match(portalHtml,/body\.portal-shell \.identity \.sidebar-toggle\{background:#fff;color:#153b83/,"desktop sidebar toggle keeps readable contrast against the academy header");
+const phoneMedia=portalHtml.match(/@media\(max-width:39rem\)\{([\s\S]*?)\n    \}/)?.[1]||"";
+const tabletMedia=portalHtml.match(/@media\(max-width:52rem\)\{([\s\S]*?)\n    \}/)?.[1]||"";
+assert.match(phoneMedia,/\.toolbar\{display:grid;grid-template-columns:minmax\(0,1fr\)/,"attendance date and teacher fields stack on narrow phones");
+assert.doesNotMatch(tabletMedia,/\.attendance-toolbar\{grid-template-columns:minmax\(0,1fr\)\}/,"attendance date and teacher fields remain in one row on tablets");
 assert.match(portalHtml,/body\.portal-shell \.nav-wrap\{[^}]*scrollbar-width:none/,"sidebar scrollbar is visually hidden while its menu remains scrollable");
 assert.match(portalHtml,/body\.portal-shell \.nav-wrap::-webkit-scrollbar\{display:none/,"sidebar scrollbar is also hidden in Chromium browsers");
 assert.match(portalHtml,/body\.portal-shell \.nav\{[^}]*overflow:visible/,"sidebar links do not create a second nested scroller");
