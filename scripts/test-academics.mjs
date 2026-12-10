@@ -23,7 +23,7 @@ assert.match(portalHtml,/navigation\.addEventListener\("pointerenter"/,"sidebar 
 assert.match(portalHtml,/event\.key==="Escape"[\s\S]{0,220}sidebarToggle\.focus\(\)/,"mobile sidebar closes accessibly with Escape and restores focus");
 assert.match(portalHtml,/@media\(max-width:24rem\)/,"mobile layout includes narrow 320px and smaller screens");
 assert.match(portalHtml,/permission-cards-mobile/ ,"role permissions have a dedicated mobile card layout instead of a clipped wide matrix");
-assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem/ ,"mobile navigation uses a compact menu icon with visible contrast");
+assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem;width:2\.45rem;height:2\.45rem;padding:0;display:grid;place-items:center/ ,"mobile navigation uses a text-free centered hamburger icon");
 assert.match(portalHtml,/helper\?\["attendance","tests","announcements"\]/,"helpers have a visible test marks navigation entry");
 assert.match(portalHtml,/const rows = students\.map\(student => \{/,"attendance roster renders each student's row as a DOM node");
 assert.doesNotMatch(portalHtml,/Mark unmarked students on this page present|listPager\(students\.length,page,10,next=>\{pageState\.value/,

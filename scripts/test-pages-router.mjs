@@ -8,6 +8,9 @@ const page = await fs.readFile(new URL("../dist/portal/index.html", import.meta.
 assert.ok(landing.includes("<title>Academy Portal</title>"), "landing page uses the requested Academy Portal title");
 assert.ok(!/attendance/i.test(landing), "landing page avoids attendance-focused branding");
 assert.ok(page.includes("<title>Academy Portal</title>"), "portal browser title uses the requested Academy Portal name");
+assert.ok(!page.includes("{{ACADEMY_LOGO}}") && (page.match(/src="data:image\/jpeg;base64,/g)||[]).length>=2, "all portal logo images are embedded in the built page");
+assert.ok(page.includes('make("h1", {}, "Academy Portal")'), "sign-in heading uses the requested portal name");
+assert.ok(page.includes('sidebarToggle.textContent=""') && page.includes('setAttribute("aria-label"'), "sidebar toggle is icon-only and keeps an accessible name");
 const inlineScripts=[...page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
 assert.ok(inlineScripts.length,"portal includes its app script");
 for(const script of inlineScripts)new vm.Script("(async()=>{"+script[1]+"\n})");

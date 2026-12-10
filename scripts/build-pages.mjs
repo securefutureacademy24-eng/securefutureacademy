@@ -7,7 +7,7 @@ const [rawSource, rawLanding, logo, signature] = await Promise.all([
   fs.readFile(new URL("../worker/src/portal/academy-logo.jpg", import.meta.url)),
   fs.readFile(new URL("../worker/src/portal/academy-signature.png", import.meta.url))
 ]);
-const source = rawSource.replace("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"))
+const source = rawSource.replaceAll("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"))
   .replace("{{ACADEMY_SIGNATURE}}", "data:image/png;base64," + signature.toString("base64"));
 const landing = rawLanding.replaceAll("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"));
 const scripts = [

@@ -283,9 +283,9 @@
       .insight-kpi{padding:.7rem}
     }
     @media(max-width:39rem){
-      body.portal-shell .identity .sidebar-toggle{font-size:0;min-width:2.45rem;width:2.45rem;padding:0;display:grid;place-items:center}
-      body.portal-shell .identity .sidebar-toggle::after{content:"☰";font-size:1.1rem;line-height:1}
-      body.portal-shell.sidebar-open .identity .sidebar-toggle::after{content:"×";font-size:1.6rem}
+      body.portal-shell .identity .sidebar-toggle{font-size:0;min-width:2.45rem;width:2.45rem;height:2.45rem;padding:0;display:grid;place-items:center;line-height:1}
+      body.portal-shell .identity .sidebar-toggle::after{content:"☰";font-size:1.2rem;line-height:1;display:block}
+      body.portal-shell.sidebar-open .identity .sidebar-toggle::after{content:"×";font-size:1.5rem}
     }
     @media(max-width:52rem){
       h1{font-size:clamp(1.45rem,3.4vw,1.7rem);letter-spacing:-.035em}
@@ -351,7 +351,8 @@
       body.portal-shell .brand{font-size:.8rem}
       body.portal-shell .brand img{width:2.05rem;height:2.05rem}
       body.portal-shell .brand-copy small{font-size:.56rem;max-width:15ch}
-      body.portal-shell #identity-actions .button,body.portal-shell .identity .sidebar-toggle{min-width:2.15rem;width:auto;min-height:2.15rem;padding-inline:.35rem;font-size:.72rem}
+      body.portal-shell #identity-actions .button{min-width:2.15rem;min-height:2.15rem;padding-inline:.35rem;font-size:.72rem}
+      body.portal-shell .identity .sidebar-toggle{min-width:2.15rem;width:2.15rem;height:2.15rem;min-height:2.15rem;padding:0;font-size:0}
       .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
       .student-row{flex-direction:row;align-items:center;gap:.35rem;padding-inline:.5rem}
       .student-name{flex:1 1 5.5rem;min-width:0;font-size:.82rem}
@@ -372,7 +373,7 @@
   <header class="top">
     <div class="top-inner">
       <div class="brand"><img src="{{ACADEMY_LOGO}}" alt="Secure Future Academy emblem"><span class="brand-copy">Secure Future Academy<small>Academy Portal</small></span></div>
-      <div class="identity"><button id="sidebar-toggle" class="button sidebar-toggle" type="button" hidden aria-expanded="false" aria-controls="navigation">Menu</button><span id="identity-name"></span><span id="identity-actions"></span></div>
+      <div class="identity"><button id="sidebar-toggle" class="button sidebar-toggle" type="button" hidden aria-label="Open menu" aria-expanded="false" aria-controls="navigation"></button><span id="identity-name"></span><span id="identity-actions"></span></div>
     </div>
   </header>
   <div id="navigation" class="nav-wrap" hidden></div>
@@ -412,8 +413,11 @@
       document.body.classList.toggle("sidebar-peek",Boolean(state.user)&&peek);
       document.body.classList.toggle("sidebar-open",Boolean(state.user)&&mobile&&document.body.classList.contains("sidebar-open"));
       sidebarToggle.hidden=!state.user;
-      sidebarToggle.textContent=mobile?(document.body.classList.contains("sidebar-open")?"Close":"Menu"):(sidebarCollapsed&&!peek?"Expand menu":"Collapse menu");
-      sidebarToggle.setAttribute("aria-expanded",String(mobile?document.body.classList.contains("sidebar-open"):!sidebarCollapsed||peek));
+      sidebarToggle.textContent="";
+      const expanded=mobile?document.body.classList.contains("sidebar-open"):!sidebarCollapsed||peek;
+      sidebarToggle.setAttribute("aria-label",mobile?(expanded?"Close menu":"Open menu"):(expanded?"Collapse sidebar":"Expand sidebar"));
+      sidebarToggle.setAttribute("title",mobile?(expanded?"Close menu":"Open menu"):(expanded?"Collapse sidebar":"Expand sidebar"));
+      sidebarToggle.setAttribute("aria-expanded",String(expanded));
     }
     sidebarToggle.addEventListener("click",()=>{
       if(matchMedia("(max-width:52rem)").matches)document.body.classList.toggle("sidebar-open");
@@ -656,7 +660,7 @@
         field("Confirm new password",textInput("confirmPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
         recoveryStatus,make("button",{type:"submit",class:"button primary"},"Reset owner password"));
       const form = make("form", { class: "card signin stack" },
-        make("h1", {}, "Attendance portal"),
+        make("h1", {}, "Academy Portal"),
         field("Username", textInput("username", "", { autocomplete: "username", required: true })),
         field("Password", textInput("password", "", { type: "password", autocomplete: "current-password", required: true })),
         status, submit);
@@ -998,7 +1002,7 @@
 
     async function removeStaffSignIn(role, record) {
       const name=role==="teacher"?record.name:record.name;
-      if(!window.confirm(`Delete the portal login credentials for ${name}? This removes the username, password hash and active sessions. The profile, attendance history and marks will remain. You can create a new login later.`))return;
+      if(!window.confirm(`Delete the portal login credentials for ${name}? This removes the username, password hash and active sessions. The profile, attendance history and test results will remain. You can create a new login later.`))return;
       try{
         await request("/staff-credentials","PUT",{role,teacherId:record.id,username:record.username});
         await refreshRoster();navigate(role==="teacher"?"teachers":"helpers");
@@ -1081,7 +1085,7 @@
         field("Assigned teacher", dropdown("teacher_id", teacherOptions(true, "Choose a teacher"), student?.teacher_id, { required: true })),
         phoneField("Student phone", "studentPhone", student?.studentPhone),
         field("Guardian name", textInput("guardianName", student?.guardianName)),
-        field("Guardian WhatsApp number", guardian, "Saving this number marks it verified for attendance notices."),
+        field("Guardian WhatsApp number", guardian, "This number will be treated as verified for attendance notices."),
         tickbox("Active student", "active", student ? Boolean(student.active) : true, "Uncheck to remove from new lists and keep past attendance.")
       ], form => request("/students", "PUT", {
         ...optional("id", student?.id), name: value(form, "name"), class_name: value(form, "class_name"),
@@ -1406,7 +1410,7 @@
       let dailyPage=1;
       const historyActions=isOwner()?make("div",{class:"actions"},button("Download loaded history CSV","",()=>downloadCsv("SFA-test-mark-history.csv",
         ["Changed (Pakistan time)","Test date","Class","Subject","Student","Changed by","Change","Previous","New","Total marks"],
-        auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Marks",row.previousMarks??"New",row.newMarks,row.totalMarks]))),button("Load older changes","",loadOlder)):null;
+        auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Test marks",row.previousMarks??"New",row.newMarks,row.totalMarks]))),button("Load older changes","",loadOlder)):null;
       const exportButton=isOwner()?button("Download result CSV","",()=>downloadCsv("SFA-test-"+className.value+"-"+date.value+".csv",
         ["Academy","Test date","Class","Subject","Total marks","Student","Obtained marks","Percentage","Status"],
         model.students.map(student=>{const absent=Boolean(model.absences?.[student.id]);const mark=model.marks?.[student.id];return ["Secure Future Academy",date.value,className.value,subjectId.selectedOptions[0]?.textContent,total.value,student.name,absent?"":mark??"",absent?"":mark==null?"":(Number(mark)/Number(total.value)*100).toFixed(2)+"%",absent?"Absent":"Present"];})),{disabled:true}):null;
@@ -1417,7 +1421,7 @@
       let loadToken=0;
       function fillAudit() {
         audit.replaceChildren(table(["Changed (Pakistan time)","Test date","Class","Subject","Student","Changed by","Change","Previous","New","Total"],
-          auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Marks",row.previousMarks??"New",row.newMarks,row.totalMarks]),"No test mark changes yet."));
+          auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Test marks",row.previousMarks??"New",row.newMarks,row.totalMarks]),"No test mark changes yet."));
         if(historyActions?.lastChild)historyActions.lastChild.disabled=!auditHasMore;
       }
       function fillDailySummary(){

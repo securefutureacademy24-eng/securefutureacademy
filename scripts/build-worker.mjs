@@ -11,7 +11,7 @@ const [source, auth, data, messaging, html, notifications, academics, learning, 
   fs.readFile(portalDir + "academy-signature.png")
 ]);
 
-const portalHtml = html.replace("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"))
+const portalHtml = html.replaceAll("{{ACADEMY_LOGO}}", "data:image/jpeg;base64," + logo.toString("base64"))
   .replace("{{ACADEMY_SIGNATURE}}", "data:image/png;base64," + signature.toString("base64"));
 const landingHtml=landingSource.replaceAll("{{ACADEMY_LOGO}}","data:image/jpeg;base64,"+logo.toString("base64"));
 
