@@ -201,6 +201,24 @@ async function getTests(db, url, user) {
   let marks = {};
   let absences = {};
   let lockedStudents = {};
+  let dailyMarks = [];
+  if (date) {
+    validDate(date);
+    const actor=user.username||user.name;
+    const visibility=owner(user)||user.role==="helper"?"":user.role==="teacher"?" AND (m.updated_by=? OR s.teacher_id=?)":" AND 1=0";
+    const bindings=visibility? [date,actor,user.teacherId]:[date];
+    const daily=await academicBind(db,`SELECT t.class_name AS className,t.subject_id AS subjectId,p.name AS subjectName,
+      t.total_marks AS totalMarks,m.student_id AS studentId,s.name AS studentName,s.teacher_id AS assignedTeacherId,
+      m.obtained,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,m.updated_by AS editor,
+      CASE WHEN editor_user.role='teacher' THEN editor_user.name WHEN editor_user.role='helper' THEN editor_user.username ELSE m.updated_by END AS teacherName
+      FROM sfa_portal_tests t JOIN sfa_portal_test_marks m ON m.test_id=t.id
+      JOIN sfa_portal_subjects p ON p.id=t.subject_id JOIN sfa_students s ON s.id=m.student_id
+      LEFT JOIN sfa_portal_test_absences a ON a.test_id=t.id AND a.student_id=m.student_id
+      LEFT JOIN sfa_portal_users editor_user ON editor_user.username=m.updated_by
+      WHERE t.test_date=?${visibility} ORDER BY t.class_name COLLATE NOCASE,s.name COLLATE NOCASE,p.name COLLATE NOCASE LIMIT 5001`,...bindings).all();
+    if(daily.results.length>5000)academicFail("There are more than 5,000 test entries for this date. Select a class and subject to review marks.",413);
+    dailyMarks=daily.results.map(row=>({...row,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained),absent:Boolean(row.absent)}));
+  }
   if (date && className && subjectId) {
     validDate(date);
     if(user.role==="teacher"&&date<pakistanToday()&&!(await teacherRuleEnabled(db,user.teacherId,"teacher_previous_tests",await policyEnabled(db,"teacher_previous_tests",true)))) academicFail("The owner has disabled entering marks for previous dates.",403);
@@ -255,7 +273,7 @@ async function getTests(db, url, user) {
     auditHasMore=history.results.length>10;
   }
   const editAllowed=!test||user.role!=="teacher"||await teacherRuleEnabled(db,user.teacherId,"teacher_edit_test_marks",await policyEnabled(db,"teacher_edit_test_marks",true));
-  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,absences,lockedStudents,audit,auditOffset:auditOffsetRaw,auditHasMore,canEdit:editAllowed&&await permitted(db,user)};
+  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,absences,lockedStudents,dailyMarks,audit,auditOffset:auditOffsetRaw,auditHasMore,canEdit:editAllowed&&await permitted(db,user)};
 }
 
 async function getTestReport(db, url, user) {

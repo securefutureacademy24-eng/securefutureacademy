@@ -322,6 +322,12 @@ assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_p
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"teacher.two",teacherId:"t2"})).data.absences.s2,true,"the student's assigned main teacher can see the prechecked absence before changing it");
 saved=await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s2",37]]});
 assert.equal(saved.status,200,"a second owner-authorized teacher can revise a prior date");
+const teacherDailySummary=await call("tests?date="+date,"GET",{...teacher,username:"teacher.two",teacherId:"t2"});
+assert.deepEqual(teacherDailySummary.data.dailyMarks.map(row=>row.studentId),["s2"],"a teacher's dated summary includes their entered marks and assigned students");
+assert.equal(teacherDailySummary.data.dailyMarks[0].subjectName,subject.name,"daily summaries include readable subject names");
+assert.equal(teacherDailySummary.data.dailyMarks[0].totalMarks,50,"daily summaries include subject totals");
+assert.equal((await call("tests?date="+date,"GET",teacher)).data.dailyMarks.length,1,"teachers cannot see other teachers' results for students outside their assigned roster");
+assert.equal((await call("tests?date="+date,"GET")).data.dailyMarks.length,2,"the owner can see all teachers' submitted subject marks for the date");
 const teacherFilteredReport=await call("tests/report?from="+date+"&to="+date+"&markedBy=teacher.two");
 assert.equal(teacherFilteredReport.data.rows.length,1,"owner can filter dated marks to a specific teacher");
 assert.ok(teacherFilteredReport.data.rows.every(row=>row.markedBy==="teacher.two"),"owner reports identify who last entered each mark");
@@ -330,6 +336,7 @@ assert.equal((await call("tests","PUT",{...teacher,username:"teacher.two",teache
 db.sqlite.prepare("UPDATE sfa_portal_test_marks SET updated_by='teacher.two' WHERE student_id='s1'").run();
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher);
 assert.equal(listing.data.marks.s1,41,"a student's assigned main teacher can see an existing mark entered by another teacher");
+assert.ok(listing.data.dailyMarks.some(row=>row.studentId==="s1"&&row.editor==="teacher.two"),"the assigned main teacher's daily summary shows results entered by other teachers for their student");
 await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42]]});
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id);
 assert.equal(listing.data.marks.s1,42);
