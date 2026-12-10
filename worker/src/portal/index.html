@@ -1659,8 +1659,13 @@
       const status=note(),list=make("div",{class:"stack"}),thread=make("div",{class:"stack"});
       main.replaceChildren(header("Student conversations","Private owner and student messages. Unread counts and read receipts are shown here."),status,make("div",{class:"grid-two"},list,thread));
       try{
+        const students=(state.roster.students||[]).filter(student=>student.active).sort((a,b)=>collator.compare(a.name,b.name));
+        const studentPicker=dropdown("studentId",[["","Choose a student"],...students.map(student=>[student.id,student.name+" · "+student.class_name])]);
+        const startForm=make("form",{class:"card stack"},make("h2",{},"Message a student"),field("Student",studentPicker),make("button",{type:"submit",class:"button primary"},"Start conversation"));
+        startForm.addEventListener("submit",event=>{event.preventDefault();const student=students.find(item=>item.id===studentPicker.value);if(student)void renderThread(thread,student.id,true,student.name);});
+        list.append(startForm);
         const result=await request("/conversations?"+new URLSearchParams({page:String(page)}));
-        if(!result.conversations.length)list.append(make("div",{class:"card empty"},"No student messages yet."));
+        if(!result.conversations.length)list.append(make("div",{class:"card empty"},"No existing conversations yet. Choose a student above to send the first message."));
         for(const item of result.conversations){
           const open=button(item.name+(item.unread?" · "+item.unread+" unread":""),"",()=>renderThread(thread,item.studentId,true,item.name),{class:"button "+(item.unread?"primary":""),"data-conversation-id":item.studentId});
           list.append(make("article",{class:"card stack"},make("div",{class:"actions"},make("strong",{},item.name+" · "+item.className),item.unread?pill(item.unread+" new","good"):null),item.lastMessage&&make("p",{class:"muted"},item.lastMessage),make("small",{class:"muted"},item.lastAt?displayTimestamp(item.lastAt):""),open));

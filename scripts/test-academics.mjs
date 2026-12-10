@@ -53,6 +53,8 @@ assert.match(portalHtml,/async function renderProfile\(\)/,"teachers and student
 assert.match(portalHtml,/Profile requests waiting for review/,"owner dashboard includes a profile review queue");
 assert.match(portalHtml,/async function renderAnnouncements\(/,"portal has a staff and student announcement screen");
 assert.match(portalHtml,/nav-unread-count/,"student and owner navigation has a visible unread conversation badge");
+assert.match(portalHtml,/make\("h2",\{\},"Message a student"\)/,"owner can start a new student conversation from the inbox");
+assert.match(portalHtml,/Choose a student/ ,"owner can choose a student who has not messaged first");
 assert.match(portalHtml,/Show students anonymized class result statistics/,"owner can control anonymized class statistics on student results");
 assert.match(portalHtml,/setInterval\(\(\)=>\{if\(document\.visibilityState==="visible"\)void refreshUnreadCount\(\);\},20000\)/,"unread message counts refresh periodically while the portal is visible");
 assert.doesNotMatch(portalHtml,/type:"file",name:"file"/,"owner-student chat has no file attachment input");
@@ -615,6 +617,12 @@ const archivedRosterResponse=await handlePortalData(new Request("https://portal.
 assert.equal((await archivedRosterResponse.json()).students.some(item=>item.id==="s1"),false,"archived students no longer appear in the teacher's active roster");
 assert.equal((await dataCall("students","PUT",{id:"s1",name:"Student One Updated",class_name:"9th",teacher_id:"t1",active:true})).status,200,"owner can restore an archived student without replacing historical data");
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_marks WHERE student_id=?").bind("s1").first().count,studentHistoryBefore,"restoring a student retains their prior test results");
+assert.equal((await learningCall("messages","POST",undefined,{studentId:"s2",text:"Welcome to the student portal."})).status,200,"owner can initiate a conversation with a student who has not messaged first");
+const studentTwo={role:"student",username:"student.two",studentId:"s2"};
+const ownerStartedThread=await learningCall("messages?studentId=s2","GET");
+assert.equal(ownerStartedThread.data.messages.at(-1).senderRole,"owner","the student can read the owner's first message");
+assert.equal((await learningCall("messages/unread","GET",studentTwo)).data.unread,1,"an owner-initiated message gives that student an unread notification");
+assert.equal((await learningCall("conversations","GET")).data.conversations.some(item=>item.studentId==="s2"),true,"owner-initiated messages create a visible student inbox conversation");
 
 const financeCall=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
   const response=await handlePortalData(new Request("https://portal.test/portal/api/finance"+path,{method}),env,user,body);
