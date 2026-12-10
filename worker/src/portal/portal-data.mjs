@@ -986,10 +986,6 @@ async function ownerAttendanceAudit(db, params) {
 
 async function ownerActivity(db){
   await Promise.all([ensureAttendanceAuditSchema(db),ensureStudentLeaveSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db)]);
-  const outboundColumns=await db.prepare("PRAGMA table_info(sfa_outbound)").all();
-  const outboundHasCreatedAt=(outboundColumns.results||[]).some(row=>row.name==="created_at");
-  const outboundQuery=outboundColumns.results?.length?bind(db,`SELECT 'outbound-'||rowid AS id,'message' AS type,${outboundHasCreatedAt?"created_at":"CURRENT_TIMESTAMP"} AS at,'System' AS actor,
-      'Automatic message activity' AS title,message_key||' · '||status AS detail FROM sfa_outbound ORDER BY rowid DESC LIMIT 25`).all():Promise.resolve({results:[]});
   const [attendance,leaves,marks,statuses,requests,profiles,messages,outbound]=await Promise.all([
     bind(db,`SELECT 'attendance-'||id AS id,'attendance' AS type,created_at AS at,username AS actor,
       CASE action WHEN 'submit' THEN 'Attendance submitted' ELSE 'Attendance corrected' END AS title,
@@ -1012,7 +1008,8 @@ async function ownerActivity(db){
       CASE m.sender_role WHEN 'student' THEN 'Student sent a message' ELSE 'Owner sent a message' END AS title,
       COALESCE(s.name,'Student')||' · '||substr(m.message_text,1,120) AS detail FROM sfa_portal_messages m
       LEFT JOIN sfa_students s ON s.id=m.student_id ORDER BY m.id DESC LIMIT 25`).all(),
-    outboundQuery
+    bind(db,`SELECT 'outbound-'||rowid AS id,'message' AS type,created_at AS at,'System' AS actor,
+      'Automatic message activity' AS title,message_key||' · '||status AS detail FROM sfa_outbound ORDER BY rowid DESC LIMIT 25`).all()
   ]);
   const rows=[attendance,leaves,marks,statuses,requests,profiles,messages,outbound].flatMap(result=>result.results||[])
     .sort((a,b)=>String(b.at).localeCompare(String(a.at))||String(b.id).localeCompare(String(a.id))).slice(0,50);
