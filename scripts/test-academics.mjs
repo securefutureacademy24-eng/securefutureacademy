@@ -240,6 +240,9 @@ for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"
 
 let roleAccess=await call("access","GET",teacher);
 assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,profile:true,announcements:true},"teacher access defaults to attendance insights, test marks, profile completion and announcements");
+const helper={role:"helper",username:"helper.test"};
+const helperAccess=await call("access","GET",helper);
+assert.deepEqual(helperAccess.data.features,{attendance:true,tests:true,announcements:true},"helpers can work with any teacher's attendance and test marks unless the owner disables either role permission");
 const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
 const teacherRosterData=await teacherRoster.json();
 assert.equal(teacherRosterData.students.length,3,"attendance roster remains limited to the signed-in teacher's assigned students");
@@ -283,11 +286,14 @@ assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.
 await call("owner","PUT",undefined,{action:"testPermission",teacherId:"t1",enabled:true});
 let listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher);
 assert.equal(listing.status,200);
-assert.deepEqual(listing.data.students.map(student=>student.id),["s1"],"test entry roster is scoped to the teacher's assigned students");
+assert.deepEqual(listing.data.students.map(student=>student.id),["s1","s2"],"teachers see every student in the selected class who is enrolled in that subject");
+assert.equal(listing.data.absences.s2,true,"the test roster prechecks a student who was absent in attendance on the selected date");
+assert.match(listing.data.lockedStudents.s2,/assigned main teacher/,"a non-main teacher cannot clear an attendance-derived absence");
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"unapproved",teacherId:"missing"})).status,403);
 
 let saved=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",41]]});
 assert.equal(saved.status,200);
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_absences WHERE student_id='s2'").get().count,1,"locked attendance absences are saved as the initial test status without requiring the subject teacher to change them");
 assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_edit_test_marks",enabled:false})).status,200,"owner can disable teacher test-mark corrections");
 assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",43]]})).status,403,"teacher resubmission is server-blocked when the owner disables it");
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher)).data.canEdit,false,"the teacher test screen receives the no-edit setting");
@@ -296,20 +302,22 @@ assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_p
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher)).status,403,"teacher cannot load a previous-date test after the owner disables it");
 assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",43]]})).status,403,"previous-date test entry is checked server-side");
 assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_tests",enabled:true})).status,200,"owner can allow prior-date test entries again");
+assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"teacher.two",teacherId:"t2"})).data.absences.s2,true,"the student's assigned main teacher can see the prechecked absence before changing it");
 saved=await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s2",37]]});
 assert.equal(saved.status,200,"a second owner-authorized teacher can revise a prior date");
 const teacherFilteredReport=await call("tests/report?from="+date+"&to="+date+"&markedBy=teacher.two");
 assert.equal(teacherFilteredReport.data.rows.length,1,"owner can filter dated marks to a specific teacher");
 assert.ok(teacherFilteredReport.data.rows.every(row=>row.markedBy==="teacher.two"),"owner reports identify who last entered each mark");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&markedBy=t2%27%20OR%201%3D1--")).data.rows.length,0,"teacher report filters are bound parameters");
+assert.equal((await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",43],["s2",37]]})).status,403,"another teacher cannot overwrite the assigned main teacher's mark");
 db.sqlite.prepare("UPDATE sfa_portal_test_marks SET updated_by='teacher.two' WHERE student_id='s1'").run();
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher);
 assert.equal(listing.data.marks.s1,41,"a student's assigned main teacher can see an existing mark entered by another teacher");
-assert.equal((await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",43]]})).status,409,"another teacher cannot overwrite a student outside their assigned roster");
 await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42]]});
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id);
 assert.equal(listing.data.marks.s1,42);
-assert.ok(listing.data.audit.some(row=>row.studentName==="Student Two"&&row.changedBy==="teacher.two"&&row.previousMarks===null&&row.newMarks===37),"a second teacher can add their own assigned student's result without altering another teacher's marks");
+assert.ok(listing.data.audit.some(row=>row.studentName==="Student Two"&&row.changedBy==="teacher.two"&&row.previousMarks===0&&row.newMarks===37),"the assigned main teacher can replace the attendance-derived absence with obtained marks");
+assert.ok(listing.data.audit.some(row=>row.changeType==="attendance"&&row.studentName==="Student Two"&&row.previousMarks==="Absent"&&row.newMarks==="Present"),"changing a prechecked absence to obtained marks is recorded in the test status history");
 assert.ok(listing.data.audit.some(row=>row.studentName==="Student One"&&row.changedBy==="teacher.one"&&row.previousMarks===41&&row.newMarks===42),"the assigned main teacher can correct another teacher's entry and the change is audited");
 assert.ok(listing.data.audit.some(row=>row.studentName==="Test total marks"&&row.previousMarks===50&&row.newMarks===60),"total-mark corrections are audited too");
 
@@ -318,6 +326,13 @@ assert.equal(ownerReport.status,200);
 assert.equal(ownerReport.data.rows.length,2,"owner report returns the saved subject marks");
 assert.equal(ownerReport.data.passPercent,50,"pass threshold has an owner-controlled default matching the supplied report project");
 assert.ok(ownerReport.data.showEditors&&new Set(ownerReport.data.rows.map(row=>row.markedBy)).has("teacher.two")&&new Set(ownerReport.data.rows.map(row=>row.markedBy)).has("teacher.one"),"owner report identifies each latest editor while the student report omits staff identity");
+const helperTestRoster=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",helper);
+assert.equal(helperTestRoster.status,200,"a helper can open any eligible class and subject test roster");
+assert.equal(helperTestRoster.data.students.length,2);
+assert.equal((await call("tests","PUT",helper,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",46,false],["s2",39,false]]})).status,200,"a helper can correct marks entered by either teacher");
+const afterHelperEdit=await call("tests?date="+date+"&className=9th&subjectId="+subject.id);
+assert.equal(afterHelperEdit.data.marks.s1,46,"helper corrections are visible to the owner");
+assert.ok(afterHelperEdit.data.audit.some(row=>row.changedBy==="helper.test"&&row.studentName==="Student One"),"helper test-mark changes appear in the owner audit");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&studentId=s1")).data.rows.length,1,"owner can filter reports to one student");
 const classReport=await call("tests/report?from="+date+"&to="+date+"&className=9th");
 assert.deepEqual(classReport.data.students.map(item=>item.id),["s1","s3","s2"],"whole-class reports include the full active class roster even when a student has no mark in the selected subject");

@@ -1372,12 +1372,14 @@
           if(!model.students?.length){roster.replaceChildren(make("div",{class:"card empty"},"No active students in "+className.value+" are enrolled in this subject."));showNote(status,"");return;}
           total.value=String(model.test?.totalMarks||total.value||100);
           roster.replaceChildren(make("div",{class:"card stack"},make("h2",{},"Student marks"),
-            make("p",{class:"muted"},model.students.length+" students · enter obtained marks or check Absent. Both edits are recorded in owner history."),
+            make("p",{class:"muted"},model.students.length+" students · attendance absences for this date are prechecked. The assigned teacher, a helper, or the owner can change them to marks. Other teachers can enter the first mark but cannot overwrite another teacher's saved mark."),
             ...model.students.map(student=>{
-              const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:!model.absences?.[student.id],disabled:Boolean(model.absences?.[student.id]),"aria-label":"Obtained marks for "+student.name});
+              const locked=Boolean(model.lockedStudents?.[student.id]);
+              const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:!model.absences?.[student.id],disabled:Boolean(model.absences?.[student.id])||locked,"aria-label":"Obtained marks for "+student.name});
               const absent=tickbox("Absent","absent-"+student.id,Boolean(model.absences?.[student.id]));
-              absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked;markInput.required=!event.target.checked;if(event.target.checked)markInput.value="";});
-              return make("div",{class:"toolbar"},make("span",{},student.name+" · "+student.class_name),field("Obtained marks",markInput),absent);
+              absent.querySelector("input").disabled=locked;
+              absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked||locked;markInput.required=!event.target.checked;if(event.target.checked)markInput.value="";});
+              return make("div",{class:"toolbar"},make("span",{},student.name+" · "+student.class_name,locked?make("small",{class:"subtext"},model.lockedStudents[student.id]):null),field("Obtained marks",markInput),absent);
             })));
           showNote(status,model.test?"Existing test loaded. Editing marks will be recorded in owner change history.":"New test. Enter marks for each listed student.","success");
           save.disabled=false;
@@ -1393,7 +1395,7 @@
       form.addEventListener("submit",async event=>{
         event.preventDefault(); save.disabled=true; showNote(status,"Saving and recording the change history…");
         try{
-          const marks=model.students.map(student=>{const absent=form.elements["absent-"+student.id].checked;return [student.id,absent?0:Number(form.elements["marks-"+student.id].value),absent];});
+          const marks=model.students.filter(student=>!model.lockedStudents?.[student.id]).map(student=>{const absent=form.elements["absent-"+student.id].checked;return [student.id,absent?0:Number(form.elements["marks-"+student.id].value),absent];});
           await request("/tests","PUT",{date:date.value,className:className.value,subjectId:subjectId.value,totalMarks:total.value,marks});
           showNote(status,"Test marks saved. The owner can review the full change history.","success");
           await load();
@@ -1720,7 +1722,7 @@
         const permissionRows=[
           {label:"Attendance submission",help:"Teachers can submit and correct today only. Helpers can submit for any active teacher.",roles:{teacher:["teacher","attendance","Submit or correct today's list"],helper:["helper","attendance","Submit for any teacher"]}},
           {label:"Attendance insights",help:"Teachers can compare attendance only for students assigned to their own teacher account.",roles:{teacher:["teacher","attendance_insights","View my students’ attendance analysis"]}},
-          {label:"Test-mark entry",help:"Teacher role access is required first; each teacher must also be approved individually below. Prior-date edits remain audited.",roles:{teacher:["teacher","tests","Open test marks"]}},
+          {label:"Test-mark entry",help:"Teachers need individual approval. Helpers can enter and correct marks across classes; the owner controls helper role access.",roles:{teacher:["teacher","tests","Open test marks"],helper:["helper","tests","Open any class and teacher’s test marks"]}},
           {label:"Student results",help:"Students see only their own test marks and filtered reports.",roles:{student:["student","results","View own results"]}},
           {label:"Learning materials",help:"Students can view resources assigned to their class. The owner manages sections, links and uploaded files.",roles:{student:["student","learning","Open class learning materials"]}},
           {label:"Messages with owner",help:"Students can privately message the owner and share small files. The owner can review and reply to every student thread.",roles:{student:["student","conversation","Message the owner and share files"]}},

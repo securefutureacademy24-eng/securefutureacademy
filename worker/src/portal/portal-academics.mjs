@@ -10,7 +10,7 @@ const academicFail = (message, status) => { throw new AcademicError(message, sta
 const academicBind = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const academicJson = (value, status = 200) => Response.json(value, {status, headers:{"Cache-Control":"no-store"}});
 const owner = user => user.role === "owner";
-const roleFeatures = {teacher:["attendance","attendance_insights","tests","profile","announcements"],helper:["attendance","announcements"],student:["results","learning","conversation","profile","announcements"]};
+const roleFeatures = {teacher:["attendance","attendance_insights","tests","profile","announcements"],helper:["attendance","tests","announcements"],student:["results","learning","conversation","profile","announcements"]};
 const validDate = value => {
   if (typeof value !== "string" || !/^20\d\d-\d\d-\d\d$/.test(value)) academicFail("Enter a valid test date.");
   const date = new Date(value + "T00:00:00Z");
@@ -96,6 +96,8 @@ INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teac
   ON CONFLICT(role,tab_id) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('helper','attendance',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('helper','tests',1,'system')
+  ON CONFLICT(role,tab_id) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','students',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','tests',1,'system')
@@ -121,6 +123,7 @@ async function ensureSchema(db) {
 }
 const permitted = async (db, user) => {
   if(owner(user))return true;
+  if(user.role==="helper")return portalFeatureAllowed(db,user,"tests");
   if(user.role!=="teacher"||!(await portalFeatureAllowed(db,user,"tests")))return false;
   return Boolean(await academicBind(db,"SELECT 1 FROM sfa_portal_teacher_permissions WHERE teacher_id=? AND permission='test_marks'",user.teacherId).first());
 };
@@ -147,11 +150,21 @@ async function roleAccess(db,user){
   return Object.fromEntries(await Promise.all(features.map(async feature=>[feature,await portalFeatureAllowed(db,user,feature)])));
 }
 
-async function testRoster(db, className, subjectId, teacherId="") {
+async function testRoster(db, className, subjectId) {
   return (await academicBind(db, `SELECT s.id,s.name,s.class_name,s.teacher_id AS assignedTeacherId FROM sfa_students s
     JOIN sfa_portal_student_subjects ss ON ss.student_id=s.id
     JOIN sfa_portal_subjects p ON p.id=ss.subject_id AND p.active=1
-    WHERE s.class_name=? COLLATE NOCASE AND s.active=1 AND p.id=? AND (?='' OR s.teacher_id=?) ORDER BY s.name COLLATE NOCASE`, className, subjectId,teacherId,teacherId).all()).results;
+    WHERE s.class_name=? COLLATE NOCASE AND s.active=1 AND p.id=? ORDER BY s.name COLLATE NOCASE`, className, subjectId).all()).results;
+}
+async function attendanceAbsencesForTest(db,date,className,subjectId){
+  const rows=await academicBind(db,`SELECT s.id AS studentId,MAX(CASE WHEN json_extract(mark.value,'$[1]')='A' THEN 1 ELSE 0 END) AS absent
+    FROM sfa_students s JOIN sfa_portal_student_subjects ss ON ss.student_id=s.id
+    JOIN sfa_portal_subjects p ON p.id=ss.subject_id AND p.active=1
+    JOIN sfa_submissions sub ON sub.day=?
+    JOIN json_each(sub.marks_json) mark ON json_extract(mark.value,'$[0]')=s.id
+    WHERE s.class_name=? COLLATE NOCASE AND s.active=1 AND p.id=?
+    GROUP BY s.id`,date,className,subjectId).all();
+  return new Set(rows.results.filter(row=>Boolean(row.absent)).map(row=>row.studentId));
 }
 
 async function getTests(db, url, user) {
@@ -163,20 +176,43 @@ async function getTests(db, url, user) {
   let test = null;
   let marks = {};
   let absences = {};
+  let lockedStudents = {};
   if (date && className && subjectId) {
     validDate(date);
     if(user.role==="teacher"&&date<pakistanToday()&&!(await teacherRuleEnabled(db,user.teacherId,"teacher_previous_tests",await policyEnabled(db,"teacher_previous_tests",true)))) academicFail("The owner has disabled entering marks for previous dates.",403);
     if (!eligibleClasses.includes(className)) academicFail("Tests are limited to Pre 9th, 9th, 10th, 11th and 12th.");
-    students = await testRoster(db, className, subjectId,user.role==="teacher"?user.teacherId:"");
+    students = await testRoster(db, className, subjectId);
+    const attendanceAbsent=await attendanceAbsencesForTest(db,date,className,subjectId);
+    const priorByStudent=new Map();
     test = await academicBind(db, `SELECT t.*,s.name AS subject_name FROM sfa_portal_tests t
       JOIN sfa_portal_subjects s ON s.id=t.subject_id WHERE t.test_date=? AND t.class_name=? AND t.subject_id=?`, date,className,subjectId).first();
     if (test) {
-      const prior = await academicBind(db, `SELECT m.student_id,m.obtained,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent
+      const prior = await academicBind(db, `SELECT m.student_id,m.obtained,m.updated_by,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,a.marked_by,
+          assigned.teacher_id AS assignedTeacherId,main_user.username AS mainTeacherUsername
         FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id
         JOIN sfa_students assigned ON assigned.id=m.student_id
-        WHERE m.test_id=? AND (?='owner' OR m.updated_by=? OR a.marked_by=? OR assigned.teacher_id=?)`, test.id,user.role,user.username||"",user.username||"",user.teacherId||"").all();
-      marks = Object.fromEntries(prior.results.map(row => [row.student_id, row.obtained]));
-      absences = Object.fromEntries(prior.results.map(row => [row.student_id, Boolean(row.absent)]));
+        LEFT JOIN sfa_portal_users main_user ON main_user.teacher_id=assigned.teacher_id AND main_user.role='teacher'
+        WHERE m.test_id=?`, test.id).all();
+      for(const row of prior.results)priorByStudent.set(row.student_id,row);
+    }
+    for(const student of students){
+      const row=priorByStudent.get(student.id);
+      if(row){
+        const actor=user.username||user.name;
+        const mainTeacher=student.assignedTeacherId===user.teacherId;
+        const entryAuthor=row.absent?row.marked_by:row.updated_by;
+        if(user.role==="teacher"&&!mainTeacher&&entryAuthor!==actor){
+          lockedStudents[student.id]=row.mainTeacherUsername===entryAuthor?"The assigned main teacher entered this result. Only that teacher, a helper or the owner can change it.":"Another teacher entered this result. Only its author, the student's assigned main teacher, a helper or the owner can change it.";
+        }else{
+          marks[student.id]=Number(row.obtained);absences[student.id]=Boolean(row.absent);
+        }
+      }else{
+        const absent=attendanceAbsent.has(student.id);
+        marks[student.id]=absent?0:"";absences[student.id]=absent;
+        if(absent&&user.role==="teacher"&&student.assignedTeacherId!==user.teacherId){
+          lockedStudents[student.id]="Marked absent in attendance. Only the assigned main teacher, a helper or the owner can replace this with obtained marks.";
+        }
+      }
     }
   }
   const auditOffsetRaw=Number(url.searchParams.get("auditOffset")||0);
@@ -195,7 +231,7 @@ async function getTests(db, url, user) {
     auditHasMore=history.results.length>10;
   }
   const editAllowed=!test||user.role!=="teacher"||await teacherRuleEnabled(db,user.teacherId,"teacher_edit_test_marks",await policyEnabled(db,"teacher_edit_test_marks",true));
-  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,absences,audit,auditOffset:auditOffsetRaw,auditHasMore,canEdit:editAllowed&&await permitted(db,user)};
+  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks},marks,absences,lockedStudents,audit,auditOffset:auditOffsetRaw,auditHasMore,canEdit:editAllowed&&await permitted(db,user)};
 }
 
 async function getTestReport(db, url, user) {
@@ -262,43 +298,55 @@ async function saveTest(db,user,body) {
   if(!subject) academicFail("Choose an active subject.");
   const total=Number(body.totalMarks);
   if(!Number.isFinite(total)||total<=0||total>100000) academicFail("Total marks must be greater than zero and no more than 100,000.");
-  const students=await testRoster(db,className,subject.id,user.role==="teacher"?user.teacherId:"");
+  const students=await testRoster(db,className,subject.id);
   if(!students.length) academicFail("No active students in this class are enrolled in this subject.");
-  if(!Array.isArray(body.marks)||body.marks.length!==students.length) academicFail("Enter a mark or mark each student absent.");
+  if(!Array.isArray(body.marks)||body.marks.length>students.length) academicFail("The marks list is invalid. Reload and try again.");
+  const previousTest=await academicBind(db,"SELECT id,created_by,total_marks FROM sfa_portal_tests WHERE test_date=? AND class_name=? COLLATE NOCASE AND subject_id=?",testDate,className,subject.id).first();
+  const testId=previousTest?.id||"test-"+crypto.randomUUID();
+  const oldRows=previousTest?await academicBind(db,`SELECT m.student_id,m.obtained,m.updated_by,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,a.marked_by
+    FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`,testId).all():{results:[]};
+  const oldMap=new Map(oldRows.results.map(row=>[row.student_id,{obtained:Number(row.obtained),absent:Boolean(row.absent),updatedBy:row.updated_by,markedBy:row.marked_by}]));
+  const attendanceAbsent=await attendanceAbsencesForTest(db,testDate,className,subject.id);
   const map=new Map();
   for(const row of body.marks){
     if(!Array.isArray(row)||![2,3].includes(row.length)||typeof row[0]!=="string"||map.has(row[0])||(row.length===3&&typeof row[2]!=="boolean")) academicFail("The marks list is invalid. Reload and try again.");
+    if(!students.some(student=>student.id===row[0]))academicFail("This student is not enrolled in the selected class and subject.",409);
     const absent=row.length===3&&row[2]===true;
     const obtained=absent?0:Number(row[1]);
     if(!absent&&(!Number.isFinite(obtained)||obtained<0||obtained>total)) academicFail("Obtained marks must be between 0 and total marks.");
     map.set(row[0],{obtained,absent});
   }
-  if(students.some(student=>!map.has(student.id))||map.size!==students.length) academicFail("The subject roster changed. Reload and enter marks again.",409);
-  const previousTest=await academicBind(db,"SELECT id,created_by,total_marks FROM sfa_portal_tests WHERE test_date=? AND class_name=? COLLATE NOCASE AND subject_id=?",testDate,className,subject.id).first();
   if(previousTest&&user.role==="teacher"&&!(await teacherRuleEnabled(db,user.teacherId,"teacher_edit_test_marks",await policyEnabled(db,"teacher_edit_test_marks",true)))) academicFail("The owner has disabled editing and resubmitting saved test marks.",403);
   if(previousTest&&user.role==="teacher"&&Number(previousTest.total_marks)!==total&&previousTest.created_by!==(user.username||user.name))academicFail("Only the Owner or the teacher who created this test can change its maximum marks.",403);
-  const testId=previousTest?.id||"test-"+crypto.randomUUID();
   const previousTotal=previousTest?await academicBind(db,"SELECT total_marks FROM sfa_portal_tests WHERE id=?",testId).first():null;
   const actor=user.username||user.name;
+  const assignedTeacherByStudent=new Map(students.map(student=>[student.id,student.assignedTeacherId]));
+  const finalMap=new Map(),lockedExisting=new Set();
+  for(const student of students){
+    const prior=oldMap.get(student.id),attendedAbsent=!prior&&attendanceAbsent.has(student.id);
+    const baseline=prior||{obtained:0,absent:attendedAbsent,updatedBy:null,markedBy:null};
+    const mainTeacher=assignedTeacherByStudent.get(student.id)===user.teacherId;
+    const priorAuthor=baseline.absent?baseline.markedBy:baseline.updatedBy;
+    const locked=user.role==="teacher"&&(prior?!mainTeacher&&priorAuthor!==actor:attendedAbsent&&!mainTeacher);
+    const submitted=map.get(student.id);
+    if(locked){
+      if(submitted&&(submitted.absent!==baseline.absent||!baseline.absent&&submitted.obtained!==baseline.obtained))academicFail("Only the student's assigned main teacher, the entering teacher, a helper or the owner can change this test row.",403);
+      if(prior)lockedExisting.add(student.id);
+      finalMap.set(student.id,{obtained:baseline.obtained,absent:baseline.absent});
+    }else{
+      if(!submitted)academicFail("Enter a mark for every editable student or mark the student absent.",409);
+      finalMap.set(student.id,submitted);
+    }
+  }
   const now=new Date().toISOString();
   const statements=[academicBind(db,`INSERT INTO sfa_portal_tests(id,test_date,class_name,subject_id,total_marks,created_by,updated_at)
     VALUES(?,?,?,?,?,?,?) ON CONFLICT(test_date,class_name,subject_id) DO UPDATE SET total_marks=excluded.total_marks,updated_at=excluded.updated_at`,testId,testDate,className,subject.id,total,actor,now)];
-  const oldRows=previousTest?await academicBind(db,`SELECT m.student_id,m.obtained,m.updated_by,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,a.marked_by
-    FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`,testId).all():{results:[]};
-  const oldMap=new Map(oldRows.results.map(row=>[row.student_id,{obtained:Number(row.obtained),absent:Boolean(row.absent)}]));
-  const assignedTeacherByStudent=new Map(students.map(student=>[student.id,student.assignedTeacherId]));
-  if(user.role==="teacher")for(const row of oldRows.results){
-    const next=map.get(row.student_id),old=oldMap.get(row.student_id);
-    if(!next)continue;
-    const changed=next.absent!==old.absent||!old.absent&&next.obtained!==old.obtained;
-    const ownerOfEntry=row.absent?row.marked_by:row.updated_by;
-    if(changed&&ownerOfEntry!==(user.username||user.name)&&assignedTeacherByStudent.get(row.student_id)!==user.teacherId)academicFail("Only the Owner or the student's assigned main teacher can correct another teacher's test mark or absence.",403);
-  }
   if(previousTotal&&Number(previousTotal.total_marks)!==total) statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
     (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,"","Test total marks",actor,Number(previousTotal.total_marks),total,total,now));
   for(const student of students){
-    const {obtained,absent}=map.get(student.id);
+    if(lockedExisting.has(student.id))continue;
+    const {obtained,absent}=finalMap.get(student.id);
     const previous=oldMap.get(student.id);
     statements.push(academicBind(db,`INSERT INTO sfa_portal_test_marks(test_id,student_id,obtained,updated_by,updated_at) VALUES(?,?,?,?,?)
       ON CONFLICT(test_id,student_id) DO UPDATE SET obtained=excluded.obtained,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,testId,student.id,obtained,actor,now));
