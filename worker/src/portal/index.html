@@ -35,8 +35,9 @@
     .nav button[aria-current="page"]{color:var(--accent-dark);border-bottom-color:var(--gold);background:linear-gradient(180deg,#edf3fc,#e5eefb);font-weight:700}
     body.portal-shell{display:grid;grid-template-columns:16rem minmax(0,1fr);grid-template-rows:auto 1fr auto;min-height:100vh}
     body.portal-shell .top{grid-column:1/-1;grid-row:1}
-    body.portal-shell .nav-wrap{position:sticky;top:0;grid-column:1;grid-row:2;align-self:start;height:100dvh;max-height:100dvh;overflow-y:auto;background:linear-gradient(180deg,#fff 0%,#f7fafc 100%);border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0;transition:width .2s ease}
-    body.portal-shell .nav{display:grid;gap:.22rem;padding:1rem .7rem;max-width:none;overflow:auto}
+    body.portal-shell .nav-wrap{position:sticky;top:0;grid-column:1;grid-row:2;align-self:start;height:100dvh;max-height:100dvh;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;background:linear-gradient(180deg,#fff 0%,#f7fafc 100%);border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0;transition:width .2s ease}
+    body.portal-shell .nav-wrap::-webkit-scrollbar{display:none;width:0;height:0}
+    body.portal-shell .nav{display:grid;gap:.22rem;padding:1rem .7rem;max-width:none;overflow:visible}
     body.portal-shell .nav button{text-align:left;border:0;border-radius:10px;padding:.7rem .8rem;white-space:normal}
     body.portal-shell .nav button[aria-current="page"]{box-shadow:inset 3px 0 var(--gold),0 4px 12px #1b4a8112}
     body.portal-shell.sidebar-collapsed.sidebar-peek .nav-wrap{position:relative;z-index:35;width:16rem;box-shadow:12px 0 32px #102b5630}
@@ -607,7 +608,7 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","attendance_insights","tests","profile","announcements"]:helper?["attendance","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
+      const roleViews=teacher?["attendance","attendance_insights","tests","profile","announcements"]:helper?["attendance","tests","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
       const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile','attendance_insights'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
@@ -758,7 +759,7 @@
                     }
                   });
                   count();
-                }, { disabled: locked, title: "Mark unmarked students on this page present" })),rows,listPager(students.length,page,10,next=>{pageState.value=next;drawClassPage();},"students"));
+                }, { disabled: locked, title: "Mark unmarked students on this page present" })),...rows,listPager(students.length,page,10,next=>{pageState.value=next;drawClassPage();},"students"));
             };
             groups.append(section);drawClassPage();
           }
@@ -785,7 +786,7 @@
         } catch (error) {
           showNote(status, error.message, "error");
         } finally {
-          dateInput.disabled = teacherIsLimitedToToday;
+          dateInput.disabled = false;
           teacherSelect.disabled = false;
           count();
         }

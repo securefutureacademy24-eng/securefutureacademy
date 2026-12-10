@@ -8,11 +8,17 @@ import { handlePortalLearning } from "../worker/src/portal/portal-learning.mjs";
 
 const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
 assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed desktop navigation expands on hover or keyboard focus");
+assert.match(portalHtml,/body\.portal-shell \.nav-wrap\{[^}]*scrollbar-width:none/,"sidebar scrollbar is visually hidden while its menu remains scrollable");
+assert.match(portalHtml,/body\.portal-shell \.nav-wrap::-webkit-scrollbar\{display:none/,"sidebar scrollbar is also hidden in Chromium browsers");
+assert.match(portalHtml,/body\.portal-shell \.nav\{[^}]*overflow:visible/,"sidebar links do not create a second nested scroller");
 assert.match(portalHtml,/navigation\.addEventListener\("pointerenter"/,"sidebar hover state is synchronized for assistive controls");
 assert.match(portalHtml,/event\.key==="Escape"[\s\S]{0,220}sidebarToggle\.focus\(\)/,"mobile sidebar closes accessibly with Escape and restores focus");
 assert.match(portalHtml,/@media\(max-width:24rem\)/,"mobile layout includes narrow 320px and smaller screens");
 assert.match(portalHtml,/permission-cards-mobile/ ,"role permissions have a dedicated mobile card layout instead of a clipped wide matrix");
 assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem/ ,"mobile navigation uses a compact menu icon with visible contrast");
+assert.match(portalHtml,/helper\?\["attendance","tests","announcements"\]/,"helpers have a visible test marks navigation entry");
+assert.match(portalHtml,/\)\),\.\.\.rows,listPager\(/,"attendance roster appends each student row as a DOM node");
+assert.doesNotMatch(portalHtml,/dateInput\.disabled\s*=\s*teacherIsLimitedToToday/,"attendance save cleanup does not reference the removed date-limit variable");
 assert.match(portalHtml,/async function renderTeacherAttendanceInsights\(/,"teachers have a date-filtered attendance analysis dashboard");
 assert.match(portalHtml,/attendance-insights\?/ ,"attendance insights are loaded from the teacher-scoped API");
 assert.match(portalHtml,/button\("This week"/ ,"teachers can quickly filter attendance insights to the current week");
