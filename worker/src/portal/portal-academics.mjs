@@ -293,15 +293,19 @@ async function getTests(db, url, user) {
 }
 
 async function listCorrectionRequests(db,url,user){
-  if(!owner(user))academicFail("Only the owner can review test correction requests.",403);
+  const mine=url.searchParams.get("mine")==="1";
+  if(mine&&user.role!=="teacher")academicFail("Only a teacher can view their own correction history.",403);
+  if(!mine&&!owner(user))academicFail("Only the owner can review test correction requests.",403);
   const rawPage=Number(url.searchParams.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0?rawPage:1;
   if(page>100000)academicFail("Choose a lower correction-request page.");
+  const where=mine?"requester_username=?":"status='pending'", values=mine?[user.username||user.name]:[];
   const [count,result]=await Promise.all([
-    academicBind(db,"SELECT COUNT(*) AS total FROM sfa_portal_test_correction_requests WHERE status='pending'").first(),
+    academicBind(db,`SELECT COUNT(*) AS total FROM sfa_portal_test_correction_requests WHERE ${where}`,...values).first(),
     academicBind(db,`SELECT id,test_id AS testId,test_date AS date,class_name AS className,subject_id AS subjectId,
       subject_name AS subjectName,requester_username AS requesterUsername,requester_name AS requesterName,
-      request_note AS note,old_total AS oldTotal,new_total AS newTotal,changes_json AS changesJson,created_at AS createdAt
-      FROM sfa_portal_test_correction_requests WHERE status='pending' ORDER BY created_at,id LIMIT 10 OFFSET ?`,(page-1)*10).all()
+      request_note AS note,old_total AS oldTotal,new_total AS newTotal,changes_json AS changesJson,created_at AS createdAt,
+      status,reviewed_by AS reviewedBy,reviewed_at AS reviewedAt,review_note AS reviewNote
+      FROM sfa_portal_test_correction_requests WHERE ${where} ORDER BY created_at DESC,id DESC LIMIT 10 OFFSET ?`,...values,(page-1)*10).all()
   ]);
   return {requests:result.results.map(row=>{let data={changes:[],initialEntries:[]};try{data=JSON.parse(row.changesJson)||data;}catch{}
     const {changesJson,...request}=row;return {...request,changes:data.changes||[],initialEntries:data.initialEntries||[]};}),page,pageSize:10,total:Number(count?.total||0),pages:Math.max(1,Math.ceil(Number(count?.total||0)/10))};
@@ -503,11 +507,12 @@ async function saveTest(db,user,body) {
       });
     }
     const totalChanged=Number(previousTest.total_marks)!==total;
-    if(totalChanged||correctionChanges.length){
+    if(totalChanged||correctionChanges.length||initialEntries.length){
       const pending=await academicBind(db,"SELECT id FROM sfa_portal_test_correction_requests WHERE test_id=? AND status='pending'",testId).first();
       if(pending)academicFail("A correction request for this test is already waiting for the owner. Wait for a decision before submitting another one.",409);
       const requestId="correction-"+crypto.randomUUID(),actor=user.username||user.name;
       const requestNote=typeof body.correctionNote==="string"?body.correctionNote.trim().replace(/\s+/g," ").slice(0,500):"";
+      if(!requestNote)academicFail("Enter a short reason for this correction request.");
       await academicBind(db,`INSERT INTO sfa_portal_test_correction_requests
         (id,test_id,test_date,class_name,subject_id,subject_name,requester_username,requester_name,request_note,old_total,new_total,changes_json,created_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,requestId,testId,testDate,className,subject.id,subject.name,actor,user.name||actor,
@@ -540,6 +545,8 @@ async function saveTest(db,user,body) {
   await db.batch(statements);
   return {saved:true,testId,changed:statements.length-1};
 }
+
+export async function ensurePortalAcademicSchema(db){return ensureSchema(db);}
 
 async function saveStudentLogin(db,body) {
   const studentId=typeof body.studentId==="string"?body.studentId:"";

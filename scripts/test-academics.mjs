@@ -62,6 +62,12 @@ assert.match(portalHtml,/setInterval\(\(\)=>\{[\s\S]*?renderThread\(container,st
 assert.match(portalHtml,/id="academy-loader" class="academy-loader"/,"portal starts with the fullscreen branded logo loader");
 assert.match(portalHtml,/2000-\(performance\.now\(\)-loadingStartedAt\)/,"portal loader stays visible for at least two seconds");
 assert.match(portalHtml,/const absent=locked\?make\("span"[\s\S]{0,200}tickbox\("Absent"/,"teachers who cannot change an absence see a status label without a disabled checkbox");
+assert.match(portalHtml,/Required when you request a change to submitted marks or absence/,"teacher correction reasons are clearly required");
+assert.match(portalHtml,/still need valid marks or an absent status/,"test form checks for incomplete student entries before submission");
+assert.match(portalHtml,/My correction requests/ ,"teachers can review their own correction outcomes");
+assert.match(portalHtml,/async function renderOwnerActivity\(/,"owner has a consolidated recent activity view");
+assert.match(portalHtml,/Database backup and restore/ ,"owner controls include a D1 recovery walkthrough");
+assert.match(portalHtml,/activity:"reports"/ ,"owner activity has a dedicated navigation entry");
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
@@ -95,7 +101,7 @@ db.exec(`CREATE TABLE sfa_teachers(id TEXT PRIMARY KEY,name TEXT,phone TEXT,acti
   CREATE TABLE sfa_day_controls(day TEXT NOT NULL,target TEXT NOT NULL,enabled INTEGER NOT NULL,changed_at TEXT,PRIMARY KEY(day,target));
   CREATE TABLE sfa_portal_roster_snapshot(day TEXT NOT NULL,teacher_id TEXT NOT NULL,student_id TEXT NOT NULL,student_name TEXT NOT NULL,class_name TEXT NOT NULL,teacher_name TEXT NOT NULL,PRIMARY KEY(day,teacher_id,student_id));
   CREATE TABLE sfa_portal_attendance_audit(id INTEGER PRIMARY KEY,day TEXT NOT NULL,teacher_id TEXT NOT NULL,username TEXT NOT NULL,action TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-  CREATE TABLE sfa_outbound(message_key TEXT PRIMARY KEY,status TEXT NOT NULL);
+  CREATE TABLE sfa_outbound(message_key TEXT PRIMARY KEY,status TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
   CREATE TABLE sfa_guardians(student_id TEXT PRIMARY KEY,phone TEXT NOT NULL,approved_phone TEXT);
   CREATE TABLE sfa_portal_student_profiles(student_id TEXT PRIMARY KEY,student_phone TEXT,guardian_name TEXT);`);
 db.exec(`CREATE TABLE sfa_portal_finance_entries(
@@ -379,9 +385,10 @@ assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.
 assert.equal((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",43]]})).status,403,"previous-date test entry is checked server-side");
 assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_tests",enabled:true})).status,200,"owner can allow prior-date test entries again");
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",{role:"teacher",username:"teacher.two",teacherId:"t2"})).data.absences.s2,true,"the student's assigned main teacher can see the prechecked absence before changing it");
-saved=await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s2",37]]});
+saved=await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s2",37]],correctionNote:"Attendance was updated; checked the paper."});
 assert.equal(saved.status,200,"a second owner-authorized teacher can revise a prior date");
 assert.equal(saved.data.requestPending,true,"a teacher correction is submitted for owner approval instead of changing a saved result");
+assert.equal((await call("tests/requests?mine=1","GET",{...teacher,username:"teacher.two",teacherId:"t2"})).data.total,1,"teacher can see only their own pending correction request");
 assert.equal(db.sqlite.prepare("SELECT obtained FROM sfa_portal_test_marks WHERE student_id='s2'").get().obtained,0,"the saved attendance-derived zero stays unchanged until approval");
 const absentCorrectionQueue=await call("tests/requests","GET");
 assert.equal(absentCorrectionQueue.data.total,1,"owner receives the teacher's pending correction request");
@@ -398,6 +405,9 @@ assert.equal(approvedAbsenceCorrection.status,200,"owner can approve a teacher c
 assert.equal(db.sqlite.prepare("SELECT reviewed_by FROM sfa_portal_test_correction_requests WHERE id=?").get(absentCorrectionQueue.data.requests[0].id).reviewed_by,"owner","approval records which owner reviewed the correction");
 assert.equal(db.sqlite.prepare("SELECT obtained FROM sfa_portal_test_marks WHERE student_id='s2'").get().obtained,37,"approval applies the teacher's requested marks");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_absences WHERE student_id='s2'").get().count,0,"approval clears the prior absent state");
+const teacherOwnOutcome=await call("tests/requests?mine=1","GET",{...teacher,username:"teacher.two",teacherId:"t2"});
+assert.equal(teacherOwnOutcome.data.requests[0].status,"approved","teacher can see when their request was approved");
+assert.equal(teacherOwnOutcome.data.requests[0].reviewedBy,"owner","teacher outcome includes the reviewing owner");
 const teacherDailySummary=await call("tests?date="+date,"GET",{...teacher,username:"teacher.two",teacherId:"t2"});
 assert.deepEqual(teacherDailySummary.data.dailyMarks.map(row=>row.studentId),["s2"],"a teacher's dated summary includes their entered marks and assigned students");
 assert.equal(teacherDailySummary.data.dailyMarks[0].subjectName,subject.name,"daily summaries include readable subject names");
@@ -413,11 +423,16 @@ db.sqlite.prepare("UPDATE sfa_portal_test_marks SET updated_by='teacher.two' WHE
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher);
 assert.equal(listing.data.marks.s1,41,"a student's assigned main teacher can see an existing mark entered by another teacher");
 assert.ok(listing.data.dailyMarks.some(row=>row.studentId==="s1"&&row.editor==="teacher.two"),"the assigned main teacher's daily summary shows results entered by other teachers for their student");
-const correctedMainTeacherEntry=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42]]});
+assert.match((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42]],correctionNote:""})).data.error,/short reason/ ,"teacher cannot submit a correction request without a reason");
+const correctedMainTeacherEntry=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42]],correctionNote:"Corrected after checking the answer sheet."});
 assert.equal(correctedMainTeacherEntry.data.requestPending,true,"the assigned main teacher also requests approval for changes to a saved result");
 assert.equal(db.prepare("SELECT total_marks FROM sfa_portal_tests WHERE test_date=? AND class_name='9th' AND subject_id=?").bind(date,subject.id).first().total_marks,50,"maximum marks do not change before owner approval");
 const mainTeacherRequest=(await call("tests/requests","GET")).data.requests[0];
+assert.equal(mainTeacherRequest.note,"Corrected after checking the answer sheet.","owner queue includes the required teacher reason");
 assert.equal((await call("tests/requests","PUT",undefined,{requestId:mainTeacherRequest.id,decision:"reject",note:"Please verify the script first."})).status,200,"owner can reject a correction request with a review note");
+const rejectedOutcome=await call("tests/requests?mine=1","GET",teacher);
+assert.equal(rejectedOutcome.data.requests[0].status,"rejected","teacher can see rejected correction outcomes");
+assert.equal(rejectedOutcome.data.requests[0].reviewNote,"Please verify the script first.","teacher can read the owner's rejection note");
 assert.equal(db.sqlite.prepare("SELECT obtained FROM sfa_portal_test_marks WHERE student_id='s1'").get().obtained,41,"a rejected request leaves the original result intact");
 assert.equal(db.sqlite.prepare("SELECT review_note FROM sfa_portal_test_correction_requests WHERE id=?").get(mainTeacherRequest.id).review_note,"Please verify the script first.","owner's rejection reason is retained with the request");
 const retryMainTeacherEntry=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42]],correctionNote:"Rechecked the answer sheet."});
@@ -445,7 +460,7 @@ assert.equal((await call("tests","PUT",helper,{date,className:"9th",subjectId:su
 const afterHelperEdit=await call("tests?date="+date+"&className=9th&subjectId="+subject.id);
 assert.equal(afterHelperEdit.data.marks.s1,46,"helper corrections are visible to the owner");
 assert.ok(afterHelperEdit.data.audit.some(row=>row.changedBy==="helper.test"&&row.studentName==="Student One"),"helper test-mark changes appear in the owner audit");
-const staleTeacherCorrection=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",45]]});
+const staleTeacherCorrection=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",45]],correctionNote:"Rechecked the original paper."});
 assert.equal(staleTeacherCorrection.data.requestPending,true,"teacher correction is held for review");
 assert.equal((await call("tests","PUT",undefined,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",47,false],["s2",39,false]]})).status,200,"owner retains direct correction ability while a teacher request is pending");
 const staleRequest=(await call("tests/requests","GET")).data.requests[0];
@@ -457,7 +472,7 @@ const classReport=await call("tests/report?from="+date+"&to="+date+"&className=9
 assert.deepEqual(classReport.data.students.map(item=>item.id),["s1","s3","s2"],"whole-class reports include the full active class roster even when a student has no mark in the selected subject");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=8%27%20OR%201%3D1--")).status,400,"report filters reject unapproved classes and stay parameterized");
 assert.equal((await call("tests/report?from="+date+"&to="+date,"GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teachers cannot access owner reports");
-saved=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",0,true]]});
+saved=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",0,true]],correctionNote:"The student was absent for this test."});
 assert.equal(saved.status,200,"teacher can mark a subject-enrolled student absent");
 assert.equal(saved.data.requestPending,true,"changing a saved mark to absent requires owner approval");
 const absentRequest=(await call("tests/requests","GET")).data.requests[0];
@@ -669,6 +684,15 @@ const ownerStartedThread=await learningCall("messages?studentId=s2","GET");
 assert.equal(ownerStartedThread.data.messages.at(-1).senderRole,"owner","the student can read the owner's first message");
 assert.equal((await learningCall("messages/unread","GET",studentTwo)).data.unread,1,"an owner-initiated message gives that student an unread notification");
 assert.equal((await learningCall("conversations","GET")).data.conversations.some(item=>item.studentId==="s2"),true,"owner-initiated messages create a visible student inbox conversation");
+db.prepare("INSERT INTO sfa_outbound(message_key,status) VALUES('absence-test-owner-feed','sent')").run();
+const ownerActivity=await profileCall("owner-activity","GET",{role:"owner",username:"owner"});
+assert.equal(ownerActivity.status,200,"owner can load the consolidated activity feed");
+assert.ok(ownerActivity.data.rows.some(row=>row.type==="attendance"),"activity feed includes attendance submissions and corrections");
+assert.ok(ownerActivity.data.rows.some(row=>row.type==="test"),"activity feed includes marks and correction review outcomes");
+assert.ok(ownerActivity.data.rows.some(row=>row.type==="profile"),"activity feed includes profile updates");
+assert.ok(ownerActivity.data.rows.some(row=>row.type==="message"&&row.title==="Owner sent a message"),"activity feed includes student conversations");
+assert.ok(ownerActivity.data.rows.some(row=>row.type==="message"&&row.title==="Automatic message activity"),"activity feed includes outbound notification status");
+assert.equal((await profileCall("owner-activity","GET",teacher)).status,403,"teachers cannot access the owner activity feed");
 
 const financeCall=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
   const response=await handlePortalData(new Request("https://portal.test/portal/api/finance"+path,{method}),env,user,body);

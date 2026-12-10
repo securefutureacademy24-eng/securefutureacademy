@@ -399,7 +399,7 @@
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
       ["tests", "Test marks"], ["results", "My results"], ["learning", "Learning materials"], ["profile", "My profile"],
       ["announcements", "Announcements"], ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"],
-      ["finance", "Finances"]
+      ["finance", "Finances"], ["activity", "Activity"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
     const state = { user: null, view: "attendance", access: {}, policies:{}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today(), unreadCount:0,inboxPage:1 };
@@ -716,7 +716,7 @@
           const navButton=button(label, "", () => {
           document.body.classList.remove("sidebar-open");
           navigate(id);
-          }, { icon:({attendance:"attendance",attendance_insights:"insights",teachers:"teachers",students:"students",helpers:"students",reports:"reports",controls:"controls",messaging:"messages",tests:"reports",results:"reports",learning:"learning",profile:"owner",announcements:"messages",conversation:"messages",inbox:"messages",owner:"owner",finance:"finance"})[id], "aria-current": state.view === id ? "page" : null, "aria-label":label,title:label });
+          }, { icon:({attendance:"attendance",attendance_insights:"insights",teachers:"teachers",students:"students",helpers:"students",reports:"reports",controls:"controls",messaging:"messages",tests:"reports",results:"reports",learning:"learning",profile:"owner",announcements:"messages",conversation:"messages",inbox:"messages",owner:"owner",finance:"finance",activity:"reports"})[id], "aria-current": state.view === id ? "page" : null, "aria-label":label,title:label });
           if(id==="inbox"||id==="conversation")navButton.append(make("span",{"class":"nav-unread-count","data-unread-for":id,"aria-label":state.unreadCount+" unread messages",hidden:state.unreadCount===0},state.unreadCount>99?"99+":String(state.unreadCount)));
           return navButton;
         })));
@@ -740,7 +740,7 @@
       ({ attendance: renderAttendance, attendance_insights:renderTeacherAttendanceInsights, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
         tests: renderTests, results: renderStudentResults, learning: renderLearning, profile:renderProfile, announcements:renderAnnouncements, conversation: renderStudentConversation,
-        inbox: renderStudentInbox, owner: renderOwnerControls, finance: renderFinance }[state.view] || renderAttendance)();
+        inbox: renderStudentInbox, owner: renderOwnerControls, finance: renderFinance, activity:renderOwnerActivity }[state.view] || renderAttendance)();
       main.focus({ preventScroll: true });
     }
 
@@ -1435,10 +1435,12 @@
       const roster = make("div", {class:"stack"});
       const dailySummary=make("section",{class:"card stack"});
       const correctionRequests=isOwner()?make("section",{class:"card stack"},make("h2",{},"Teacher correction requests")):null;
+      const correctionHistory=state.user?.role==="teacher"?make("section",{class:"card stack"},make("h2",{},"My correction requests")):null;
       const audit = make("div", {class:"stack"});
-      const correctionNote=textInput("correctionNote","",{maxlength:"500",placeholder:"Optional context for the owner"});
-      const correctionNoteField=field("Reason for correction (optional)",correctionNote);
+      const correctionNote=textInput("correctionNote","",{maxlength:"500",placeholder:"Why does this result need correction?"});
+      const correctionNoteField=field("Reason for correction",correctionNote,"Required when you request a change to submitted marks or absence.");
       correctionNoteField.hidden=true;
+      const completeness=make("p",{class:"status",role:"status","aria-live":"polite"});
       const save = make("button", {type:"submit", class:"button primary"}, "Save test marks");
       let model = {subjects:[],students:[],marks:{},audit:[],dailyMarks:[]};
       let auditRows=[],auditOffset=0,auditHasMore=false;
@@ -1450,11 +1452,40 @@
         ["Academy","Test date","Class","Subject","Total marks","Student","Obtained marks","Percentage","Status"],
         model.students.map(student=>{const absent=Boolean(model.absences?.[student.id]);const mark=model.marks?.[student.id];return ["Secure Future Academy",date.value,className.value,subjectId.selectedOptions[0]?.textContent,total.value,student.name,absent?"":mark??"",absent?"":mark==null?"":(Number(mark)/Number(total.value)*100).toFixed(2)+"%",absent?"Absent":"Present"];})),{disabled:true}):null;
       const printButton=isOwner()?button("Print / Save PDF","",()=>printTestResults(model,{date:date.value,className:className.value,subject:subjectId.selectedOptions[0]?.textContent,total:total.value}),{disabled:true}):null;
-      const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Maximum marks",total,"The highest score a student can receive for this subject and test. Obtained marks cannot exceed this number.")), correctionNoteField,roster, save);
+      const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Maximum marks",total,"The highest score a student can receive for this subject and test. Obtained marks cannot exceed this number.")), correctionNoteField,roster,completeness, save);
       main.replaceChildren(header("Test session marks", "Record and revise dated subject results. Only enrolled students in the selected class appear.",exportButton,printButton),
-        make("div", {class:"stack"}, status, ...(correctionRequests?[correctionRequests]:[]),dailySummary, form, make("details", {class:"card"},make("summary",{},"Complete change history · loaded 10 rows at a time"),audit,historyActions)));
+        make("div", {class:"stack"}, status, ...(correctionRequests?[correctionRequests]:[]),...(correctionHistory?[correctionHistory]:[]),dailySummary, form, make("details", {class:"card"},make("summary",{},"Complete change history · loaded 10 rows at a time"),audit,historyActions)));
       let loadToken=0;
       let correctionRequestPage=1;
+      function updateCompleteness(){
+        const editable=(model.students||[]).filter(student=>!model.lockedStudents?.[student.id]);
+        const missing=editable.filter(student=>{
+          const absent=form.elements["absent-"+student.id]?.checked;
+          const value=form.elements["marks-"+student.id]?.value;
+          return !absent&&(value===""||!Number.isFinite(Number(value))||Number(value)<0||Number(value)>Number(total.value));
+        });
+        completeness.className="status "+(missing.length?"error":"success");
+        completeness.textContent=missing.length?missing.length+" of "+editable.length+" students still need valid marks or an absent status: "+missing.slice(0,6).map(student=>student.name).join(", ")+(missing.length>6?" and "+(missing.length-6)+" more":"")+".":editable.length+" of "+editable.length+" editable students have marks or are marked absent.";
+        save.disabled=!model.canEdit||Boolean(model.pendingCorrection)||missing.length>0;
+      }
+      async function loadTeacherCorrectionHistory(){
+        if(!correctionHistory)return;
+        try{
+          const history=await request("/tests/requests?"+new URLSearchParams({mine:"1",page:"1"}));
+          const cards=(history.requests||[]).map(item=>make("article",{class:"card stack"},
+            make("div",{class:"actions"},make("strong",{},item.className+" · "+item.subjectName),pill(item.status,item.status==="approved"?"good":item.status==="pending"?"warn":item.status==="rejected"?"bad":"")),
+            make("p",{class:"muted"},displayDate(item.date)+" · Sent "+displayTimestamp(item.createdAt)+(item.reviewedAt?" · Reviewed "+displayTimestamp(item.reviewedAt):"")),
+            item.note?make("p",{},"Your reason: "+item.note):null,
+            table(["Student / field","Previous","Requested"],[...(Number(item.oldTotal)!==Number(item.newTotal)?[["Maximum marks",item.oldTotal,item.newTotal]]:[]),...(item.changes||[]).map(change=>[change.studentName,change.oldAbsent?"Absent":change.oldObtained+" / "+item.oldTotal,change.newAbsent?"Absent":change.newObtained+" / "+item.newTotal]),...(item.initialEntries||[]).map(entry=>[entry.studentName,"No saved entry",entry.absent?"Absent":entry.obtained+" / "+item.newTotal])],"No changed entries."),
+            item.status!=="pending"?make("p",{},"Owner note: "+(item.reviewNote||"No note was added."),make("br"),"Decision by "+(item.reviewedBy||"owner")):make("p",{class:"muted"},"Waiting for the owner’s decision.")));
+          correctionHistory.replaceChildren(make("div",{class:"actions"},make("h2",{},"My correction requests"),button("Refresh","small",()=>void loadTeacherCorrectionHistory())),...(cards.length?cards:[make("div",{class:"empty"},"You have not requested any test-mark corrections.")]),...(history.pages>1?[listPager(history.total,history.page,history.pageSize,async page=>{try{const older=await request("/tests/requests?"+new URLSearchParams({mine:"1",page:String(page)}));showTeacherHistoryPage(older);}catch(error){correctionHistory.append(make("p",{class:"status error"},error.message));}},"requests")]:[]));
+          function showTeacherHistoryPage(pageData){
+            const cards=(pageData.requests||[]).map(item=>make("article",{class:"card stack"},make("div",{class:"actions"},make("strong",{},item.className+" · "+item.subjectName),pill(item.status,item.status==="approved"?"good":item.status==="pending"?"warn":item.status==="rejected"?"bad":"")),make("p",{class:"muted"},displayDate(item.date)+" · Sent "+displayTimestamp(item.createdAt)+(item.reviewedAt?" · Reviewed "+displayTimestamp(item.reviewedAt):"")),item.note?make("p",{},"Your reason: "+item.note):null,item.status!=="pending"?make("p",{},"Owner note: "+(item.reviewNote||"No note was added.")+" · "+(item.reviewedBy||"owner")):make("p",{class:"muted"},"Waiting for the owner’s decision.")));
+            correctionHistory.replaceChildren(make("h2",{},"My correction requests"),...(cards.length?cards:[make("div",{class:"empty"},"No requests on this page.")]),listPager(pageData.total,pageData.page,pageData.pageSize,next=>void loadTeacherHistoryPage(next),"requests"));
+          }
+        }catch(error){correctionHistory.replaceChildren(make("h2",{},"My correction requests"),make("p",{class:"status error"},error.message));}
+      }
+      async function loadTeacherHistoryPage(page){try{const data=await request("/tests/requests?"+new URLSearchParams({mine:"1",page:String(page)}));const cards=(data.requests||[]).map(item=>make("article",{class:"card stack"},make("div",{class:"actions"},make("strong",{},item.className+" · "+item.subjectName),pill(item.status,item.status==="approved"?"good":item.status==="pending"?"warn":item.status==="rejected"?"bad":"")),make("p",{class:"muted"},displayDate(item.date)+" · Sent "+displayTimestamp(item.createdAt)+(item.reviewedAt?" · Reviewed "+displayTimestamp(item.reviewedAt):"")),item.note?make("p",{},"Your reason: "+item.note):null,item.status!=="pending"?make("p",{},"Owner note: "+(item.reviewNote||"No note was added.")):make("p",{class:"muted"},"Waiting for the owner’s decision.")));correctionHistory.replaceChildren(make("h2",{},"My correction requests"),...cards,listPager(data.total,data.page,data.pageSize,next=>void loadTeacherHistoryPage(next),"requests"));}catch(error){showNote(correctionHistory,error.message,"error");}}
       function fillAudit() {
         audit.replaceChildren(table(["Changed (Pakistan time)","Test date","Class","Subject","Student","Changed by","Change","Previous","New","Total"],
           auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Test marks",row.previousMarks??"New",row.newMarks,row.totalMarks]),"No test mark changes yet."));
@@ -1496,9 +1527,10 @@
             for(const entry of item.initialEntries||[])rows.push([entry.studentName,"No saved entry",displayValue(entry.absent,entry.obtained,item.newTotal)]);
             const approve=button("Approve","small primary",async event=>{
               if(!window.confirm("Approve these test corrections for "+item.className+" · "+item.subjectName+"?"))return;
+              const note=window.prompt("Optional note for the teacher:","");if(note===null)return;
               event.currentTarget.disabled=true;
               try{
-                const result=await request("/tests/requests","PUT",{requestId:item.id,decision:"approve"});
+                const result=await request("/tests/requests","PUT",{requestId:item.id,decision:"approve",note});
                 showNote(status,result.stale?"The saved test changed after this request. It was closed as stale; check the current entry.":"Correction approved. The accepted marks are now saved.",result.stale?"error":"success");
                 await loadCorrectionRequests(page);await load();
               }catch(error){if(error.status===409){await loadCorrectionRequests(page);await load();}showNote(status,error.message,"error");if(event.currentTarget.isConnected)event.currentTarget.disabled=false;}
@@ -1549,7 +1581,7 @@
           if(!model.students?.length){roster.replaceChildren(make("div",{class:"card empty"},"No active students in "+className.value+" are enrolled in this subject."));showNote(status,"");return;}
           total.value=String(model.test?.totalMarks||total.value||100);
           const teacherCorrection=Boolean(model.test&&state.user?.role==="teacher");
-          correctionNoteField.hidden=!teacherCorrection;
+          correctionNoteField.hidden=!teacherCorrection;correctionNote.required=teacherCorrection;
           save.querySelector(".button-label").textContent=teacherCorrection?"Request owner approval":"Save test marks";
           roster.replaceChildren(make("div",{class:"card stack"},make("h2",{},"Student marks"),
             make("p",{class:"muted"},model.students.length+" students · attendance absences for this date are prechecked. First submissions save directly. Changes to submitted teacher entries wait for owner approval."),
@@ -1559,11 +1591,13 @@
               const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:!isAbsent,disabled:isAbsent||locked||Boolean(model.pendingCorrection),"aria-label":"Obtained marks for "+student.name});
               const absent=locked?make("span",{class:"pill "+(isAbsent?"bad":""),"aria-label":isAbsent?student.name+" is absent":"Result is protected"},isAbsent?"Absent":"Result protected"):
                 tickbox("Absent","absent-"+student.id,isAbsent);
-              if(!locked){absent.querySelector("input").disabled=Boolean(model.pendingCorrection);absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked;markInput.required=!event.target.checked;if(event.target.checked)markInput.value="";});}
+              if(!locked){absent.querySelector("input").disabled=Boolean(model.pendingCorrection);absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked;markInput.required=!event.target.checked;if(event.target.checked)markInput.value="";updateCompleteness();});}
+              if(!locked)markInput.addEventListener("input",updateCompleteness);
               return make("div",{class:"toolbar"},make("span",{},student.name+" · "+student.class_name,locked?make("small",{class:"subtext"},model.lockedStudents[student.id]):null),field("Obtained marks",markInput),absent);
             })));
+          updateCompleteness();
           showNote(status,model.pendingCorrection?"A correction request is waiting for owner review. This test is read-only until the owner accepts or rejects it.":model.test&&teacherCorrection?"Existing marks are saved. Submit changes as a request for owner approval.":model.test?"Existing test loaded. Owner and helper changes save directly.":"New test. Enter marks for each listed student.",model.pendingCorrection?"": "success");
-          save.disabled=!model.canEdit||Boolean(model.pendingCorrection);
+          updateCompleteness();
           if(exportButton)exportButton.disabled=false;
           if(printButton)printButton.disabled=false;
         }catch(error){
@@ -1586,6 +1620,24 @@
       for(const input of [date,className,subjectId])input.addEventListener("change",load);
       void load();
       if(isOwner())void loadCorrectionRequests();
+      if(correctionHistory)void loadTeacherCorrectionHistory();
+    }
+
+    async function renderOwnerActivity(){
+      if(!isOwner()){navigate("attendance");return;}
+      const status=note(),filter=dropdown("activityType",[["all","All activity"],["attendance","Attendance"],["test","Test marks and corrections"],["profile","Profile changes"],["message","Messages"]],"all"),list=make("div",{class:"stack"});
+      main.replaceChildren(header("Owner activity","Recent attendance changes, test-mark reviews, profile updates, and message activity."),make("div",{class:"toolbar card"},field("Activity type",filter),button("Refresh","",load)),status,list);
+      async function load(){
+        showNote(status,"Loading recent owner activity…");
+        try{
+          const result=await request("/owner-activity"),rows=(result.rows||[]).filter(row=>filter.value==="all"||row.type===filter.value);
+          list.replaceChildren(...(rows.length?rows.map(row=>make("article",{class:"card stack activity-entry"},
+            make("div",{class:"actions"},make("strong",{},row.title),pill(row.type)),
+            make("p",{},row.detail||""),make("small",{class:"muted"},displayTimestamp(row.at)+" · "+(row.actor||"System")))):[make("div",{class:"card empty"},"No activity found for this filter.")]));
+          showNote(status,(result.rows||[]).length?"Showing the latest "+(result.rows||[]).length+" events.":"No activity has been recorded yet.","success");
+        }catch(error){list.replaceChildren();showNote(status,error.message,"error");}
+      }
+      filter.addEventListener("change",()=>void load());void load();
     }
 
     async function renderLearningAdmin(status,parentId=null){
@@ -1910,6 +1962,18 @@
           try{const enabled=classResultsInput.querySelector("input[type=checkbox]").checked;await request("/owner","PUT",{action:"policy",key:"student_class_results",enabled});showNote(status,"Saved student result visibility.","success");}
           catch(error){showNote(status,error.message,"error");}finally{save.disabled=false;}
         }));
+        const recoveryGuide=make("section",{class:"card stack"},make("h2",{},"Database backup and restore"),
+          make("p",{},"Cloudflare D1 Time Travel keeps automatic restore points. You do not need the exact minute: provide an approximate time before the mistaken change, and Wrangler finds the nearest bookmark at or before it."),
+          make("ol",{class:"recovery-steps"},
+            make("li",{},"Install Node.js on a trusted computer, open PowerShell in the portal project, and sign in with npx wrangler login."),
+            make("li",{},"Export a separate SQL copy first: ",make("code",{},"npx wrangler d1 export sfa-attendance --remote --output=./sfa-attendance-before-restore.sql"),". Store the file somewhere private and safe."),
+            make("li",{},"Check that D1 supports Time Travel: ",make("code",{},"npx wrangler d1 info sfa-attendance"),". The output should say version: production."),
+            make("li",{},"Check the nearest restore point before the issue. Replace the example time with an approximate Pakistan time (UTC+05:00): ",make("code",{},"npx wrangler d1 time-travel info sfa-attendance --timestamp=\"2026-12-11T09:00:00+05:00\""),"."),
+            make("li",{},"Review the time/bookmark returned. When ready, restore using that timestamp: ",make("code",{},"npx wrangler d1 time-travel restore sfa-attendance --timestamp=\"2026-12-11T09:00:00+05:00\""),". Wrangler asks you to confirm."),
+            make("li",{},"Open the portal and verify students, attendance, results, and messages. Save the previous bookmark Wrangler prints; it can undo the restore if you picked the wrong point.")),
+          make("p",{class:"status error"},"Restore replaces the live database and discards later changes. Do not run the restore command until the target time and current export have been checked."),
+          make("p",{},"On the Free plan, D1 Time Travel covers 7 days. Keep periodic SQL exports outside Cloudflare as longer-term recovery copies."),
+          make("p",{},"Full walkthrough: ",make("a",{href:"https://developers.cloudflare.com/d1/reference/time-travel/",target:"_blank",rel:"noopener noreferrer"},"Cloudflare D1 Time Travel documentation")));
         const individualRuleDefs=[
           ["teacher_today_attendance_edit","Correct today’s saved attendance",true],
           ["teacher_previous_attendance","Submit or correct past attendance",Boolean(settings.policies?.teacher_previous_attendance)],
@@ -2072,7 +2136,7 @@
         const ownerTabBar=make("div",{class:"actions owner-subtabs","role":"tablist","aria-label":"Owner control sections"}),ownerPanel=make("div",{class:"stack"});
         const controlTabs={overview:["Overview",[overview]],permissions:["Permissions",[accessTable,permissionTable,teacherWorkRules,perTeacherRulesCard,classResultsControl]],tests:["Test session",[
           make("p",{class:"muted"},"To add a test-session student, assign the student to Pre 9th, 9th, 10th, 11th or 12th on the Students page. Then open this tab, find the student under Student subject enrollment, choose Edit subjects, and select only the subjects they study."),subjectForm,enrollmentTable,passForm]],
-          accounts:["Accounts & profiles",[studentAccounts,profileFieldCard,profileQueue]],security:["Security",[passwordForm]]};
+          accounts:["Accounts & profiles",[studentAccounts,profileFieldCard,profileQueue]],security:["Security",[passwordForm]],recovery:["Backup & recovery",[recoveryGuide]]};
         const selectOwnerTab=(key,writeHistory=true)=>{
           if(!controlTabs[key])key="overview";state.ownerControlTab=key;
           ownerTabBar.replaceChildren(...Object.entries(controlTabs).map(([id,[label]])=>button(label,id===key?"primary":"small",()=>selectOwnerTab(id,true),{role:"tab","aria-selected":String(id===key)})));

@@ -1,6 +1,6 @@
 import { prepareCredentialChange, changeOwnerPassword } from "./portal-auth.mjs";
-import { handlePortalAcademics, portalClasses, portalFeatureAllowed } from "./portal-academics.mjs";
-import { handlePortalLearning } from "./portal-learning.mjs";
+import { ensurePortalAcademicSchema, handlePortalAcademics, portalClasses, portalFeatureAllowed } from "./portal-academics.mjs";
+import { ensurePortalLearningSchema, handlePortalLearning } from "./portal-learning.mjs";
 
 class PortalInputError extends Error {
   constructor(message, status = 400) {
@@ -984,6 +984,41 @@ async function ownerAttendanceAudit(db, params) {
   return {from:from.value,to:to.value,rows:query.results.slice(0,500),offset:rawOffset+Math.min(query.results.length,500),hasMore:query.results.length>500};
 }
 
+async function ownerActivity(db){
+  await Promise.all([ensureAttendanceAuditSchema(db),ensureStudentLeaveSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db)]);
+  const outboundColumns=await db.prepare("PRAGMA table_info(sfa_outbound)").all();
+  const outboundHasCreatedAt=(outboundColumns.results||[]).some(row=>row.name==="created_at");
+  const outboundQuery=outboundColumns.results?.length?bind(db,`SELECT 'outbound-'||rowid AS id,'message' AS type,${outboundHasCreatedAt?"created_at":"CURRENT_TIMESTAMP"} AS at,'System' AS actor,
+      'Automatic message activity' AS title,message_key||' · '||status AS detail FROM sfa_outbound ORDER BY rowid DESC LIMIT 25`).all():Promise.resolve({results:[]});
+  const [attendance,leaves,marks,statuses,requests,profiles,messages,outbound]=await Promise.all([
+    bind(db,`SELECT 'attendance-'||id AS id,'attendance' AS type,created_at AS at,username AS actor,
+      CASE action WHEN 'submit' THEN 'Attendance submitted' ELSE 'Attendance corrected' END AS title,
+      'Date '||day||' · teacher '||teacher_id AS detail FROM sfa_portal_attendance_audit ORDER BY id DESC LIMIT 25`).all(),
+    bind(db,`SELECT 'leave-'||id AS id,'attendance' AS type,changed_at AS at,changed_by AS actor,
+      'Student leave changed' AS title,student_name||' · '||day||' · '||action AS detail FROM sfa_portal_leave_audit ORDER BY id DESC LIMIT 25`).all(),
+    bind(db,`SELECT 'test-mark-'||id AS id,'test' AS type,changed_at AS at,changed_by AS actor,
+      'Test mark changed' AS title,student_name||' · '||class_name||' · '||subject_name||' · '||COALESCE(CAST(previous_marks AS TEXT),'new')||' → '||new_marks AS detail FROM sfa_portal_test_audit ORDER BY id DESC LIMIT 25`).all(),
+    bind(db,`SELECT 'test-status-'||id AS id,'test' AS type,changed_at AS at,changed_by AS actor,
+      'Test absence changed' AS title,student_name||' · '||class_name||' · '||subject_name||' · '||COALESCE(previous_status,'new')||' → '||new_status AS detail FROM sfa_portal_test_status_audit ORDER BY id DESC LIMIT 25`).all(),
+    bind(db,`SELECT 'correction-'||id AS id,'test' AS type,COALESCE(reviewed_at,created_at) AS at,
+      COALESCE(reviewed_by,requester_name) AS actor,'Test correction '||status AS title,
+      requester_name||' · '||class_name||' · '||subject_name||CASE WHEN review_note<>'' THEN ' · '||review_note ELSE '' END AS detail
+      FROM sfa_portal_test_correction_requests ORDER BY COALESCE(reviewed_at,created_at) DESC LIMIT 25`).all(),
+    bind(db,`SELECT 'profile-'||a.id AS id,'profile' AS type,a.changed_at AS at,a.changed_by AS actor,
+      'Profile changed' AS title,COALESCE(t.name,s.name,a.profile_id)||' · '||a.role||' · '||a.action AS detail
+      FROM sfa_portal_profile_audit a LEFT JOIN sfa_teachers t ON a.role='teacher' AND t.id=a.profile_id
+      LEFT JOIN sfa_students s ON a.role='student' AND s.id=a.profile_id ORDER BY a.id DESC LIMIT 25`).all(),
+    bind(db,`SELECT 'message-'||m.id AS id,'message' AS type,m.created_at AS at,m.sender_username AS actor,
+      CASE m.sender_role WHEN 'student' THEN 'Student sent a message' ELSE 'Owner sent a message' END AS title,
+      COALESCE(s.name,'Student')||' · '||substr(m.message_text,1,120) AS detail FROM sfa_portal_messages m
+      LEFT JOIN sfa_students s ON s.id=m.student_id ORDER BY m.id DESC LIMIT 25`).all(),
+    outboundQuery
+  ]);
+  const rows=[attendance,leaves,marks,statuses,requests,profiles,messages,outbound].flatMap(result=>result.results||[])
+    .sort((a,b)=>String(b.at).localeCompare(String(a.at))||String(b.id).localeCompare(String(a.id))).slice(0,50);
+  return {rows};
+}
+
 export async function handlePortalData(request, env, user, body) {
   const url = new URL(request.url);
   const action = url.pathname.split("/").at(-1);
@@ -991,6 +1026,10 @@ export async function handlePortalData(request, env, user, body) {
   const db = env.DB;
   try {
     if (!user || !["owner","teacher","helper","student"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
+    if(url.pathname==="/portal/api/owner-activity"&&method==="GET"){
+      if(user.role!=="owner")return json({error:"Only the owner can review the activity feed."},403);
+      return json(await ownerActivity(db));
+    }
     if(url.pathname==="/portal/api/finance"&&(method==="GET"||method==="PUT")) return json(await ownerFinance(db,method,url.searchParams,body,user));
     if(url.pathname==="/portal/api/profile"&&(method==="GET"||method==="PUT")) return json(await ownProfile(db,user,method,body));
     if(url.pathname==="/portal/api/announcements"&&(method==="GET"||method==="PUT")) return json(await portalAnnouncements(db,user,method,body,url.searchParams));

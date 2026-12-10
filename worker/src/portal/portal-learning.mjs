@@ -52,6 +52,7 @@ async function ensureLearningSchema(db){
   }).catch(error=>{learningSchemaPromise=null;throw error;});
   return learningSchemaPromise;
 }
+export async function ensurePortalLearningSchema(db){return ensureLearningSchema(db);}
 function cleanText(value,label,max,optional=false){
   const text=typeof value==="string"?value.trim():"";
   if(!text&&optional)return "";
