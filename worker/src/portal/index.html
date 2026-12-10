@@ -33,21 +33,23 @@
     .nav button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:.94rem;padding:.8rem .8rem .65rem;white-space:nowrap;transition:color .18s ease,background .18s ease,border-color .18s ease}
     .nav button:hover{color:var(--accent-dark);background:#edf3fc}
     .nav button[aria-current="page"]{color:var(--accent-dark);border-bottom-color:var(--gold);background:linear-gradient(180deg,#edf3fc,#e5eefb);font-weight:700}
-    body.portal-shell{display:grid;grid-template-columns:16rem minmax(0,1fr);grid-template-rows:auto 1fr auto;min-height:100vh}
+    body.portal-shell{display:grid;grid-template-columns:16rem minmax(0,1fr);grid-template-rows:auto 1fr auto;min-height:100vh;transition:grid-template-columns .2s ease}
     body.portal-shell .top{grid-column:1/-1;grid-row:1}
     body.portal-shell .nav-wrap{position:sticky;top:0;grid-column:1;grid-row:2;align-self:start;height:100dvh;max-height:100dvh;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;background:linear-gradient(180deg,#fff 0%,#f7fafc 100%);border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0;transition:width .2s ease}
     body.portal-shell .nav-wrap::-webkit-scrollbar{display:none;width:0;height:0}
     body.portal-shell .nav{display:grid;gap:.22rem;padding:1rem .7rem;max-width:none;overflow:visible}
     body.portal-shell .nav button{text-align:left;border:0;border-radius:10px;padding:.7rem .8rem;white-space:normal}
     body.portal-shell .nav button[aria-current="page"]{box-shadow:inset 3px 0 var(--gold),0 4px 12px #1b4a8112}
-    body.portal-shell.sidebar-collapsed.sidebar-peek .nav-wrap{position:relative;z-index:35;width:16rem;box-shadow:12px 0 32px #102b5630}
+    body.portal-shell.sidebar-collapsed.sidebar-peek{grid-template-columns:16rem minmax(0,1fr)}
+    body.portal-shell.sidebar-collapsed.sidebar-peek .nav-wrap{z-index:35;box-shadow:4px 0 18px #16365d08}
     body.portal-shell.sidebar-collapsed.sidebar-peek .nav button{font-size:.95rem;text-align:left;padding:.7rem .8rem;white-space:normal}
     body.portal-shell.sidebar-collapsed.sidebar-peek .nav button::after{content:none}
     body.portal-shell .workspace{grid-column:2;grid-row:2;max-width:none;width:100%;margin:0;min-width:0}
     body.portal-shell .site-footer{grid-column:2;grid-row:3;max-width:none;margin:0}
     body.portal-shell.sidebar-collapsed{grid-template-columns:4.7rem minmax(0,1fr)}
     body.portal-shell.sidebar-collapsed .nav button{font-size:0;text-align:center;padding:.68rem .25rem;white-space:nowrap}
-    body.portal-shell.sidebar-collapsed .nav button::after{content:attr(data-short);font-size:.82rem;font-weight:750}
+    body.portal-shell.sidebar-collapsed .nav button::after{content:none}
+    body.portal-shell #main:focus-visible{outline:none}
     .sidebar-toggle{background:#fff;color:var(--accent-dark);border-color:#9bb0c7;min-width:2.5rem}
     .workspace{position:relative;isolation:isolate;max-width:75rem;margin:auto;padding:clamp(1.15rem,4vw,2.6rem) clamp(1rem,4vw,2rem) 3rem}
     .workspace::before{content:none}
@@ -280,8 +282,7 @@
       body.portal-shell .identity .sidebar-toggle::after{content:"☰";font-size:1.1rem;line-height:1}
       body.portal-shell.sidebar-open .identity .sidebar-toggle::after{content:"×";font-size:1.6rem}
     }
-    @media(prefers-reduced-motion:reduce){body.portal-shell .nav-wrap{transition:none}}
-    @media(hover:none),(max-width:52rem){body.portal-shell.sidebar-collapsed.sidebar-peek .nav-wrap{width:auto;box-shadow:12px 0 35px #091b3140}}
+    @media(prefers-reduced-motion:reduce){body.portal-shell .nav-wrap,body.portal-shell{transition:none}}
   </style>
 </head>
 <body>
@@ -619,7 +620,7 @@
         availableNav.map(([id, label]) => button(label, "", () => {
           document.body.classList.remove("sidebar-open");
           navigate(id);
-        }, { icon:({attendance:"attendance",attendance_insights:"insights",teachers:"teachers",students:"students",helpers:"students",reports:"reports",controls:"controls",messaging:"messages",tests:"reports",results:"reports",learning:"learning",profile:"owner",announcements:"messages",conversation:"messages",inbox:"messages",owner:"owner",finance:"finance"})[id], "aria-current": state.view === id ? "page" : null, "data-short": label.slice(0, 1) }))));
+        }, { icon:({attendance:"attendance",attendance_insights:"insights",teachers:"teachers",students:"students",helpers:"students",reports:"reports",controls:"controls",messaging:"messages",tests:"reports",results:"reports",learning:"learning",profile:"owner",announcements:"messages",conversation:"messages",inbox:"messages",owner:"owner",finance:"finance"})[id], "aria-current": state.view === id ? "page" : null, "aria-label":label,title:label }))));
       identity.textContent = state.user.name + " · " + (roles[state.user.role] || "");
       identityActions.replaceChildren(
         button("Sign out", "small", async event => {
