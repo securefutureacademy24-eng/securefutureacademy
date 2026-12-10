@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
 const html=await fs.readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
+const academics=await fs.readFile(new URL("../worker/src/portal/portal-academics.mjs",import.meta.url),"utf8");
 const publicPhone=["03095","219898"].join("");
 const start=html.indexOf("    function buildAcademicReportPages(data,filters){");
 const end=html.indexOf("\n    async function exportAcademicReport",start);
-assert.ok(start>=0&&end>start,"report-page builder is present in the portal");
+assert.ok(start>=0&&end>start,"report builder is present in the portal");
 const source=html.slice(start,end).trim();
 const asNode=item=>item!=null&&typeof item==="object"?item:item==null?null:String(item);
 const make=(tag,props={},...children)=>({tag,props,children:children.flat(Infinity).map(asNode).filter(child=>child!=null),append(...items){this.children.push(...items.flat(Infinity).map(asNode).filter(item=>item!=null));}});
 const document={querySelector:()=>({src:"data:image/png;base64,academy-logo"}),createElement:tag=>make(tag)};
-const build=new Function("make","document","academyInfo","academySignature","displayDate",`return (${source});`)(
-  make,document,{name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot",phone:["03095","219898"].join("")},"data:image/png;base64,signature",value=>value
+const build=new Function("make","document","academyInfo","displayDate",`return (${source});`)(
+  make,document,{name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot",phone:["03095","219898"].join("")},value=>value
 );
 const find=(node,predicate)=>{
   if(!node||typeof node!=="object")return null;
@@ -19,45 +20,63 @@ const find=(node,predicate)=>{
   for(const child of node.children||[]){const match=find(child,predicate);if(match)return match;}
   return null;
 };
+const findAll=(node,predicate)=>!node||typeof node!=="object"?[]:[...(predicate(node)?[node]:[]),...(node.children||[]).flatMap(child=>findAll(child,predicate))];
 const textContent=node=>!node?"":(typeof node==="string"?node:(node.children||[]).map(textContent).join(" "));
 const verifyBranding=sheet=>{
-  assert.ok(find(sheet,node=>node.tag==="header"&&node.props.class==="academic-report-head"),"every report page has the academy header");
-  assert.ok(html.includes("content:'Secure Future Academy ("+publicPhone+")'"),"export styling applies the requested academy text watermark");
-  assert.equal(find(sheet,node=>node.tag==="img"&&node.className==="academic-report-watermark"),null,"the academy logo image is not used as a report watermark");
-  assert.match(textContent(sheet),/Owner’s Signature/,"every report page has the signature footer");
-  assert.match(textContent(sheet),/Hadi Town, Defence Road, Sialkot/,"every report page has the academy address in its footer");
-  assert.ok(textContent(sheet).includes(publicPhone),"every report page has the clickable academy WhatsApp number in its footer");
+  assert.ok(find(sheet,node=>node.tag==="header"&&node.props.class==="academic-report-head"),"report includes academy branding");
+  assert.ok(html.includes("content:'Secure Future Academy ("+publicPhone+")'"),"export style has the academy watermark");
+  assert.match(html,/font-size:42px/,"export watermark is large and visible");
+  assert.match(html,/justify-items:center/,"academy logo is centered in the report header");
+  assert.equal(find(sheet,node=>node.props?.class==="academic-report-signature"),null,"report does not include a signature");
+  assert.doesNotMatch(textContent(sheet),/Last marked by/,"student report has no last-marked-by column");
+  assert.match(textContent(sheet),/Hadi Town, Defence Road, Sialkot/,"footer includes the academy address");
+  assert.ok(textContent(sheet).includes(publicPhone),"footer includes the academy phone number");
 };
 
-const individualRows=Array.from({length:21},(_,index)=>({studentId:"s1",testId:"individual-"+index,date:`2026-01-${String(index+1).padStart(2,"0")}`,
-  className:"9th",subjectName:"Mathematics",obtained:index<10?60:40,totalMarks:100,absent:index===20}));
-const individual=build({rows:individualRows,tests:[],students:[{id:"s1",name:"Student One",className:"9th"}],passPercent:50},
-  {mode:"individual",studentId:"s1",subjectName:"All subjects",from:"2026-01-01",to:"2026-01-21"});
-assert.equal(individual.length,3,"individual reports create one page per ten tests");
-assert.deepEqual(individual.map(sheet=>find(sheet,node=>node.tag==="tbody").children.length),[10,10,1],"individual pages contain no more than ten tests");
-assert.deepEqual(individual.map(sheet=>Boolean(find(sheet,node=>node.props.class==="academic-report-summary"))),[false,false,true],"individual summary appears only on the last page");
-for(const page of individual)verifyBranding(page);
-const summary=find(individual[2],node=>node.props.class==="academic-report-summary");
-assert.match(textContent(summary),/Total tests 21/);
-assert.match(textContent(summary),/Passed tests 10/);
-assert.match(textContent(summary),/Poor tests 10/);
-assert.match(textContent(summary),/Absent \/ missed 1/);
+const dates=["2026-12-12","2026-12-13","2026-12-14"];
+const individualRows=dates.flatMap((date,dateIndex)=>[0,1].map(subjectIndex=>({studentId:"s1",testId:`individual-${dateIndex}-${subjectIndex}`,date,
+  className:"10th",subjectName:subjectIndex?"Urdu":"English",obtained:subjectIndex?42:44,totalMarks:50,absent:dateIndex===1&&subjectIndex===1})));
+const individual=build({rows:individualRows,tests:[],students:[{id:"s1",name:"Musa Example",className:"10th"}],passPercent:50},
+  {mode:"individual",studentId:"s1",subjectName:"All subjects",from:dates[0],to:dates.at(-1)});
+assert.equal(individual.length,1,"student report is a single unpaginated report, not ten rows per sheet");
+const individualSections=findAll(individual[0],node=>node.props?.class==="academic-report-date-section");
+assert.equal(individualSections.length,3,"individual report groups tests under a heading for each date");
+assert.match(textContent(individual[0]),/12 December 2026/);
+assert.match(textContent(individual[0]),/13 December 2026/);
+assert.match(textContent(individual[0]),/14 December 2026/);
+assert.match(textContent(individual[0]),/threshold set by the owner: 50%/);
+assert.equal(findAll(individual[0],node=>node.tag==="tbody").length,3,"each date has its own test table");
+verifyBranding(individual[0]);
 
-const dates=Array.from({length:7},(_,index)=>`2026-02-${String(index+1).padStart(2,"0")}`);
-const classTests=dates.flatMap((date,dateIndex)=>[0,1].map(subjectIndex=>({id:`class-${dateIndex}-${subjectIndex}`,date,className:"9th",subjectName:subjectIndex?"English":"Mathematics",totalMarks:100})));
-const classRows=classTests.flatMap((test,index)=>["s1","s2"].map((studentId,studentIndex)=>({studentId,testId:test.id,date:test.date,className:"9th",
-  subjectName:test.subjectName,obtained:70-index-studentIndex,totalMarks:100,absent:false})));
-const classPages=build({rows:classRows,tests:classTests,students:[{id:"s1",name:"Student One",className:"9th"},{id:"s2",name:"Student Two",className:"9th"},{id:"s3",name:"Student Three",className:"9th"}],passPercent:50},
-  {mode:"class",className:"9th",subjectName:"All subjects",from:dates[0],to:dates.at(-1)});
-assert.equal(classPages.length,3,"whole-class reports create one page per three test dates");
-assert.deepEqual(classPages.map(sheet=>find(sheet,node=>node.tag==="thead").children[0].children.length-1),[3,3,1],"class pages contain no more than three test dates");
-for(const page of classPages){
-  const body=find(page,node=>node.tag==="tbody");
-  assert.equal(body.children.length,3,"class reports include every active student in the class");
-  verifyBranding(page);
-}
+const classTests=dates.flatMap((date,dateIndex)=>["English","Mathematics"].map((subjectName,subjectIndex)=>({id:`class-${dateIndex}-${subjectIndex}`,date,className:"10th",subjectName,totalMarks:50})));
+const classStudents=[{id:"s1",name:"Musa Example",className:"10th"},{id:"s2",name:"Aisha Example",className:"10th"},{id:"s3",name:"Hassan Example",className:"10th"}];
+const classRows=classTests.flatMap((test,index)=>classStudents.map((student,studentIndex)=>({studentId:student.id,testId:test.id,date:test.date,className:"10th",
+  subjectName:test.subjectName,obtained:40-index-studentIndex,totalMarks:50,absent:test.date===dates[1]&&student.id==="s2"})));
+const classReport=build({rows:classRows,tests:classTests,students:classStudents,attendance:[
+  {studentId:"s1",date:dates[0],status:"Present"},{studentId:"s2",date:dates[1],status:"Absent"},{studentId:"s3",date:dates[2],status:"Leave"}
+],passPercent:50},
+  {mode:"class",className:"10th",subjectName:"All subjects",from:dates[0],to:dates.at(-1)});
+assert.equal(classReport.length,1,"class report is not split into arbitrary three-date pages");
+const classSections=findAll(classReport[0],node=>node.props?.class==="academic-report-date-section");
+assert.equal(classSections.length,3,"class report groups its table beneath each date");
+assert.match(textContent(classReport[0]),/Absent/);
+assert.match(textContent(classReport[0]),/Leave/);
+assert.match(textContent(classReport[0]),/Present/);
+assert.match(textContent(classReport[0]),/Not recorded/);
+verifyBranding(classReport[0]);
 
-assert.match(html,/@page\{size:A4 portrait/,"PDF printing uses A4 portrait pages");
-assert.match(html,/page-break-after:always/,"PDF printing preserves one report page per print page");
-assert.match(html,/canvas\.toBlob\(blob=>/,"PNG export encodes each report page as an image");
-console.log("Report page checks passed: 10-test individual pagination, three-date class pagination, summary, absent counts, branding, PNG, and PDF.");
+const anonymousClass=build({rows:[],tests:[],students:[],classReportSummaries:[
+  {id:"t1",date:dates[0],subjectName:"English",participants:8,averagePercent:68,passed:6,belowThreshold:2,absent:0}
+],classAttendanceSummary:[{date:dates[0],present:7,absent:1,leave:0}],passPercent:50},
+  {mode:"class-summary",className:"10th",subjectName:"All subjects",from:dates[0],to:dates[0]});
+assert.equal(anonymousClass.length,1,"student can download an enabled anonymous class report");
+assert.match(textContent(anonymousClass[0]),/Classmate names and individual marks are private/);
+assert.doesNotMatch(textContent(anonymousClass[0]),/Musa Example|Aisha Example/);
+verifyBranding(anonymousClass[0]);
+
+assert.match(html,/@page\{size:A4 portrait/,"PDF print uses A4 portrait");
+assert.match(html,/page-break-after:always/,"PDF report breaks between separate reports");
+assert.match(html,/Download my student report PDF/,"student can print/save a PDF report");
+assert.match(html,/function renderAssignedTeacherReports/,"assigned teachers have a report view");
+assert.match(academics,/if\(user\.role==="teacher"\) \{ filters\.push\("s\.teacher_id=\?"\)/,"teacher report queries are scoped to assigned students");
+console.log("Report checks passed: date-grouped reports, no ten-row pagination, owner-set pass threshold, class attendance statuses, student anonymous summary, centered logo, visible watermark, no signatures, teacher scope and PDF output.");

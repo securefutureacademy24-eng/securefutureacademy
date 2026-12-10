@@ -315,7 +315,7 @@ assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=Extra
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
-assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,profile:true,announcements:true},"teacher access defaults to attendance insights, test marks, profile completion and announcements");
+assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,results:true,profile:true,announcements:true},"teacher access defaults to attendance reports as well as attendance insights, test marks, profile completion and announcements");
 const helper={role:"helper",username:"helper.test"};
 const helperAccess=await call("access","GET",helper);
 assert.deepEqual(helperAccess.data.features,{attendance:true,tests:true,announcements:true},"helpers can work with any teacher's attendance and test marks unless the owner disables either role permission");
@@ -414,10 +414,10 @@ assert.equal(teacherDailySummary.data.dailyMarks[0].subjectName,subject.name,"da
 assert.equal(teacherDailySummary.data.dailyMarks[0].totalMarks,50,"daily summaries include subject totals");
 assert.equal((await call("tests?date="+date,"GET",teacher)).data.dailyMarks.length,1,"teachers cannot see other teachers' results for students outside their assigned roster");
 assert.equal((await call("tests?date="+date,"GET")).data.dailyMarks.length,2,"the owner can see all teachers' submitted subject marks for the date");
-const teacherFilteredReport=await call("tests/report?from="+date+"&to="+date+"&markedBy=teacher.two");
-assert.equal(teacherFilteredReport.data.rows.length,1,"owner can filter dated marks to a specific teacher");
-assert.ok(teacherFilteredReport.data.rows.every(row=>row.markedBy==="teacher.two"),"owner reports identify who last entered each mark");
-assert.equal((await call("tests/report?from="+date+"&to="+date+"&markedBy=t2%27%20OR%201%3D1--")).data.rows.length,0,"teacher report filters are bound parameters");
+const teacherScopedReport=await call("tests/report?from="+date+"&to="+date,"GET",teacher);
+assert.equal(teacherScopedReport.status,200,"assigned teacher can view and download test reports");
+assert.ok(teacherScopedReport.data.rows.every(row=>row.studentId!=="s2"),"teacher report results are restricted to assigned students");
+assert.equal((await call("tests/report?from="+date+"&to="+date+"&studentId=s2","GET",teacher)).status,403,"teacher cannot request another teacher's student's report");
 assert.equal((await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date,className:"9th",subjectId:subject.id,totalMarks:50,marks:[["s1",43],["s2",37]]})).status,403,"another teacher cannot overwrite the assigned main teacher's mark");
 db.sqlite.prepare("UPDATE sfa_portal_test_marks SET updated_by='teacher.two' WHERE student_id='s1'").run();
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher);
@@ -452,7 +452,8 @@ const ownerReport=await call("tests/report?from="+date+"&to="+date);
 assert.equal(ownerReport.status,200);
 assert.equal(ownerReport.data.rows.length,2,"owner report returns the saved subject marks");
 assert.equal(ownerReport.data.passPercent,50,"pass threshold has an owner-controlled default matching the supplied report project");
-assert.ok(ownerReport.data.showEditors&&new Set(ownerReport.data.rows.map(row=>row.markedBy)).has("teacher.two")&&new Set(ownerReport.data.rows.map(row=>row.markedBy)).has("teacher.one"),"owner report identifies each latest editor while the student report omits staff identity");
+assert.equal(ownerReport.data.showEditors,false,"test performance reports no longer show a last-marked-by column");
+assert.ok(ownerReport.data.rows.every(row=>!Object.hasOwn(row,"markedBy")),"owner report data omits last-marked-by fields");
 const helperTestRoster=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",helper);
 assert.equal(helperTestRoster.status,200,"a helper can open any eligible class and subject test roster");
 assert.equal(helperTestRoster.data.students.length,2);
@@ -471,7 +472,7 @@ assert.equal((await call("tests/report?from="+date+"&to="+date+"&studentId=s1"))
 const classReport=await call("tests/report?from="+date+"&to="+date+"&className=9th");
 assert.deepEqual(classReport.data.students.map(item=>item.id),["s1","s3","s2"],"whole-class reports include the full active class roster even when a student has no mark in the selected subject");
 assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=8%27%20OR%201%3D1--")).status,400,"report filters reject unapproved classes and stay parameterized");
-assert.equal((await call("tests/report?from="+date+"&to="+date,"GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teachers cannot access owner reports");
+assert.equal((await call("tests/report?from="+date+"&to="+date,"GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,200,"assigned teachers can access reports scoped to their students");
 saved=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",0,true]],correctionNote:"The student was absent for this test."});
 assert.equal(saved.status,200,"teacher can mark a subject-enrolled student absent");
 assert.equal(saved.data.requestPending,true,"changing a saved mark to absent requires owner approval");
@@ -814,7 +815,15 @@ try{
   assert.equal(stressStudentReport.status,200,"student results dashboard loads for a student in the large test session");
   assert.equal(stressStudentReport.data.rows.length,1,"student results stay scoped to the individual student in the large session");
   assert.equal(stressStudentReport.data.classSummary,null,"class comparison stays hidden until the owner enables it");
+  const stressAllTimeReport=await call("tests/report?allTime=1","GET",{role:"student",username:"student.stress",studentId:stressStudentIds[0]});
+  assert.equal(stressAllTimeReport.status,200,"all-time reports are not blocked by the ordinary ten-year range limit");
+  assert.equal(stressAllTimeReport.data.rows.length,1,"all-time student report stays scoped to their saved result");
   assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"student_class_results",enabled:true})).status,200,"owner can enable anonymized class result comparisons");
+  const anonymousClassReport=await call("tests/report?from="+stressDate+"&to="+stressDate+"&reportMode=class&className=11th","GET",{role:"student",username:"student.stress",studentId:stressStudentIds[0]});
+  assert.equal(anonymousClassReport.status,200,"a student can download an owner-enabled anonymous report for their own class");
+  assert.deepEqual(anonymousClassReport.data.rows,[],"anonymous class report never returns individual student marks");
+  assert.deepEqual(anonymousClassReport.data.students,[],"anonymous class report never returns classmates' names");
+  assert.equal(anonymousClassReport.data.classReportSummaries[0].participants,1000,"anonymous date report shows aggregate counts only after five participants");
   const comparedStudentReport=await call("tests/report?from="+stressDate+"&to="+stressDate,"GET",{role:"student",username:"student.stress",studentId:stressStudentIds[0]});
   assert.deepEqual(comparedStudentReport.data.rows.map(row=>row.studentId),[stressStudentIds[0]],"enabling class analytics never exposes named classmates' marks");
   assert.equal(comparedStudentReport.data.classSummary.participants,1000,"class comparison returns an anonymized count only after five or more participants");

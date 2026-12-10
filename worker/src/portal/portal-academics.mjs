@@ -10,7 +10,7 @@ const academicFail = (message, status) => { throw new AcademicError(message, sta
 const academicBind = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const academicJson = (value, status = 200) => Response.json(value, {status, headers:{"Cache-Control":"no-store"}});
 const owner = user => user.role === "owner";
-const roleFeatures = {teacher:["attendance","attendance_insights","tests","profile","announcements"],helper:["attendance","tests","announcements"],student:["results","learning","conversation","profile","announcements"]};
+const roleFeatures = {teacher:["attendance","attendance_insights","tests","results","profile","announcements"],helper:["attendance","tests","announcements"],student:["results","learning","conversation","profile","announcements"]};
 const validDate = value => {
   if (typeof value !== "string" || !/^20\d\d-\d\d-\d\d$/.test(value)) academicFail("Enter a valid test date.");
   const date = new Date(value + "T00:00:00Z");
@@ -127,6 +127,8 @@ INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('stud
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','attendance',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','attendance_insights',1,'system')
+  ON CONFLICT(role,tab_id) DO NOTHING;
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','results',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('helper','attendance',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
@@ -371,52 +373,88 @@ async function reviewCorrectionRequest(db,user,body){
 }
 
 async function getTestReport(db, url, user) {
-  if (!owner(user) && user.role !== "student") academicFail("Only the owner or signed-in student can view test-session reports.", 403);
-  if (user.role === "student" && !(await portalFeatureAllowed(db,user,"results"))) academicFail("The owner has disabled student results access.",403);
-  const from = validDate(url.searchParams.get("from") || "");
-  const to = validDate(url.searchParams.get("to") || "");
+  if (!owner(user) && !["student","teacher"].includes(user.role)) academicFail("This account cannot view test-session reports.", 403);
+  if (user.role !== "owner" && !(await portalFeatureAllowed(db,user,"results"))) academicFail("The owner has disabled results access for this account.",403);
+  const allTime=url.searchParams.get("allTime")==="1";
+  const from = allTime ? "2000-01-01" : validDate(url.searchParams.get("from") || "");
+  const to = allTime ? pakistanToday() : validDate(url.searchParams.get("to") || "");
   if (from > to) academicFail("The start date must be on or before the end date.");
   const span = (Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000;
-  if (span > 3660) academicFail("Choose a date range of ten years or less.");
+  if (!allTime && span > 3660) academicFail("Choose a date range of ten years or less.");
   const className = url.searchParams.get("className") || "";
+  const studentClassReport=user.role==="student"&&url.searchParams.get("reportMode")==="class";
   const requestedStudent = url.searchParams.get("studentId") || "";
   if (user.role === "student" && requestedStudent && requestedStudent !== user.studentId) academicFail("You can only view your own marks.",403);
-  const studentId = user.role === "student" ? user.studentId : requestedStudent;
+  const studentId = user.role === "student"&&!studentClassReport ? user.studentId : requestedStudent;
   const subjectId = url.searchParams.get("subjectId") || "";
-  const markedBy = owner(user) ? (url.searchParams.get("markedBy") || "") : "";
   if (className && !eligibleClasses.includes(className)) academicFail("Choose an eligible test-session class.");
-  if (studentId.length > 160 || subjectId.length > 160 || markedBy.length > 80) academicFail("The report filter is invalid.");
+  if (studentId.length > 160 || subjectId.length > 160) academicFail("The report filter is invalid.");
+  if(studentClassReport){
+    const own=await academicBind(db,"SELECT class_name AS className FROM sfa_students WHERE id=? AND active=1",user.studentId).first();
+    if(!own?.className||!eligibleClasses.includes(own.className)||className!==own.className)academicFail("You can only request the anonymous report for your own class.",403);
+    if(!(await policyEnabled(db,"student_class_results",false)))academicFail("The owner has not enabled anonymous class result reports.",403);
+  }
+  const teacherClass=className&&user.role==="teacher"?await academicBind(db,"SELECT 1 FROM sfa_students WHERE active=1 AND class_name=? COLLATE NOCASE AND teacher_id=? LIMIT 1",className,user.teacherId).first():null;
+  if(user.role==="teacher"&&className&&!teacherClass)academicFail("Choose a class containing your assigned students.",403);
+  if(user.role==="teacher"&&studentId){
+    const assigned=await academicBind(db,"SELECT 1 FROM sfa_students WHERE id=? AND active=1 AND teacher_id=?",studentId,user.teacherId).first();
+    if(!assigned)academicFail("You can only view reports for your assigned students.",403);
+  }
 
   const filters = ["t.test_date BETWEEN ? AND ?"];
   const values = [from, to];
   if (className) { filters.push("t.class_name=? COLLATE NOCASE"); values.push(className); }
   if (studentId) { filters.push("m.student_id=?"); values.push(studentId); }
   if (subjectId) { filters.push("t.subject_id=?"); values.push(subjectId); }
-  if (markedBy) { filters.push("m.updated_by=?"); values.push(markedBy); }
+  if(user.role==="teacher") { filters.push("s.teacher_id=?"); values.push(user.teacherId); }
   const result = await academicBind(db, `SELECT t.id AS testId,t.test_date AS date,t.class_name AS className,
     t.total_marks AS totalMarks,t.subject_id AS subjectId,p.name AS subjectName,
     m.student_id AS studentId,s.name AS studentName,m.obtained AS obtained,
-    CASE WHEN absent.student_id IS NULL THEN 0 ELSE 1 END AS absent,
-    CASE WHEN editor.role='teacher' THEN editor.name ELSE m.updated_by END AS markedBy
+    CASE WHEN absent.student_id IS NULL THEN 0 ELSE 1 END AS absent
     FROM sfa_portal_tests t JOIN sfa_portal_subjects p ON p.id=t.subject_id
     JOIN sfa_portal_test_marks m ON m.test_id=t.id JOIN sfa_students s ON s.id=m.student_id
     LEFT JOIN sfa_portal_test_absences absent ON absent.test_id=m.test_id AND absent.student_id=m.student_id
-    LEFT JOIN sfa_portal_users editor ON editor.username=m.updated_by AND editor.role='teacher'
     WHERE ${filters.join(" AND ")}
     ORDER BY t.test_date DESC,t.class_name COLLATE NOCASE,p.name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 10001`, ...values).all();
   if (result.results.length > 10000) academicFail("This report has more than 10,000 mark rows. Narrow the date range or select a class or student.", 413);
-  const students = className&&owner(user)
-    ? (await academicBind(db,"SELECT id,name,class_name AS className FROM sfa_students WHERE active=1 AND class_name=? COLLATE NOCASE ORDER BY name COLLATE NOCASE",className).all()).results
+  const students = studentClassReport?[]:className&&(owner(user)||user.role==="teacher")
+    ? (await academicBind(db,`SELECT id,name,class_name AS className FROM sfa_students WHERE active=1 AND class_name=? COLLATE NOCASE ${user.role==="teacher"?"AND teacher_id=?":""} ORDER BY name COLLATE NOCASE`,...(user.role==="teacher"?[className,user.teacherId]:[className])).all()).results
     : [...new Map(result.results.map(row => [row.studentId, {id:row.studentId,name:row.studentName,className:row.className}])).values()]
       .sort((a,b)=>a.className.localeCompare(b.className)||a.name.localeCompare(b.name));
   const tests = [...new Map(result.results.map(row => [row.testId, {id:row.testId,date:row.date,className:row.className,
     subjectId:row.subjectId,subjectName:row.subjectName,totalMarks:Number(row.totalMarks)}])).values()]
     .sort((a,b)=>a.date.localeCompare(b.date)||a.subjectName.localeCompare(b.subjectName));
+  let attendance=[];
+  if(className&&(owner(user)||user.role==="teacher"||studentClassReport)&&tests.length){
+    attendance=(await academicBind(db,`SELECT s.id AS studentId,sub.day AS date,
+      MAX(CASE json_extract(mark.value,'$[1]') WHEN 'A' THEN 3 WHEN 'L' THEN 2 WHEN 'P' THEN 1 ELSE 0 END) AS statusCode
+      FROM sfa_students s JOIN sfa_submissions sub ON sub.day BETWEEN ? AND ?
+      JOIN json_each(sub.marks_json) mark ON json_extract(mark.value,'$[0]')=s.id
+      WHERE s.active=1 AND s.class_name=? COLLATE NOCASE ${user.role==="teacher"?"AND s.teacher_id=? AND sub.teacher_id=?":""}
+      GROUP BY s.id,sub.day HAVING statusCode>0 LIMIT 20001`,...(user.role==="teacher"?[from,to,className,user.teacherId,user.teacherId]:[from,to,className])).all()).results
+      .filter(row=>tests.some(test=>test.date===row.date))
+      .map(row=>({studentId:row.studentId,date:row.date,status:Number(row.statusCode)===3?"Absent":Number(row.statusCode)===2?"Leave":"Present"}));
+    if(attendance.length>20000)academicFail("This class report has too many attendance statuses. Narrow the date range.",413);
+  }
   const subjects=user.role==="student"
     ? (await academicBind(db,`SELECT DISTINCT p.id,p.name,p.active FROM sfa_portal_subjects p
-        JOIN sfa_portal_student_subjects ss ON ss.subject_id=p.id WHERE ss.student_id=? ORDER BY p.name COLLATE NOCASE`,studentId).all()).results
+        JOIN sfa_portal_student_subjects ss ON ss.subject_id=p.id WHERE ss.student_id=? ORDER BY p.name COLLATE NOCASE`,user.studentId).all()).results
     : (await academicBind(db,"SELECT id,name,active FROM sfa_portal_subjects ORDER BY name COLLATE NOCASE").all()).results;
   const setting=await academicBind(db,"SELECT setting_value FROM sfa_portal_academic_settings WHERE setting_key='pass_percent'").first();
+  const passPercent=Number(setting?.setting_value||50);
+  const classReportSummaries=studentClassReport?tests.map(test=>{
+    const entries=result.results.filter(row=>row.testId===test.id),participants=new Set(entries.map(row=>row.studentId)).size;
+    if(participants<5)return null;
+    const scored=entries.filter(row=>!row.absent&&Number(row.totalMarks)>0);
+    return {id:test.id,date:test.date,subjectName:test.subjectName,totalMarks:test.totalMarks,participants,
+      averagePercent:scored.length?Number((scored.reduce((sum,row)=>sum+Number(row.obtained)/Number(row.totalMarks)*100,0)/scored.length).toFixed(1)):null,
+      passed:scored.filter(row=>Number(row.obtained)/Number(row.totalMarks)*100>=passPercent).length,
+      belowThreshold:scored.filter(row=>Number(row.obtained)/Number(row.totalMarks)*100<passPercent).length,
+      absent:entries.filter(row=>row.absent).length};
+  }).filter(Boolean):[];
+  const classAttendanceSummary=studentClassReport?Object.values(attendance.reduce((groups,row)=>{
+    const item=groups[row.date]||{date:row.date,absent:0,leave:0,present:0};item[row.status.toLocaleLowerCase()]++;groups[row.date]=item;return groups;
+  },{})).filter(item=>item.absent+item.leave+item.present>=5):[];
   let classSummary=null;
   if(user.role==="student"&&await policyEnabled(db,"student_class_results",false)){
     const own=await academicBind(db,"SELECT class_name AS className FROM sfa_students WHERE id=? AND active=1",studentId).first();
@@ -436,11 +474,9 @@ async function getTestReport(db, url, user) {
         averagePercent:aggregate.averagePercent===null?null:Number(aggregate.averagePercent),passRate:aggregate.passRate===null?null:Number(aggregate.passRate)};
     }
   }
-  const rows=result.results.map(row=>{
-    const {markedBy:editorName,...publicRow}=row;
-    return {...publicRow,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained),absent:Boolean(row.absent),...(owner(user)?{markedBy:editorName}: {})};
-  });
-  return {rows,students,tests,subjects,passPercent:Number(setting?.setting_value||50),showEditors:owner(user),classSummary};
+  const rows=result.results.map(row=>({...row,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained),absent:Boolean(row.absent)}));
+  return {rows:studentClassReport?[]:rows,students,tests:studentClassReport?[]:tests,attendance:studentClassReport?[]:attendance,
+    classReportSummaries,classAttendanceSummary,subjects,passPercent,showEditors:false,classSummary};
 }
 
 async function saveTest(db,user,body) {
