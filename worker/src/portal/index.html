@@ -128,16 +128,38 @@
     td:first-child{font-weight:590}
     .empty{color:var(--muted);padding:1rem}
     .class-card{padding:0}
+    .learning-banner{position:relative;overflow:hidden;margin:0 0 1.15rem;padding:1.4rem clamp(1rem,4vw,2.4rem);min-height:8rem;display:flex;align-items:flex-end;justify-content:flex-end;color:#fff;background:linear-gradient(112deg,#522177,#702e91 58%,#853ca0);box-shadow:0 12px 28px #4f216622}
+    .learning-banner::after{content:"";position:absolute;inset:auto -5% -55% 42%;height:9rem;border:1px solid #ffffff22;border-radius:50%;transform:rotate(-12deg);pointer-events:none}
+    .learning-banner-inner{position:relative;z-index:1;width:min(100%,78rem);margin:0 auto;text-align:right}
+    .learning-banner h1{margin:0;color:#fff;font-size:clamp(1.55rem,3vw,2.55rem);line-height:1.15}
+    .learning-breadcrumbs{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:.3rem .55rem;margin-top:.8rem;color:#f2e9f8;font-size:.9rem}
+    .learning-breadcrumbs button{border:0;background:none;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:.12rem;cursor:pointer}
+    .learning-breadcrumbs button:hover{color:#fff}
+    .learning-home-grid{position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),13.2rem));justify-content:center;gap:1.05rem;padding:.45rem clamp(.55rem,3vw,1.4rem) 1rem;margin:.2rem 0 1rem;background:linear-gradient(to bottom,#692989 0 1.8rem,#fff 1.8rem calc(100% - .45rem),#692989 calc(100% - .45rem) 100%);}
+    .learning-home-grid::before{content:"";position:absolute;inset:1.8rem 0 .45rem;background:#fff;z-index:-1}
     .learning-category-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));gap:.8rem}
-    .learning-category-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;gap:.45rem;align-items:flex-start;text-align:left;width:100%;min-height:9rem;padding:1.1rem;background:radial-gradient(circle at 100% 0,#e2edfb 0,transparent 43%),linear-gradient(145deg,#fff,#f4f8fc);border:1px solid #d6e2ef;border-radius:16px;color:var(--ink);box-shadow:var(--shadow);transition:transform .2s var(--ease),border-color .2s ease,box-shadow .2s ease}
-    .learning-category-card:hover{transform:translateY(-3px);border-color:#9db5dd;box-shadow:var(--shadow-raised)}
-    .learning-category-card strong{font-size:1.08rem;color:var(--accent-dark)}
-    .learning-category-card span{color:var(--muted);font-size:.9rem}
-    .learning-resource-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:.5rem;min-height:9rem;padding:1.1rem;background:radial-gradient(circle at 100% 0,#e5f4f1 0,transparent 42%),linear-gradient(145deg,#fff,#fbfcfe);border:1px solid #d6e2ef;border-radius:16px;color:var(--ink);text-decoration:none;box-shadow:var(--shadow);transition:transform .2s var(--ease),border-color .2s ease,box-shadow .2s ease}
-    .learning-resource-card:hover{transform:translateY(-3px);border-color:#84b8b3;box-shadow:var(--shadow-raised)}
-    .learning-resource-card strong{font-size:1.04rem;color:var(--accent-dark)}
-    .learning-resource-card span{color:var(--muted);font-size:.87rem}
-    .learning-resource-card .resource-open{color:var(--accent);font-weight:700}
+    .learning-category-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;gap:.6rem;align-items:center;justify-content:center;text-align:center;width:100%;min-height:11.5rem;padding:1rem;background:#fff;border:1px solid #eee8f2;border-radius:18px;color:var(--ink);box-shadow:0 10px 22px #20152916;transition:transform .2s var(--ease),border-color .2s ease,box-shadow .2s ease}
+    .learning-category-card:hover{transform:translateY(-3px);border-color:#bb9acb;box-shadow:0 15px 30px #20152920}
+    .learning-home-grid .learning-category-card{min-height:11.5rem;margin:.05rem 0 0}
+    .learning-category-card strong{font-size:1.05rem;line-height:1.35;color:#251b2d}
+    .learning-category-card span{color:var(--muted);font-size:.84rem}
+    .learning-category-icon{display:grid;place-items:center;width:3.6rem;height:3.6rem;color:#6b2a88}
+    .learning-category-icon svg{width:3.25rem;height:3.25rem;stroke-width:2.6}
+    .learning-content-panel{background:#fff;border:1px solid #e8e2ec;border-radius:0 0 18px 18px;padding:clamp(.8rem,3vw,1.65rem);box-shadow:var(--shadow)}
+    .learning-chapter-list{display:grid;gap:.85rem}
+    .learning-chapter{border:1px solid #e7e3e9;border-left:3px solid #762d95;background:#fff}
+    .learning-chapter summary{cursor:pointer;list-style:none;padding:.9rem 1rem;font-size:1.05rem;font-weight:720;color:#34303a;display:flex;justify-content:space-between;align-items:center;gap:.7rem}
+    .learning-chapter summary::-webkit-details-marker{display:none}
+    .learning-chapter summary::after{content:"⌄";font-size:1.25rem;line-height:1;transition:transform .2s ease}
+    .learning-chapter[open] summary::after{transform:rotate(180deg)}
+    .learning-chapter-links{margin:.1rem 0 1rem;padding:0 1rem 0 2.4rem;display:grid;gap:.35rem}
+    .learning-chapter-links a{width:fit-content;color:#6b2a88;text-underline-offset:3px}
+    .learning-material-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr));gap:.75rem;margin-top:1rem}
+    .learning-resource-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:.5rem;min-height:8rem;padding:1rem;background:linear-gradient(145deg,#fff,#faf7fc);border:1px solid #e7e0eb;border-radius:14px;color:var(--ink);text-decoration:none;box-shadow:0 6px 16px #2015290d;transition:transform .2s var(--ease),border-color .2s ease,box-shadow .2s ease}
+    .learning-resource-card:hover{transform:translateY(-2px);border-color:#ba9aca;box-shadow:var(--shadow-raised)}
+    .learning-resource-card strong{font-size:1rem;color:#542273}
+    .learning-resource-card span{color:var(--muted);font-size:.84rem}
+    .learning-resource-card .resource-open{color:#6b2a88;font-weight:700}
     .learning-class-access{border:1px solid #d6e2ef;border-radius:12px;padding:.7rem .85rem;background:linear-gradient(145deg,#fff,#f6f9fd)}
     .learning-class-access summary{cursor:pointer;font-weight:700;color:var(--accent-dark)}
     .learning-class-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem .7rem;padding-top:.55rem}
@@ -265,6 +287,9 @@
       .permission-role-card .permission-cell .button{min-height:2.55rem}
       .learning-category-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr));gap:.65rem}
       .learning-category-card,.learning-resource-card{min-height:8rem;padding:.9rem;border-radius:14px}
+      .learning-banner{min-height:6.5rem;padding:.95rem 1rem}
+      .learning-banner h1{font-size:clamp(1.35rem,5vw,1.9rem)}
+      .learning-content-panel{padding:.9rem}
     }
     @media(max-width:24rem){
       .workspace{padding-inline:.8rem}
@@ -349,6 +374,12 @@
       .learning-category-card,.learning-resource-card{min-height:6.2rem;padding:.68rem;border-radius:11px}
       .learning-category-card strong,.learning-resource-card strong{font-size:.92rem}
       .learning-category-card span,.learning-resource-card span{font-size:.78rem}
+      .learning-home-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;padding:.32rem .45rem .8rem}
+      .learning-home-grid .learning-category-card{min-height:8.4rem;padding:.6rem .3rem;border-radius:12px}
+      .learning-category-icon{width:2.7rem;height:2.7rem}
+      .learning-category-icon svg{width:2.5rem;height:2.5rem}
+      .learning-chapter summary{padding:.72rem;font-size:.94rem}
+      .learning-chapter-links{padding-left:1.7rem}
       .site-footer{font-size:.76rem;line-height:1.4}
     }
     @media(max-width:24rem){
@@ -533,6 +564,11 @@
       reports:'<path d="M7 3h8l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm8 0v5h5M8 13h8m-8 4h8"/>',
       messages:'<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-4-.9L3 21l1.6-4.3a8.5 8.5 0 1 1 16.4-5.2Z"/>',
       learning:'<path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H12v17H5.5A2.5 2.5 0 0 0 3 22V5.5Zm18 0A2.5 2.5 0 0 0 18.5 3H12v17h6.5A2.5 2.5 0 0 1 21 22V5.5Z"/>',
+      learningNote:'<path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm7 0v6h5M9 13h7m-7 4h7"/>',
+      learningBooks:'<path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H12v18H5.5A2.5 2.5 0 0 0 3 23V5.5Zm18 0A2.5 2.5 0 0 0 18.5 3H12v18h6.5A2.5 2.5 0 0 1 21 23V5.5Z"/>',
+      learningSyllabus:'<path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+      learningPapers:'<path d="M9 4V3a3 3 0 0 1 6 0v1m-8 0h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm1 6h8m-8 4h8m-8 4h5"/>',
+      learningScheme:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="8.5" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4m-2 3.5v4"/>',
       controls:'<path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/>',
       finance:'<path d="M3 6h18v14H3zM3 10h18m-13 5h4M7 3h10"/>',
       owner:'<path d="M12 3 4 7v5c0 5 3.5 8 8 10 4.5-2 8-5 8-10V7l-8-4Zm-3 9 2 2 4-4"/>',
@@ -1738,6 +1774,16 @@
         if(isOwner()){main.append(await renderLearningAdmin(status));return;}
         const data=await request("/learning");
         if(!data.tabs.length){main.append(make("div",{class:"card empty"},"No learning materials are available for your class yet."));return;}
+        const iconForTitle=title=>{
+          const name=String(title||"").toLowerCase();
+          if(/note/.test(name))return "learningNote";
+          if(/book|textbook/.test(name))return "learningBooks";
+          if(/syllabus|scheme|pairing/.test(name))return /scheme|pairing/.test(name)?"learningScheme":"learningSyllabus";
+          if(/paper|past paper|guess/.test(name))return "learningPapers";
+          if(/subject|chapter/.test(name))return "learningSyllabus";
+          return "learning";
+        };
+        const resourceLink=item=>make("a",{href:item.url||item.fileUrl||"#",target:"_blank",rel:"noopener noreferrer"},item.title);
         const showCategory=categoryId=>{
           const category=categoryId?data.tabs.find(tab=>tab.id===categoryId):null;
           if(categoryId&&!category){showNote(status,"That learning category is unavailable.","error");return;}
@@ -1745,14 +1791,34 @@
           const resources=data.items.filter(item=>item.tabId===categoryId);
           const crumb=[];let current=category;
           while(current){crumb.unshift(current);current=data.tabs.find(tab=>tab.id===current.parentId)||null;}
-          const nav=category?make("div",{class:"actions"},button("Back","small",()=>showCategory(category.parentId||null)),...crumb.map((tab,index)=>button(tab.title,"small",()=>showCategory(index===crumb.length-1?tab.id:crumb[index+1].id)))):null;
-          const cards=[...children.map(tab=>{
+          const crumbs=[make("button",{type:"button",onclick:()=>showCategory(null)},"Home")];
+          crumb.forEach((tab,index)=>{crumbs.push(make("span",{"aria-hidden":"true"},"/"));crumbs.push(make("button",{type:"button",onclick:()=>showCategory(tab.id)},tab.title));});
+          const banner=make("section",{class:"learning-banner"},make("div",{class:"learning-banner-inner"},make("h1",{},category?category.title:"Learning materials"),
+            make("nav",{class:"learning-breadcrumbs","aria-label":"Learning materials breadcrumb"},...crumbs)));
+          const cards=children.map(tab=>{
             const count=data.tabs.filter(child=>child.parentId===tab.id).length+data.items.filter(item=>item.tabId===tab.id).length;
-            return make("button",{class:"learning-category-card",onclick:()=>showCategory(tab.id)},make("strong",{},tab.title),make("span",{},count+" subject or material card"+(count===1?"":"s")),make("span",{},"Open →"));
-          }),
-            ...resources.map(item=>make("a",{class:"learning-resource-card",href:item.url||item.fileUrl||"#",target:"_blank",rel:"noopener noreferrer"},make("strong",{},item.title),item.description&&make("span",{},item.description),make("span",{class:"resource-open"},"Open material →")))];
-          const heading=category?header(category.title,"Choose a subject or open its linked material."):header("Learning materials","Choose a category, then choose a subject or book.");
-          main.replaceChildren(heading,status,...(nav?[nav]:[]),cards.length?make("div",{class:"learning-category-grid"},cards):make("div",{class:"card empty"},"No cards are available here yet."));
+            return make("button",{class:"learning-category-card",onclick:()=>showCategory(tab.id)},
+              make("span",{class:"learning-category-icon"},iconNode(iconForTitle(tab.title))),make("strong",{},tab.title),
+              make("span",{},count?"Browse "+count+" section"+(count===1?"":"s"):"Open resources"));
+          });
+          const chapterMode=children.length>0&&children.every(tab=>!data.tabs.some(child=>child.parentId===tab.id)&&data.items.some(item=>item.tabId===tab.id));
+          const chapterSections=chapterMode?children.map((tab,index)=>{
+            const links=data.items.filter(item=>item.tabId===tab.id);
+            return make("details",{class:"learning-chapter",...(index===0?{open:true}:{})},make("summary",{},tab.title),
+              make("ul",{class:"learning-chapter-links"},...links.map(item=>make("li",{},resourceLink(item)))));
+          }):[];
+          const linkedCards=resources.map(item=>make("a",{class:"learning-resource-card",href:item.url||item.fileUrl||"#",target:"_blank",rel:"noopener noreferrer"},
+            make("strong",{},item.title),item.description&&make("span",{},item.description),make("span",{class:"resource-open"},"Open material →")));
+          if(!category){
+            main.replaceChildren(banner,status,cards.length?make("div",{class:"learning-home-grid"},cards):make("div",{class:"card empty"},"No learning categories are available yet."));
+            return;
+          }
+          const content=make("section",{class:"learning-content-panel"});
+          if(chapterSections.length)content.append(make("div",{class:"learning-chapter-list"},...chapterSections));
+          else if(cards.length)content.append(make("div",{class:"learning-category-grid"},...cards));
+          if(linkedCards.length)content.append(make("div",{class:"learning-material-grid"},...linkedCards));
+          if(!chapterSections.length&&!cards.length&&!linkedCards.length)content.append(make("div",{class:"empty"},"No chapters or linked materials are available here yet."));
+          main.replaceChildren(banner,status,content);
         };
         showCategory(null);
       }catch(error){showNote(status,error.message,"error");}
