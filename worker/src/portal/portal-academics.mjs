@@ -75,6 +75,14 @@ CREATE TABLE IF NOT EXISTS sfa_portal_tests (
   completed_at TEXT,
   UNIQUE(test_date,class_name,subject_id)
 );
+CREATE TABLE IF NOT EXISTS sfa_portal_test_submissions (
+  id TEXT PRIMARY KEY, test_id TEXT NOT NULL REFERENCES sfa_portal_tests(id) ON DELETE CASCADE,
+  submitted_by TEXT NOT NULL, submitted_name TEXT NOT NULL, submitted_teacher_id TEXT,
+  submitted_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'live' CHECK(source IN ('live','legacy')),
+  entries_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sfa_portal_test_submissions_by_date ON sfa_portal_test_submissions(submitted_at,test_id);
+CREATE INDEX IF NOT EXISTS sfa_portal_test_submissions_by_teacher ON sfa_portal_test_submissions(submitted_teacher_id,submitted_at,test_id);
 CREATE TABLE IF NOT EXISTS sfa_portal_test_marks (
   test_id TEXT NOT NULL REFERENCES sfa_portal_tests(id) ON DELETE CASCADE,
   student_id TEXT NOT NULL REFERENCES sfa_students(id), obtained REAL NOT NULL CHECK(obtained >= 0),
@@ -335,6 +343,65 @@ async function getTests(db, url, user) {
   return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks,complete},marks,absences,lockedStudents,dailyMarks,audit,auditOffset:auditOffsetRaw,auditHasMore,pendingCorrection,canEdit:editAllowed&&!pendingCorrection&&await permitted(db,user)};
 }
 
+async function getOwnerTestReview(db,url,user){
+  if(!owner(user))academicFail("Only the owner can review all test-mark lists.",403);
+  const date=validDate(url.searchParams.get("date")||"");
+  const eligible=await getTestSessionClasses(db);
+  const selectedClasses=url.searchParams.getAll("className").filter(Boolean);
+  if(selectedClasses.length>40||selectedClasses.some(name=>!eligible.includes(name)))academicFail("Choose valid test-session classes.");
+  const teacherId=url.searchParams.get("teacherId")||"";
+  if(teacherId&&!(await academicBind(db,"SELECT id FROM sfa_teachers WHERE id=?",teacherId).first()))academicFail("Choose an existing teacher.");
+  if(teacherId){
+    const params=[teacherId,date,...selectedClasses];
+    const classFilter=selectedClasses.length?` AND t.class_name IN (${selectedClasses.map(()=>"?").join(",")})`:"";
+    const rows=await academicBind(db,`SELECT sub.id,sub.test_id AS testId,sub.submitted_name AS submittedBy,
+      sub.submitted_at AS submittedAt,sub.entries_json AS entriesJson,sub.source,
+      t.test_date AS date,t.class_name AS className,t.subject_id AS subjectId,p.name AS subjectName,
+      t.total_marks AS totalMarks
+      FROM sfa_portal_test_submissions sub JOIN sfa_portal_tests t ON t.id=sub.test_id
+      JOIN sfa_portal_subjects p ON p.id=t.subject_id
+      WHERE sub.submitted_teacher_id=? AND t.test_date=?${classFilter}
+      ORDER BY sub.submitted_at DESC,t.class_name COLLATE NOCASE,p.name COLLATE NOCASE LIMIT 1001`,...params).all();
+    if(rows.results.length>1000)academicFail("More than 1,000 teacher test lists match. Select one or more classes.",413);
+    const latest=new Map();
+    for(const row of rows.results){
+      if(latest.has(row.testId))continue;
+      let entries=[];try{entries=JSON.parse(row.entriesJson)||[];}catch{}
+      latest.set(row.testId,{id:row.id,testId:row.testId,date:row.date,className:row.className,subjectId:row.subjectId,
+        subjectName:row.subjectName,totalMarks:Number(row.totalMarks),submittedBy:row.submittedBy,submittedAt:row.submittedAt,
+        historicalSnapshot:row.source==="legacy",entries});
+    }
+    return {mode:"teacher",date,classes:eligible,lists:[...latest.values()]};
+  }
+  const params=[date,...selectedClasses];
+  const classFilter=selectedClasses.length?` AND t.class_name IN (${selectedClasses.map(()=>"?").join(",")})`:"";
+  const rows=await academicBind(db,`SELECT t.id AS testId,t.test_date AS date,t.class_name AS className,t.subject_id AS subjectId,
+    p.name AS subjectName,t.total_marks AS totalMarks,t.created_by AS listCreatedBy,t.updated_at AS listUpdatedAt,
+    s.id AS studentId,s.name AS studentName,s.teacher_id AS assignedTeacherId,
+    m.obtained,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,
+    COALESCE(a.marked_by,m.updated_by) AS enteredBy,
+    COALESCE(a.updated_at,m.updated_at) AS enteredAt,
+    COALESCE(entry_user.name,COALESCE(a.marked_by,m.updated_by)) AS enteredByName,
+    COALESCE(latest.submitted_name,t.created_by) AS lastListSubmittedBy,
+    COALESCE(latest.submitted_at,t.updated_at) AS lastListSubmittedAt,latest.source AS latestSource,
+    CASE WHEN latest.id IS NULL THEN 1 ELSE 0 END AS legacyList
+    FROM sfa_portal_tests t JOIN sfa_portal_subjects p ON p.id=t.subject_id
+    JOIN sfa_students s ON ((s.active=1 AND s.class_name=t.class_name COLLATE NOCASE AND EXISTS(
+      SELECT 1 FROM sfa_portal_student_subjects ss WHERE ss.student_id=s.id AND ss.subject_id=t.subject_id)) OR EXISTS(
+      SELECT 1 FROM sfa_portal_test_marks saved WHERE saved.test_id=t.id AND saved.student_id=s.id))
+    LEFT JOIN sfa_portal_test_marks m ON m.test_id=t.id AND m.student_id=s.id
+    LEFT JOIN sfa_portal_test_absences a ON a.test_id=t.id AND a.student_id=s.id
+    LEFT JOIN sfa_portal_users entry_user ON entry_user.username=COALESCE(a.marked_by,m.updated_by)
+    LEFT JOIN sfa_portal_test_submissions latest ON latest.id=(SELECT newest.id FROM sfa_portal_test_submissions newest
+      WHERE newest.test_id=t.id ORDER BY newest.submitted_at DESC LIMIT 1)
+    WHERE t.test_date=?${classFilter}
+    ORDER BY t.class_name COLLATE NOCASE,p.name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 5001`,...params).all();
+  if(rows.results.length>5000)academicFail("More than 5,000 student-subject rows match. Select one or more classes.",413);
+  return {mode:"class",date,classes:eligible,records:rows.results.map(row=>({...row,totalMarks:Number(row.totalMarks),
+    obtained:row.obtained==null?null:Number(row.obtained),absent:Boolean(row.absent),status:row.absent?"absent":row.obtained==null?"blank":"marks",
+    legacyList:row.latestSource==="legacy"||Boolean(row.legacyList)}))};
+}
+
 async function listCorrectionRequests(db,url,user){
   const mine=url.searchParams.get("mine")==="1";
   if(mine&&user.role!=="teacher")academicFail("Only a teacher can view their own correction history.",403);
@@ -369,9 +436,10 @@ async function reviewCorrectionRequest(db,user,body){
   let data;try{data=JSON.parse(request.changes_json)||{};}catch{data={};}
   const changes=Array.isArray(data.changes)?data.changes:[],initialEntries=Array.isArray(data.initialEntries)?data.initialEntries:[];
   let stale=!test||Number(test.totalMarks)!==Number(request.old_total);
-  const priorRows=await academicBind(db,`SELECT m.student_id AS studentId,m.obtained,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent
+  const priorRows=await academicBind(db,`SELECT m.student_id AS studentId,m.obtained,m.updated_by AS enteredBy,m.updated_at AS enteredAt,
+      CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,a.marked_by AS absentBy,a.updated_at AS absentAt
     FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`,request.test_id).all();
-  const priorMap=new Map(priorRows.results.map(row=>[row.studentId,{obtained:Number(row.obtained),absent:Boolean(row.absent)}]));
+  const priorMap=new Map(priorRows.results.map(row=>[row.studentId,{obtained:Number(row.obtained),absent:Boolean(row.absent),enteredBy:row.enteredBy,enteredAt:row.enteredAt,absentBy:row.absentBy,absentAt:row.absentAt}]));
   for(const change of changes){const prior=priorMap.get(change.studentId);if(!prior||prior.obtained!==Number(change.oldObtained)||prior.absent!==Boolean(change.oldAbsent))stale=true;}
   const enrolled=await testRoster(db,request.class_name,request.subject_id),enrolledIds=new Set(enrolled.map(student=>student.id));
   for(const entry of initialEntries)if(priorMap.has(entry.studentId)||!enrolledIds.has(entry.studentId))stale=true;
@@ -409,6 +477,19 @@ async function reviewCorrectionRequest(db,user,body){
     }
   }
   statements.push(academicBind(db,"UPDATE sfa_portal_test_correction_requests SET status='approved',reviewed_by=?,reviewed_at=?,review_note=? WHERE id=? AND status='pending'",reviewer,now,reviewNote,id));
+  const approvedMap=new Map(priorMap);
+  for(const change of changes)approvedMap.set(change.studentId,{obtained:Number(change.newObtained),absent:Boolean(change.newAbsent),enteredBy:entryAuthor,enteredAt:now,absentBy:change.newAbsent?entryAuthor:null,absentAt:change.newAbsent?now:null});
+  for(const entry of initialEntries)approvedMap.set(entry.studentId,{obtained:Number(entry.obtained),absent:Boolean(entry.absent),enteredBy:entryAuthor,enteredAt:now,absentBy:entry.absent?entryAuthor:null,absentAt:entry.absent?now:null});
+  const approvalEntries=enrolled.map(student=>{
+    const entry=approvedMap.get(student.id);
+    if(!entry)return {studentId:student.id,studentName:student.name,status:"blank",obtained:null,enteredBy:null,enteredAt:null};
+    const absent=Boolean(entry.absent);
+    return {studentId:student.id,studentName:student.name,status:absent?"absent":"marks",obtained:absent?null:Number(entry.obtained),
+      enteredBy:absent?entry.absentBy:entry.enteredBy,enteredAt:absent?entry.absentAt:entry.enteredAt};
+  });
+  const requester=await academicBind(db,"SELECT teacher_id FROM sfa_portal_users WHERE username=? AND role='teacher'",request.requester_username).first();
+  statements.push(academicBind(db,`INSERT INTO sfa_portal_test_submissions(id,test_id,submitted_by,submitted_name,submitted_teacher_id,submitted_at,source,entries_json)
+    VALUES(?,?,?,?,?,?,'live',?)`,"test-submission-"+crypto.randomUUID(),request.test_id,entryAuthor,request.requester_name,requester?.teacher_id||null,now,JSON.stringify(approvalEntries)));
   await db.batch(statements);
   return {reviewed:true,status:"approved",requestId:id};
 }
@@ -537,9 +618,9 @@ async function saveTest(db,user,body) {
   if(!Array.isArray(body.marks)||body.marks.length>students.length) academicFail("The marks list is invalid. Reload and try again.");
   const previousTest=await academicBind(db,"SELECT id,created_by,total_marks,completed_at FROM sfa_portal_tests WHERE test_date=? AND class_name=? COLLATE NOCASE AND subject_id=?",testDate,className,subject.id).first();
   const testId=previousTest?.id||"test-"+crypto.randomUUID();
-  const oldRows=previousTest?await academicBind(db,`SELECT m.student_id,m.obtained,m.updated_by,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,a.marked_by
+  const oldRows=previousTest?await academicBind(db,`SELECT m.student_id,m.obtained,m.updated_by,m.updated_at,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,a.marked_by,a.updated_at AS absence_updated_at
     FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`,testId).all():{results:[]};
-  const oldMap=new Map(oldRows.results.map(row=>[row.student_id,{obtained:Number(row.obtained),absent:Boolean(row.absent),updatedBy:row.updated_by,markedBy:row.marked_by}]));
+  const oldMap=new Map(oldRows.results.map(row=>[row.student_id,{obtained:Number(row.obtained),absent:Boolean(row.absent),updatedBy:row.updated_by,updatedAt:row.updated_at,markedBy:row.marked_by,absenceUpdatedAt:row.absence_updated_at}]));
   if(previousTest&&Number(previousTest.total_marks)!==total&&[...oldMap.values()].some(row=>!row.absent&&row.obtained>total))academicFail("Maximum marks cannot be lower than a student's already saved obtained marks.");
   const attendanceAbsent=await attendanceAbsencesForTest(db,testDate,className,subject.id);
   const map=new Map();
@@ -574,9 +655,18 @@ async function saveTest(db,user,body) {
       else if(prior)finalMap.set(student.id,{obtained:prior.obtained,absent:prior.absent});
     }
   }
+  const now=new Date().toISOString();
+  const submissionEntries=students.map(student=>{
+    const entry=finalMap.get(student.id),prior=oldMap.get(student.id);
+    if(!entry)return {studentId:student.id,studentName:student.name,status:"blank",obtained:null,enteredBy:null,enteredAt:null};
+    const changed=!prior||prior.absent!==entry.absent||!entry.absent&&prior.obtained!==entry.obtained;
+    const absent=Boolean(entry.absent);
+    return {studentId:student.id,studentName:student.name,status:absent?"absent":"marks",obtained:absent?null:Number(entry.obtained),
+      enteredBy:changed?actor:(absent?prior?.markedBy:prior?.updatedBy)||actor,
+      enteredAt:changed?now:(absent?prior?.absenceUpdatedAt:prior?.updatedAt)||now};
+  });
   const testWasComplete=Boolean(previousTest?.completed_at)||(students.length>0&&students.every(student=>oldMap.has(student.id)));
   const listComplete=students.length>0&&students.every(student=>finalMap.has(student.id));
-  const now=new Date().toISOString();
   if(previousTest&&testWasComplete&&user.role==="teacher"){
     const correctionChanges=[],initialEntries=[];
     for(const student of students){
@@ -626,8 +716,10 @@ async function saveTest(db,user,body) {
       (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_status,new_status,total_marks,changed_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,student.id,student.name,actor,previous?(previous.absent?"Absent":"Present"):null,absent?"Absent":"Present",total,now));
   }
+  statements.push(academicBind(db,`INSERT INTO sfa_portal_test_submissions(id,test_id,submitted_by,submitted_name,submitted_teacher_id,submitted_at,source,entries_json)
+    VALUES(?,?,?,?,?,?,'live',?)`,"test-submission-"+crypto.randomUUID(),testId,actor,user.name||actor,user.role==="teacher"?user.teacherId:null,now,JSON.stringify(submissionEntries)));
   await db.batch(statements);
-  return {saved:true,testId,changed:statements.length-1,complete:listComplete||testWasComplete};
+  return {saved:true,testId,changed:statements.length-2,complete:listComplete||testWasComplete};
 }
 
 export async function ensurePortalAcademicSchema(db){return ensureSchema(db);}
@@ -825,7 +917,7 @@ async function ownerSettings(db, method, body, user) {
 
 export async function handlePortalAcademics(request,env,user,body){
   const url=new URL(request.url);
-  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/tests/requests"&&url.pathname!=="/portal/api/owner"&&url.pathname!=="/portal/api/tests/report"&&url.pathname!=="/portal/api/access") return null;
+  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/tests/review"&&url.pathname!=="/portal/api/tests/requests"&&url.pathname!=="/portal/api/owner"&&url.pathname!=="/portal/api/tests/report"&&url.pathname!=="/portal/api/access") return null;
   try{
     await ensureSchema(env.DB);
     if(url.pathname==="/portal/api/access"){
@@ -834,6 +926,9 @@ export async function handlePortalAcademics(request,env,user,body){
         ["teacher_previous_attendance",false],["teacher_previous_tests",true],["teacher_edit_test_marks",true],["student_class_results",false]
       ].map(async([key,fallback])=>[key,user.role==="teacher"?await teacherRuleEnabled(env.DB,user.teacherId,key,await policyEnabled(env.DB,key,fallback)):await policyEnabled(env.DB,key,fallback)])));
       return academicJson({features:owner(user)?{}:await roleAccess(env.DB,user),owner:owner(user),policies});
+    }else if(url.pathname==="/portal/api/tests/review"){
+      if(request.method!=="GET")return academicJson({error:"Method unavailable."},405);
+      return academicJson(await getOwnerTestReview(env.DB,url,user));
     }else if(url.pathname==="/portal/api/tests"){
       if(request.method==="GET"){
         if(!(await permitted(env.DB,user))) return academicJson({error:"The owner has not granted test-mark access to this teacher."},403);
