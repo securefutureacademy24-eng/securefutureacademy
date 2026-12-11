@@ -54,9 +54,9 @@ assert.doesNotMatch(portalHtml,/dateInput\.disabled\s*=\s*teacherIsLimitedToToda
 assert.match(portalHtml,/async function renderTeacherAttendanceInsights\(/,"teachers have a date-filtered attendance analysis dashboard");
 assert.match(portalHtml,/Array\.isArray\(data\?\.days\)/,"teacher insights tolerate an incomplete dashboard response without calling slice on undefined");
 assert.match(portalHtml,/attendance-insights\?/ ,"attendance insights are loaded from the teacher-scoped API");
-assert.match(portalHtml,/button\("This week"/ ,"teachers can quickly filter attendance insights to the current week");
+assert.match(portalHtml,/button\("Last 7 days"/ ,"teachers can quickly filter attendance insights to the last seven days");
 assert.match(portalHtml,/button\("This month"/ ,"teachers can quickly filter attendance insights to the current month");
-assert.match(portalHtml,/Repeated-absence flags/ ,"teacher insights flag students at the selected repeated-absence threshold");
+assert.match(portalHtml,/Consecutive absences/ ,"teacher insights flag students at the selected consecutive-absence threshold");
 assert.match(portalHtml,/Download filtered attendance CSV/ ,"teachers can export their currently filtered attendance records");
 assert.match(portalHtml,/Download attendance change audit CSV/ ,"the owner can download attendance change history");
 assert.match(portalHtml,/button\(teacher\.active\?"Archive":"Restore"/ ,"owner can archive and restore teacher profiles without deleting history");

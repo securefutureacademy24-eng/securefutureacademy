@@ -979,72 +979,102 @@
     }
 
     async function renderTeacherAttendanceInsights() {
-      const todayValue=today();
-      const dateObject=new Date(todayValue+"T12:00:00Z"),mondayOffset=(dateObject.getUTCDay()+6)%7;
-      const fromInput=textInput("from",offset(todayValue,-mondayOffset),{type:"date",max:todayValue,required:true});
+      const todayValue=today(),monthStart=todayValue.slice(0,8)+"01",initialFrom=offset(todayValue,-29);
+      const fromInput=textInput("from",initialFrom,{type:"date",max:todayValue,required:true});
       const toInput=textInput("to",todayValue,{type:"date",max:todayValue,required:true});
       const classes=[...new Set(state.roster.students.filter(student=>student.teacher_id===state.user.teacherId).map(student=>student.class_name))].sort(collator.compare);
       const classFilter=dropdown("className",[["","All my classes"],...classes.map(name=>[name,name])]);
-      const absenceThreshold=dropdown("absenceThreshold",[["2","2 or more"],["3","3 or more"],["4","4 or more"],["5","5 or more"]],"3");
-      const studentFilter=dropdown("studentFilter",[["all","All assigned students"],["short","Short attendance (below 75%)"],["repeated","Repeated absences"]],"all");
-      const quickDates=make("div",{class:"actions"},button("This week","small",()=>{fromInput.value=offset(todayValue,-mondayOffset);toInput.value=todayValue;void load();}),
-        button("This month","small",()=>{fromInput.value=todayValue.slice(0,8)+"01";toInput.value=todayValue;void load();}));
-      const filterForm=make("form",{class:"toolbar card"},field("From",fromInput),field("To",toInput),field("Class",classFilter),field("Show students",studentFilter),field("Flag repeated absences at",absenceThreshold),quickDates,make("button",{type:"submit",class:"button primary"},"Analyze"));
+      const attendanceThreshold=textInput("attendanceThreshold","75",{type:"number",min:"1",max:"100",step:"1",required:true});
+      const absenceThreshold=textInput("absenceThreshold","2",{type:"number",min:"2",max:"30",step:"1",required:true});
+      const studentFilter=dropdown("studentFilter",[["concern","Needs attention"],["short","Below attendance threshold"],["streak","Consecutive absences"],["all","All assigned students"]],"concern");
+      const quickDates=make("div",{class:"actions insight-date-shortcuts"},
+        button("Last 7 days","small",()=>setRange(6)),button("Last 30 days","small",()=>setRange(29)),
+        button("This month","small",()=>{fromInput.value=monthStart;toInput.value=todayValue;void load();}));
+      const filters=make("form",{class:"toolbar card insight-filters"},
+        field("From",fromInput),field("To",toInput),field("Class",classFilter),
+        field("Flag attendance below (%)",attendanceThreshold,"Students below this percentage are flagged."),
+        field("Flag absence streaks at",absenceThreshold,"Consecutive submitted school days absent."),field("Show students",studentFilter),
+        quickDates,make("button",{type:"submit",class:"button primary"},"Analyze"));
       const status=note(),content=make("div",{class:"stack"});
-      const exportButton=button("Download filtered attendance CSV","",()=>downloadCsv("SFA-my-attendance-"+fromInput.value+"-to-"+toInput.value+".csv",
-        ["Date","Student","Class","Attendance","Repeated absence flag"],exportRows.map(row=>[row.date,row.studentName,row.className,row.mark==="A"?"Absent":row.mark==="L"?"Leave":"Present",row.mark==="A"&&absenceCounts.get(row.studentId)>=Number(absenceThreshold.value)?"Flagged":""])),{disabled:true});
-      main.replaceChildren(header("Attendance insights","Compare attendance for your assigned students. This view never includes another teacher’s roster.",exportButton),filterForm,status,content);
-      filterForm.addEventListener("submit",event=>{event.preventDefault();void load();});
-      absenceThreshold.addEventListener("change",()=>void load());
-      studentFilter.addEventListener("change",()=>void load());
+      let exportRows=[],exportStudents=[];
+      const exportButton=button("Download filtered attendance CSV","",()=>{
+        const selected=new Set(exportStudents.map(item=>item.studentId)),metrics=new Map(exportStudents.map(item=>[item.studentId,item]));
+        downloadCsv("SFA-attendance-insights-"+fromInput.value+"-to-"+toInput.value+".csv",
+          ["Date","Student","Class","Attendance","Attendance rate","Longest absent streak","Below threshold","Consecutive absence flag"],
+          exportRows.filter(row=>selected.has(row.studentId)).map(row=>{const item=metrics.get(row.studentId);return [row.date,row.studentName,row.className,row.mark==="A"?"Absent":row.mark==="L"?"Leave":"Present",Number(item.rate).toFixed(1)+"%",item.longestStreak,item.belowThreshold?"Yes":"No",item.longestStreak>=Number(absenceThreshold.value)?"Yes":"No"];})
+        );
+      },{disabled:true});
+      main.replaceChildren(header("Attendance insights","Find students below your chosen attendance rate or with consecutive absences. Results use only your assigned students.",exportButton),filters,status,content);
+      filters.addEventListener("submit",event=>{event.preventDefault();void load();});
+      for(const input of [classFilter,attendanceThreshold,absenceThreshold,studentFilter])input.addEventListener("change",()=>void load());
       const percent=value=>Number(value||0).toFixed(1)+"%";
-      let exportRows=[],absenceCounts=new Map();
+      const nextSubmittedSchoolDay=value=>{const date=new Date(value+"T12:00:00Z");date.setUTCDate(date.getUTCDate()+1);if(date.getUTCDay()===0)date.setUTCDate(date.getUTCDate()+1);return date.toISOString().slice(0,10);};
+      function setRange(daysBack){fromInput.value=offset(todayValue, -daysBack);toInput.value=todayValue;void load();}
       async function load(){
         if(!fromInput.value||!toInput.value){showNote(status,"Choose both dates to analyze attendance.","error");return;}
         if(fromInput.value>toInput.value){showNote(status,"The start date must be on or before the end date.","error");return;}
+        if(Number(attendanceThreshold.value)<1||Number(attendanceThreshold.value)>100||Number(absenceThreshold.value)<2){showNote(status,"Set attendance from 1–100% and consecutive absences to 2 or more school days.","error");return;}
         showNote(status,"Loading your attendance analysis…");content.replaceChildren();exportButton.disabled=true;
         try{
           const query=new URLSearchParams({from:fromInput.value,to:toInput.value,className:classFilter.value});
-          const data=await request("/attendance-insights?"+query);
-          const rows=Array.isArray(data?.rows)?data.rows:[];
-          const studentsData=Array.isArray(data?.students)?data.students:[];
-          const classesData=Array.isArray(data?.classes)?data.classes:[];
-          const daysData=Array.isArray(data?.days)?data.days:[];
-          if(rows.length===0){
-            content.replaceChildren(make("section",{class:"card stack"},make("h2",{},"No submitted attendance in this range"),make("p",{class:"muted"},"Try a wider date range. Unsubmitted school days are not included in these calculations.")));
-            exportRows=[];absenceCounts=new Map();showNote(status,"");return;
-          }
-          exportRows=rows;absenceCounts=new Map(studentsData.map(item=>[item.studentId,item.absent]));exportButton.disabled=Boolean(data.truncated);
-          const summary=data.summary||{rate:0,present:0,absent:0,daysRecorded:0};
-          const threshold=Number(absenceThreshold.value),flagged=studentsData.filter(item=>Number(item.absent)>=threshold).length;
+          const data=await request("/attendance-insights?"+query),rows=Array.isArray(data?.rows)?data.rows:[];
+          const sourceStudents=Array.isArray(data?.students)?data.students:[],classesData=Array.isArray(data?.classes)?data.classes:[],daysData=Array.isArray(data?.days)?data.days:[];
+          if(!rows.length){content.replaceChildren(make("section",{class:"card stack insight-empty"},make("h2",{},"No submitted attendance in this range"),make("p",{class:"muted"},"Choose a wider date range or another class. Missing or unsubmitted days are not counted as absences.")));exportRows=[];exportStudents=[];showNote(status,"");return;}
+          const rateThreshold=Number(attendanceThreshold.value),streakThreshold=Number(absenceThreshold.value),byStudent=new Map();
+          for(const row of rows){if(!byStudent.has(row.studentId))byStudent.set(row.studentId,[]);byStudent.get(row.studentId).push(row);}
+          const studentsData=sourceStudents.map(item=>{
+            const history=[...(byStudent.get(item.studentId)||[])].sort((a,b)=>a.date.localeCompare(b.date));
+            let run=0,longest=0,runStart="",longestStart="",longestEnd="",previous=null;
+            for(const row of history){
+              if(row.mark==="A"){
+                if(previous?.mark==="A"&&nextSubmittedSchoolDay(previous.date)===row.date)run++;
+                else{run=1;runStart=row.date;}
+                if(run>longest){longest=run;longestStart=runStart;longestEnd=row.date;}
+              }else{run=0;runStart="";}
+              previous=row;
+            }
+            const belowThreshold=Number(item.present)+Number(item.absent)>0&&Number(item.rate)<rateThreshold;
+            return {...item,longestStreak:longest,longestStreakFrom:longestStart,longestStreakTo:longestEnd,
+              currentStreak:history.length&&history.at(-1).mark==="A"?run:0,belowThreshold,
+              consecutiveFlag:longest>=streakThreshold,needsAttention:belowThreshold||longest>=streakThreshold};
+          });
+          const filteredStudents=studentsData.filter(item=>studentFilter.value==="short"?item.belowThreshold:studentFilter.value==="streak"?item.consecutiveFlag:studentFilter.value==="concern"?item.needsAttention:true)
+            .sort((a,b)=>Number(b.needsAttention)-Number(a.needsAttention)||Number(b.longestStreak)-Number(a.longestStreak)||a.rate-b.rate||collator.compare(a.studentName,b.studentName));
+          exportRows=rows;exportStudents=filteredStudents;exportButton.disabled=Boolean(data.truncated)||!filteredStudents.length;
+          const flaggedRate=studentsData.filter(item=>item.belowThreshold).length,flaggedStreak=studentsData.filter(item=>item.consecutiveFlag).length;
+          const summary=data.summary||{rate:0,present:0,absent:0,leave:0,daysRecorded:0};
           const kpis=make("section",{class:"insight-kpis","aria-label":"Attendance summary"},[
-            ["Attendance rate",percent(summary.rate),"Present ÷ present and absent"],
-            ["Present",String(summary.present),"Submitted present attendance records"],
-            ["Absent",String(summary.absent),"Submitted absent attendance records"],
-            ["Days submitted",String(summary.daysRecorded),"School days with submitted lists"],
-            ["Repeated-absence flags",String(flagged),"Students absent "+threshold+" or more times"]
+            ["Overall attendance",percent(summary.rate),"Present ÷ present and absent; leave excluded"],
+            ["Below threshold",String(flaggedRate),"Below "+rateThreshold+"% attendance"],
+            ["Consecutive absences",String(flaggedStreak),streakThreshold+" or more submitted school days"],
+            ["Absent records",String(summary.absent),"Across the selected dates"],
+            ["Days submitted",String(summary.daysRecorded),"Unsubmitted days are excluded"]
           ].map(([label,valueText,help])=>make("article",{class:"insight-kpi"},make("strong",{},valueText),make("span",{},label),make("small",{class:"subtext"},help))));
           const classCards=classesData.length?classesData.map(item=>make("div",{class:"insight-day-card"},
-            make("strong",{},item.className),make("span",{class:"pill"},item.present+" present · "+item.absent+" absent"),
+            make("strong",{},item.className+" class"),make("span",{class:"pill"},item.present+" present · "+item.absent+" absent"),
             make("div",{class:"insight-bar-track","aria-label":item.className+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
             make("small",{},percent(item.rate)+" · "+item.leave+" on leave"))):[make("p",{class:"empty"},"No class data.")];
-          const days=daysData.slice(0,14).map(item=>make("div",{class:"insight-day-card"},
+          const days=daysData.slice(0,30).map(item=>make("div",{class:"insight-day-card"},
             make("strong",{},displayDate(item.date)),make("span",{class:"pill"},percent(item.rate)),
             make("div",{class:"insight-bar-track","aria-label":displayDate(item.date)+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
             make("small",{},item.present+" present · "+item.absent+" absent · "+item.leave+" leave")));
-          const students=[...studentsData].sort((a,b)=>Number(b.absent>=threshold)-Number(a.absent>=threshold)||a.rate-b.rate)
-            .filter(item=>studentFilter.value==="short"?(item.present+item.absent>0&&item.rate<75):studentFilter.value==="repeated"?item.absent>=threshold:true)
-            .map(item=>make("article",{class:"insight-student-card"},
-            make("div",{},make("strong",{},item.studentName),make("br"),make("small",{},item.className+" class · "+item.recorded+" submitted days")),
-            make("span",{class:"pill "+(item.absent>=threshold||item.rate<75?"bad":"good")},item.absent>=threshold?"Repeated absence · "+item.absent:item.rate<75?"Short attendance · "+percent(item.rate):percent(item.rate)),
-            make("div",{class:"insight-bar-track","aria-label":item.studentName+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
-            make("small",{},item.present+" present · "+item.absent+" absent · "+item.leave+" leave")));
+          const studentCards=filteredStudents.map(item=>{
+            const flags=[];if(item.belowThreshold)flags.push("Below "+rateThreshold+"% threshold");if(item.consecutiveFlag)flags.push(item.longestStreak+" consecutive absences");
+            return make("article",{class:"insight-student-card"},
+              make("div",{},make("strong",{},item.studentName),make("br"),make("small",{},item.className+" class · "+item.recorded+" submitted days")),
+              pill(flags.join(" · ")||percent(item.rate),flags.length?"bad":"good"),
+              make("div",{class:"insight-bar-track","aria-label":item.studentName+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
+              make("small",{},percent(item.rate)+" · "+item.present+" present · "+item.absent+" absent · "+item.leave+" leave"),
+              item.longestStreak?make("small",{class:"subtext"},"Longest run: "+item.longestStreak+" absent submitted days · "+displayDate(item.longestStreakFrom)+" to "+displayDate(item.longestStreakTo)):null);
+          });
           content.replaceChildren(kpis,
+            make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Students to follow up"),pill(String(filteredStudents.length)+" shown",filteredStudents.length?"warn":"good")),
+              make("p",{class:"muted"},"Showing students who meet the selected filter. Consecutive absences count adjacent submitted school days; Sundays are skipped. A missing or unsubmitted day is not treated as an absence."),
+              make("div",{class:"insight-student-list"},studentCards.length?studentCards:make("p",{class:"empty"},studentFilter.value==="concern"?"No students are below the threshold or have a consecutive absence streak.":"No students match this filter."))),
             make("section",{class:"card stack"},make("h2",{},"Compare classes"),make("div",{class:"insight-bars"},classCards)),
-            make("section",{class:"card stack"},make("h2",{},"Daily trend"),make("p",{class:"subtext"},"Most recent 14 submitted school days."),make("div",{class:"insight-day-list"},days.length?days:make("p",{class:"empty"},"No day data."))),
-            make("section",{class:"card stack"},make("h2",{},"Student attendance comparison"),make("p",{class:"muted"},"Attendance cards follow the selected student filter. Short attendance means below 75%; repeated absence uses the selected absence threshold. Use the Attendance tab for a specific date’s full roster."),make("div",{class:"insight-student-list"},students.length?students:make("p",{class:"empty"},"No students match this filter for the selected dates."))),
-            make("p",{class:"subtext"},"Analysis uses submitted attendance lists only. Leave is excluded from the attendance-rate calculation; missing lists are not counted."));
-          showNote(status,data.truncated?"Showing the first 10,000 attendance records. Narrow the date range for a complete preview and export.":"");
+            make("section",{class:"card stack"},make("h2",{},"Daily trend"),make("p",{class:"subtext"},"Up to 30 submitted school days in the selected range."),make("div",{class:"insight-day-list"},days.length?days:make("p",{class:"empty"},"No day data."))),
+            make("p",{class:"subtext"},"Analysis uses submitted attendance only. Leave does not lower the attendance rate. The attendance percentage is calculated from present and absent records."));
+          showNote(status,data.truncated?"Showing the first 10,000 attendance records. Narrow the date range for complete counts, consecutive-absence results and export.":"Showing "+filteredStudents.length+" students for "+displayDate(fromInput.value)+" to "+displayDate(toInput.value)+".",data.truncated?"error":"success");
         }catch(error){showNote(status,error.message,"error");}
       }
       void load();
