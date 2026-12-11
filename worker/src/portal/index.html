@@ -463,7 +463,7 @@
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
     const academyInfo = {name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot",phone:"03095219898"};
     const academySignature = "{{ACADEMY_SIGNATURE}}";
-    const academyClasses = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
+    let academyClasses = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
     const navItems = [
       ["attendance", "Attendance"], ["attendance_insights", "Attendance insights"], ["teachers", "Teachers"], ["students", "Students"],
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
@@ -728,6 +728,7 @@
       state.roster = {
         teachers: data.teachers || [], students: data.students || [], helpers: data.helpers || []
       };
+      if(Array.isArray(data.classes))academyClasses=data.classes;
     }
 
     async function refreshAccess() {
@@ -2237,8 +2238,28 @@
         filterLeaveStudents();void loadLeaves();
         const passForm=make("form",{class:"toolbar card"},make("div",{class:"stack"},make("h2",{},"Test pass threshold"),make("p",{class:"muted"},"Student dashboards count a result as passed when its percentage is at or above this threshold; lower results count as poor."),field("Passing percentage",textInput("value",String(settings.passPercent||50),{type:"number",min:"1",max:"100",step:"0.1",required:true})),make("button",{type:"submit",class:"button primary"},"Save threshold")));
         passForm.addEventListener("submit",async event=>{event.preventDefault();try{const result=await request("/owner","PUT",{action:"passPercent",value:Number(new FormData(passForm).get("value"))});showNote(status,"Student pass threshold set to "+result.passPercent+"%.","success");}catch(error){showNote(status,error.message,"error");}});
-        const dayStats=academyClasses.map(className=>[className,state.roster.students.filter(student=>student.active&&student.class_name===className).length]);
-        const overview=make("div",{class:"card stack"},make("h2",{},"Academy class listing"),make("p",{class:"muted"},"The roster editor uses this fixed dropdown for every new and updated student record."),table(["Class","Active students","Test session"],dayStats.map(([name,count])=>[name,count,["Pre 9th","9th","10th","11th","12th"].includes(name)?pill("Eligible"):pill("Not eligible")]),"No students in the roster."));
+        const classNameInput=textInput("name","",{maxlength:"60",required:true,placeholder:"e.g. PG or Matric Evening"});
+        const classForm=make("form",{class:"toolbar card"},field("New class",classNameInput),make("button",{type:"submit",class:"button primary"},"Add class"));
+        const classList=make("div",{class:"stack"});
+        const drawClassList=rows=>classList.replaceChildren(table(["Class","Status","Active students","Test session","Action"],rows.map(item=>[
+          item.className,activePill(Boolean(item.active)),Number(item.activeStudents||0),["Pre 9th","9th","10th","11th","12th"].includes(item.className)?pill("Eligible"):pill("Not eligible"),
+          item.active?button("Remove class","small danger",async()=>{
+            if(!window.confirm("Remove "+item.className+" from the active class list? Existing history will be kept."))return;
+            try{const result=await request("/owner","PUT",{action:"classRemove",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class removed from active choices. Its old records are retained.","success");}
+            catch(error){showNote(status,error.message,"error");}
+          }):button("Restore class","small",async()=>{
+            try{const result=await request("/owner","PUT",{action:"classRestore",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class restored to the active choices.","success");}
+            catch(error){showNote(status,error.message,"error");}
+          })
+        ]),"No classes have been configured."));
+        drawClassList(settings.classes||[]);
+        classForm.addEventListener("submit",async event=>{
+          event.preventDefault();const submit=classForm.querySelector("button[type=submit]");submit.disabled=true;
+          try{const result=await request("/owner","PUT",{action:"classAdd",name:classNameInput.value});settings.classes=result.classes;classNameInput.value="";await refreshRoster();drawClassList(settings.classes);showNote(status,"Class added to the active choices.","success");}
+          catch(error){showNote(status,error.message,"error");}finally{submit.disabled=false;}
+        });
+        const classManager=make("section",{class:"card stack"},make("h2",{},"Manage classes"),make("p",{class:"muted"},"Add or remove classes from the portal’s active choices. A class can be removed only after all its active students are moved or archived. Removing it preserves student, attendance, and test history; you can restore it later."),classForm,classList);
+        const overview=make("div",{class:"card stack"},classManager,make("h2",{},"Academy class summary"),make("p",{class:"muted"},"Test-session marks are available only to Pre 9th, 9th, 10th, 11th, and 12th. Other active classes can still use attendance and learning materials."),table(["Class","Active students","Test session"],(settings.classes||[]).filter(item=>item.active).map(item=>[item.className,Number(item.activeStudents||0),["Pre 9th","9th","10th","11th","12th"].includes(item.className)?pill("Eligible"):pill("Not eligible")]),"No active classes."));
         const passwordForm=make("form",{class:"card stack"},make("h2",{},"Change owner password"),make("p",{class:"muted"},"Password changes are stored as a salted password hash. Saving signs out all owner sessions. If you forget the current password, use the one-time SFA_OWNER_RECOVERY_CODE configured in Cloudflare Worker secrets from the sign-in screen."),
           field("Current password",textInput("currentPassword","",{type:"password",autocomplete:"current-password",required:true})),
           field("New password",textInput("newPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),

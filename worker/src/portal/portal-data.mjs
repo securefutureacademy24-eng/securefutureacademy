@@ -1,5 +1,5 @@
 import { prepareCredentialChange, changeOwnerPassword } from "./portal-auth.mjs";
-import { ensurePortalAcademicSchema, handlePortalAcademics, portalClasses, portalFeatureAllowed } from "./portal-academics.mjs";
+import { ensurePortalAcademicSchema, getPortalClasses, portalClassExists, handlePortalAcademics, portalFeatureAllowed } from "./portal-academics.mjs";
 import { ensurePortalLearningSchema, handlePortalLearning } from "./portal-learning.mjs";
 
 class PortalInputError extends Error {
@@ -255,7 +255,7 @@ async function ownerFinance(db,method,params,body,user){
     if(from)validDay(from,"Start date");if(to)validDay(to,"End date");
     if(from&&to&&from>to)fail("Start date must be on or before end date.");
     if(kind&&!financeKinds.has(kind))fail("Choose a valid finance record type.");
-    if(className&&!portalClasses.includes(className))fail("Choose a class from the academy class list.");
+    if(className&&!(await portalClassExists(db,className,true)))fail("Choose a class from the academy class list.");
     const pageRaw=Number(params.get("page")||1),page=Number.isSafeInteger(pageRaw)&&pageRaw>0?pageRaw:1;
     if(page>100000)fail("Choose a lower page number.");
     const reminderPageRaw=Number(params.get("reminderPage")||1),reminderPage=Number.isSafeInteger(reminderPageRaw)&&reminderPageRaw>0?reminderPageRaw:1;
@@ -416,7 +416,7 @@ async function portalAnnouncements(db,user,method,body,params=new URLSearchParam
     const audience=body.audience;
     if(!["all","teacher","helper","student"].includes(audience))fail("Choose who should receive this announcement.");
     const className=audience==="student"?(body.className||"*"):"*";
-    if(className!=="*"&&!portalClasses.includes(className))fail("Choose a valid class for this announcement.");
+    if(className!=="*"&&!(await portalClassExists(db,className)))fail("Choose a valid class for this announcement.");
     const targetId=typeof body.targetId==="string"?body.targetId.trim():"";
     if(targetId){const target=audience==="teacher"?await bind(db,"SELECT id FROM sfa_teachers WHERE id=? AND active=1",targetId).first():audience==="student"?await bind(db,"SELECT id FROM sfa_students WHERE id=? AND active=1 AND (?='*' OR class_name=? COLLATE NOCASE)",targetId,className,className).first():audience==="helper"?await bind(db,"SELECT username AS id FROM sfa_portal_users WHERE username=? AND role='helper' AND active=1",targetId).first():null;if(!target)fail("Choose an active recipient from the selected audience.");}
     const startsOn=validDay(body.startsOn||dayInPakistan().slice(0,10),"Start date").value;
@@ -478,6 +478,7 @@ function bind(db, sql, ...args) {
 }
 
 async function getRoster(db, user) {
+  const availableClasses=await getPortalClasses(db);
   const owner = user.role === "owner";
   if (owner) {
     const [teachers, students, helpers, classes] = await Promise.all([
@@ -491,9 +492,9 @@ async function getRoster(db, user) {
         LEFT JOIN sfa_portal_student_profiles p ON p.student_id=s.id
         ORDER BY s.active DESC,s.class_name COLLATE NOCASE,s.name COLLATE NOCASE`).all(),
       bind(db, "SELECT name,username,active FROM sfa_portal_users WHERE role='helper' ORDER BY active DESC,name COLLATE NOCASE").all(),
-      bind(db,"SELECT class_name FROM sfa_students UNION SELECT class_name FROM sfa_portal_roster_snapshot").all(),
+      Promise.resolve({results:availableClasses}),
     ]);
-    return { teachers: teachers.results, students: students.results, helpers: helpers.results, classes: classes.results.map(row => row.class_name) };
+    return { teachers: teachers.results, students: students.results, helpers: helpers.results, classes: classes.results.map(row => row.className) };
   }
 
   const teacherOnly = user.role === "teacher";
@@ -505,7 +506,7 @@ async function getRoster(db, user) {
     FROM sfa_students s JOIN sfa_teachers t ON t.id=s.teacher_id AND t.active=1 WHERE s.active=1`
     + (teacherOnly && !teacherHasDirectory ? " AND s.teacher_id=?" : "") + " ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE",
     ...(teacherOnly && !teacherHasDirectory ? [user.teacherId] : [])).all();
-  return { teachers: teachers.results, students: students.results };
+  return { teachers: teachers.results, students: students.results, classes: availableClasses.map(row=>row.className) };
 }
 
 async function teacherRecord(db, body) {
@@ -547,7 +548,7 @@ async function studentRecord(db, body) {
   const id = previous?.id || idFor("s");
   const name = requiredText(body.name, "Student name");
   const className = requiredText(body.class_name, "Class", 60);
-  if (!portalClasses.includes(className)) fail("Choose a class from the academy class list.");
+  if (!(await portalClassExists(db,className))) fail("Choose a class from the academy class list.");
   const teacher = await bind(db, "SELECT id,active FROM sfa_teachers WHERE id=?", body.teacher_id ?? "").first();
   if (!teacher) fail("Select a teacher.");
   const active = bool(body.active, previous?.active !== 0);

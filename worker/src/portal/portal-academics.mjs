@@ -1,6 +1,7 @@
 const eligibleClasses = ["Pre 9th", "9th", "10th", "11th", "12th"];
 const subjectClasses = [...eligibleClasses, "Extra"];
 const classes = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
+export let portalClasses = [...classes];
 let schemaReady = false;
 
 class AcademicError extends Error {
@@ -19,6 +20,10 @@ const validDate = value => {
   return value;
 };
 const schema = `
+CREATE TABLE IF NOT EXISTS sfa_portal_classes (
+  class_name TEXT PRIMARY KEY COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  position INTEGER NOT NULL DEFAULT 0, updated_by TEXT NOT NULL DEFAULT 'system', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS sfa_portal_subjects (
   id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -156,7 +161,23 @@ async function ensureSchema(db) {
   for (const statement of schema.split(";").map(value=>value.trim()).filter(Boolean)) {
     await db.prepare(statement).run();
   }
+  for (const [position,className] of classes.entries()) {
+    await academicBind(db,"INSERT INTO sfa_portal_classes(class_name,position,updated_by) VALUES(?,?, 'system') ON CONFLICT(class_name) DO NOTHING",className,position).run();
+  }
+  portalClasses=(await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE active=1 ORDER BY position,class_name COLLATE NOCASE").all()).results.map(row=>row.class_name);
   schemaReady = true;
+}
+export async function getPortalClasses(db,includeInactive=false){
+  await ensureSchema(db);
+  const result=await academicBind(db,`SELECT c.class_name AS className,c.active,c.position,
+    (SELECT COUNT(*) FROM sfa_students s WHERE s.class_name=c.class_name COLLATE NOCASE AND s.active=1) AS activeStudents
+    FROM sfa_portal_classes c ${includeInactive?"":"WHERE c.active=1"} ORDER BY c.position,c.class_name COLLATE NOCASE`).all();
+  if(!includeInactive)portalClasses=result.results.map(row=>row.className);
+  return result.results;
+}
+export async function portalClassExists(db,className,includeInactive=false){
+  await ensureSchema(db);
+  return Boolean(await academicBind(db,`SELECT 1 FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE ${includeInactive?"":"AND active=1"}`,className).first());
 }
 const permitted = async (db, user) => {
   if(owner(user))return true;
@@ -612,6 +633,7 @@ async function saveStudentLogin(db,body) {
 
 async function ownerSettings(db, method, body, user) {
   if(method==="GET"){
+    const classes=await getPortalClasses(db,true);
     const [subjects,permissions,tabs,students,studentLogins,passSetting,policyRows,teacherWorkRules]=await Promise.all([
       academicBind(db,"SELECT id,name,active FROM sfa_portal_subjects ORDER BY active DESC,name COLLATE NOCASE").all(),
       academicBind(db,"SELECT teacher_id AS teacherId,permission FROM sfa_portal_teacher_permissions").all(),
@@ -632,6 +654,31 @@ async function ownerSettings(db, method, body, user) {
     return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,policies,teacherWorkRules:teacherRules,passPercent:Number(passSetting?.setting_value||50),students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[],login:loginMap.get(student.id)||null})),classes};
   }
   const action=body.action;
+  if(action==="classAdd"){
+    const name=typeof body.name==="string"?body.name.trim().replace(/\s+/g," "):"";
+    if(!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||name==="*")academicFail("Class name is required and must be 60 characters or fewer.");
+    const existing=await academicBind(db,"SELECT active FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",name).first();
+    if(existing?.active)academicFail("That class is already active.",409);
+    if(existing)await academicBind(db,"UPDATE sfa_portal_classes SET active=1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",user.username||user.name||"owner",name).run();
+    else await academicBind(db,"INSERT INTO sfa_portal_classes(class_name,active,position,updated_by) VALUES(?,1,(SELECT COALESCE(MAX(position),-1)+1 FROM sfa_portal_classes),?)",name,user.username||user.name||"owner").run();
+    return {saved:true,classes:await getPortalClasses(db,true)};
+  }
+  if(action==="classRemove"){
+    const name=typeof body.name==="string"?body.name.trim():"";
+    const existing=await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE AND active=1",name).first();
+    if(!existing)academicFail("Choose an active class.",404);
+    const activeStudents=await academicBind(db,"SELECT COUNT(*) AS total FROM sfa_students WHERE class_name=? COLLATE NOCASE AND active=1",existing.class_name).first();
+    if(Number(activeStudents?.total||0)>0)academicFail("Move or archive all active students from this class before removing it.",409);
+    await academicBind(db,"UPDATE sfa_portal_classes SET active=0,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",user.username||user.name||"owner",existing.class_name).run();
+    return {saved:true,classes:await getPortalClasses(db,true)};
+  }
+  if(action==="classRestore"){
+    const name=typeof body.name==="string"?body.name.trim():"";
+    const existing=await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",name).first();
+    if(!existing)academicFail("That class is not in the archived class list.",404);
+    await academicBind(db,"UPDATE sfa_portal_classes SET active=1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",user.username||user.name||"owner",existing.class_name).run();
+    return {saved:true,classes:await getPortalClasses(db,true)};
+  }
   if(action==="subject"){
     const name=typeof body.name==="string"?body.name.trim().replace(/\s+/g," "):"";
     if(!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)) academicFail("Subject name is required and must be 60 characters or fewer.");
@@ -743,5 +790,4 @@ export async function handlePortalAcademics(request,env,user,body){
   }
 }
 
-export const portalClasses = classes;
 export const portalTestClasses = eligibleClasses;

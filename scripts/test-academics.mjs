@@ -10,6 +10,9 @@ const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import
 const bundledWorker=await readFile(new URL("../worker/dist/index.mjs",import.meta.url),"utf8");
 assert.match(bundledWorker,/const \{handlePortalLearning,ensurePortalLearningSchema\} = \(\(\) => \{/,
   "the built Worker exposes the learning-schema initializer to the cross-module Owner activity feed");
+assert.match(portalHtml,/Manage classes/ ,"Owner controls include class management");
+assert.match(portalHtml,/Removing it preserves student, attendance, and test history/ ,"class removal preserves history");
+assert.match(portalHtml,/button\("Restore class"/ ,"removed classes can be restored");
 assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed desktop navigation expands on hover or keyboard focus");
 assert.match(portalHtml,/function classAccessControl\(selected=\["\*"\]\)/,"owner can select multiple classes for a learning-material section");
 assert.match(portalHtml,/Drive link cards inherit class access from this category/,"Drive links clearly inherit the selected category access");
@@ -162,6 +165,19 @@ const dataCall=async(path,method,body)=>{
   const response=await handlePortalData(new Request("https://portal.test/portal/api/"+path,{method}),env,{role:"owner",username:"owner"},body);
   return {status:response.status,data:await response.json()};
 };
+const classCatalog=await call("owner");
+assert.ok(classCatalog.data.classes.some(item=>item.className==="Nursery"&&item.active),"the owner receives the active class catalog");
+assert.equal((await call("owner","PUT",undefined,{action:"classAdd",name:"PG"})).status,200,"owner can add a class outside the original fixed list");
+assert.equal((await call("owner","PUT",undefined,{action:"classAdd",name:"pg"})).status,409,"class names are unique without regard to capitalization");
+const pgStudent=await dataCall("students","PUT",{name:"Temporary PG Student",class_name:"PG",teacher_id:"t1",active:true});
+assert.equal(pgStudent.status,200,"newly added classes are accepted by student enrollment");
+assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"PG"})).status,409,"a class with active students cannot be removed");
+assert.ok((await dataCall("roster","GET")).data.classes.includes("PG"),"new classes appear in active roster class choices");
+assert.equal((await dataCall("students","PUT",{id:pgStudent.data.id,name:"Temporary PG Student",class_name:"PG",teacher_id:"t1",active:false})).status,200,"the temporary class student can be archived for the removal check");
+assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"PG"})).status,200,"owner can remove an unused class from active choices");
+assert.equal((await dataCall("roster","GET")).data.classes.includes("PG"),false,"removed classes disappear from active class choices");
+assert.equal((await call("owner","PUT",undefined,{action:"classRestore",name:"PG"})).status,200,"owner can restore a removed class without deleting its record");
+assert.ok((await dataCall("roster","GET")).data.classes.includes("PG"),"restored classes return to active class choices");
 const profileCall=async(path,method,user,body={})=>{
   const response=await handlePortalData(new Request("https://portal.test/portal/api/"+path,{method}),env,user,body);
   return {status:response.status,data:await response.json()};
@@ -194,7 +210,7 @@ assert.equal(db.sqlite.prepare("SELECT password_hash FROM sfa_portal_users WHERE
 const removeHelperLogin=await dataCall("staff-credentials","PUT",{role:"helper",username:"helper.new"});
 assert.equal(removeHelperLogin.status,200,"owner can remove helper sign-ins");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_users WHERE username='helper.new'").get().count,0);
-db.prepare("CREATE TABLE sfa_portal_student_users(username TEXT PRIMARY KEY,student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE,salt TEXT NOT NULL,password_hash TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_student_users(username TEXT PRIMARY KEY,student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE,salt TEXT NOT NULL,password_hash TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
 db.prepare("INSERT INTO sfa_portal_student_users(username,student_id,salt,password_hash,active) VALUES(?,?,?,?,1)")
   .bind("student.archive","s5","student-salt","student-hash").run();
 db.prepare("INSERT INTO sfa_portal_sessions(token_hash,username,auth_stamp,expires_at) VALUES(?,?,?,?)")

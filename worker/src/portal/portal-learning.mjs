@@ -1,4 +1,4 @@
-import { portalFeatureAllowed, portalClasses } from "./portal-academics.mjs";
+import { portalFeatureAllowed, getPortalClasses, portalClasses } from "./portal-academics.mjs";
 
 let learningSchemaReady = false;
 const maxFileBytes=1_000_000;
@@ -67,10 +67,11 @@ function safeLink(value){
   if(url.protocol!=="https:"||url.username||url.password)fail("Resource links must be secure https links.");
   return url.href;
 }
-function classScope(value,legacyValue="*"){
+async function classScope(db,value,legacyValue="*"){
   const raw=Array.isArray(value)?value:(typeof value==="string"?[value]:[legacyValue]);
   if(!raw.length)fail("Choose at least one class or select All classes.");
-  if(raw.some(scope=>typeof scope!=="string"||(scope!=="*"&&!portalClasses.includes(scope))))fail("Choose valid academy classes.");
+  const activeClasses=new Set((await getPortalClasses(db)).map(item=>item.className));
+  if(raw.some(scope=>typeof scope!=="string"||(scope!=="*"&&!activeClasses.has(scope))))fail("Choose valid academy classes.");
   const classes=[...new Set(raw)];
   if(classes.includes("*"))return {legacy:"*",classes:["*"]};
   return {legacy:classes.length===1?classes[0]:"*",classes};
@@ -178,7 +179,7 @@ async function saveLearning(db,user,body){
     return {deleted:true,id};
   }
   if(body.action==="tab"){
-    const title=cleanText(body.title,"Section title",60),scope=classScope(body.classNames,body.className);
+    const title=cleanText(body.title,"Section title",60),scope=await classScope(db,body.classNames,body.className);
     const active=body.active===false?0:1;
     const parentId=typeof body.parentId==="string"&&body.parentId.trim()?body.parentId.trim():null;
     if(parentId){if(parentId.length>160)fail("Choose a valid parent category.");if(!(await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id=?",parentId).first()))fail("Parent category not found.",404);}
@@ -386,6 +387,7 @@ export async function handlePortalLearning(request,env,user,body={}){
   if(!["/portal/api/learning","/portal/api/conversations","/portal/api/messages","/portal/api/messages/unread"].includes(path))return null;
   try{
     await ensureLearningSchema(env.DB);
+    await getPortalClasses(env.DB);
     if(path==="/portal/api/learning"){
       if(method==="GET")return json(await listLearning(env.DB,user));
       if(method==="PUT")return json(await saveLearning(env.DB,user,body));
