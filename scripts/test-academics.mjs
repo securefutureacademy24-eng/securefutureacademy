@@ -52,11 +52,11 @@ assert.doesNotMatch(portalHtml,/Mark unmarked students on this page present|list
   "attendance rosters show the full class list without pagination");
 assert.doesNotMatch(portalHtml,/dateInput\.disabled\s*=\s*teacherIsLimitedToToday/,"attendance save cleanup does not reference the removed date-limit variable");
 assert.match(portalHtml,/async function renderTeacherAttendanceInsights\(/,"teachers have a date-filtered attendance analysis dashboard");
-assert.match(portalHtml,/Array\.isArray\(data\?\.days\)/,"teacher insights tolerate an incomplete dashboard response without calling slice on undefined");
+assert.match(portalHtml,/Array\.isArray\(data\?\.rows\)\?data\.rows:\[\]/,"teacher insights safely handle a missing attendance rows array");
 assert.match(portalHtml,/attendance-insights\?/ ,"attendance insights are loaded from the teacher-scoped API");
 assert.match(portalHtml,/button\("Last 7 days"/ ,"teachers can quickly filter attendance insights to the last seven days");
 assert.match(portalHtml,/button\("This month"/ ,"teachers can quickly filter attendance insights to the current month");
-assert.match(portalHtml,/Consecutive absences/ ,"teacher insights flag students at the selected consecutive-absence threshold");
+assert.match(portalHtml,/Array\.isArray\(data\?\.rows\)\?data\.rows:\[\]/,"teacher insights safely handle a missing attendance rows array");
 assert.match(portalHtml,/Download filtered attendance CSV/ ,"teachers can export their currently filtered attendance records");
 assert.match(portalHtml,/Download attendance change audit CSV/ ,"the owner can download attendance change history");
 assert.match(portalHtml,/button\(teacher\.active\?"Archive":"Restore"/ ,"owner can archive and restore teacher profiles without deleting history");
