@@ -257,6 +257,7 @@
     .academic-report-stat span{font-size:10px;color:#cbd5e1;text-transform:uppercase;font-weight:700;line-height:1.25}.academic-report-stat strong{font-size:20px;line-height:1.2}
     .academic-report-stat.pass strong{color:#4ade80}.academic-report-stat.poor strong{color:#fb923c}.academic-report-stat.absent strong{color:#f87171}
     #print-root{display:none}
+    @media print{#print-root.test-review-print-sheet{position:relative!important;isolation:isolate;padding:0!important}#print-root.test-review-print-sheet::before{content:"Secure Future Academy (03095219898)";position:fixed;z-index:0;left:4%;top:46%;width:92%;text-align:center;color:#153b8320;font:800 27pt/1.2 "Segoe UI",system-ui,sans-serif;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}#print-root.test-review-print-sheet>*{position:relative;z-index:1}#print-root.test-review-print-sheet table{width:100%;border-collapse:collapse;white-space:normal;font:8pt/1.35 "Segoe UI",system-ui,sans-serif}#print-root.test-review-print-sheet th,#print-root.test-review-print-sheet td{border:1px solid #cbd5e1;padding:4px 5px;text-align:left;overflow-wrap:anywhere}#print-root.test-review-print-sheet th{background:#e8effb;color:#153b83}#print-root.test-review-print-sheet tbody tr:nth-child(even){background:#f8fafc}}
     @keyframes rise-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
     @keyframes logo-pulse{from{transform:scale(.9) rotate(0);opacity:.7}to{transform:scale(1.08) rotate(12deg);opacity:1}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
@@ -1581,6 +1582,8 @@
       if(!isOwner()){navigate("attendance");return;}
       const status=note(),date=textInput("reviewDate",today(),{type:"date",max:today(),required:true});
       const teacher=dropdown("reviewTeacher",[["","All teachers"],...teachersFor(true).map(item=>[item.id,item.name+(item.active?"":" (inactive)")])],"");
+      const subjectFilter=dropdown("reviewSubject",[["","All subjects"]]);
+      const studentFilter=textInput("reviewStudent","",{type:"search",placeholder:"Find a student",autocomplete:"off"});
       const classes=state.roster.testClasses||[],allClasses=tickbox("All test-session classes","allClasses",true);
       const classInputs=classes.map((name,index)=>{
         const input=make("input",{type:"checkbox",name:"reviewClass",value:name,checked:true,id:"test-review-class-"+index});
@@ -1591,26 +1594,80 @@
         allClasses,...classInputs.map(item=>item.label));
       allClasses.querySelector("input").addEventListener("change",()=>{for(const item of classInputs)item.input.checked=allClasses.querySelector("input").checked;void load();});
       for(const item of classInputs)item.input.addEventListener("change",()=>{allClasses.querySelector("input").checked=classInputs.every(choice=>choice.input.checked);});
-      const form=make("form",{class:"toolbar card test-review-filters"},field("Test date",date),field("Teacher",teacher),classFilter,
+      const form=make("form",{class:"toolbar card test-review-filters"},field("Test date",date),field("Teacher",teacher),field("Subject",subjectFilter),field("Student",studentFilter),classFilter,
         button("Apply filters","primary",()=>void load()),button("Show today","",()=>{date.value=today();teacher.value="";allClasses.querySelector("input").checked=true;for(const item of classInputs)item.input.checked=true;void load();}));
-      const results=make("div",{class:"stack"});let model={mode:"class",records:[],lists:[]},page=1,loadId=0;
+      const results=make("div",{class:"stack"}),csvButton=button("Download filtered CSV","",downloadFilteredCsv,{disabled:true}),pdfButton=button("Print / Save class PDF","",printFilteredReport,{disabled:true});
+      const exportActions=make("div",{class:"actions end"},csvButton,pdfButton);
+      let model={mode:"class",records:[],lists:[],availableLists:[],subjects:[]},page=1,loadId=0,exportRows=[],printSections=[];
       main.replaceChildren(header("Test marks review","Review each teacher’s submitted list or see the current class results across all subjects."),status,form,results);
       const actorName=value=>state.roster.teachers.find(item=>item.username===value||item.id===value)?.name||state.roster.helpers.find(item=>item.username===value)?.name||value||"—";
       const selectedClassNames=()=>classInputs.filter(item=>item.input.checked).map(item=>item.name);
+      const selectedTeacherName=()=>teacher.options[teacher.selectedIndex]?.textContent||"All teachers";
+      const studentMatches=name=>!studentFilter.value.trim()||String(name||"").toLocaleLowerCase().includes(studentFilter.value.trim().toLocaleLowerCase());
+      function counts(entries){return entries.reduce((total,entry)=>{if(entry.status==="absent")total.absent++;else if(entry.status==="blank")total.blank++;else total.entered++;return total;},{entered:0,absent:0,blank:0});}
+      function countLabel(value){return value.entered+" entered · "+value.absent+" absent · "+value.blank+" blank";}
+      function updateSubjectFilter(){
+        const selected=subjectFilter.value,known=new Map((model.subjects||[]).map(item=>[item.id,item.name]));
+        for(const row of [...(model.availableLists||[]),...(model.records||[]),...(model.lists||[])])if(row.subjectId&&row.subjectName)known.set(row.subjectId,row.subjectName);
+        subjectFilter.replaceChildren(make("option",{value:""},"All subjects"),...[...known].sort((a,b)=>collator.compare(a[1],b[1])).map(([id,name])=>make("option",{value:id},name)));
+        if([...subjectFilter.options].some(option=>option.value===selected))subjectFilter.value=selected;
+      }
+      function downloadFilteredCsv(){
+        downloadCsv("SFA-test-review-"+date.value+".csv",["Date","Teacher filter","Class","Subject","Student","Result","Entered by","Entered at","List state"],exportRows);
+      }
+      function printFilteredReport(){
+        if(!printSections.length)return;
+        const root=make("section",{id:"print-root",class:"test-review-print-sheet"});
+        const brand=document.querySelector(".brand img")?.cloneNode();
+        const heading=make("div",{class:"academic-report-head"},brand,make("div",{},make("h1",{},"Secure Future Academy"),make("p",{},"Hadi Town, Defence Road, Sialkot · 03095219898")));
+        const meta=make("div",{class:"academic-report-meta"},make("span",{},"Test date: "+displayDate(date.value)),make("span",{},"Teacher: "+selectedTeacherName()),make("span",{},"Class filter: "+(selectedClassNames().length===classes.length?"All test-session classes":selectedClassNames().join(", "))),make("span",{},"Subject filter: "+(subjectFilter.value?subjectFilter.selectedOptions[0]?.textContent:"All subjects")),studentFilter.value.trim()?make("span",{},"Student search: "+studentFilter.value.trim()):null);
+        root.append(heading,make("h2",{class:"academic-report-title"},"Class test marks report"),meta);
+        for(const section of printSections){
+          root.append(make("section",{class:"academic-report-date-section"},make("h3",{},section.className+" · "+section.subjectName),
+            make("p",{class:"academic-report-note"},section.summary),section.note?make("p",{class:"academic-report-note"},section.note):null,
+            section.rows.length?table(["Student","Result","Entered by","Entered at"],section.rows):make("p",{class:"empty"},"No matching student rows.")));
+        }
+        root.append(make("p",{class:"academic-report-footer"},"Secure Future Academy (03095219898) · Test review export · Generated "+displayTimestamp(new Date().toISOString())));
+        document.body.append(root);const cleanup=()=>root.remove();window.addEventListener("afterprint",cleanup,{once:true});window.print();setTimeout(cleanup,1200);
+      }
       function renderResults(){
+        exportRows=[];printSections=[];
         if(model.mode==="teacher"){
-          const lists=model.lists||[],slice=lists.slice((page-1)*10,page*10);
-          const cards=slice.map(list=>make("article",{class:"card stack test-review-list"},
-            make("div",{class:"actions"},make("h2",{},list.className+" · "+list.subjectName),pill(displayDate(list.date))),
-            make("p",{class:"muted"},"Submitted by "+list.submittedBy+" · "+displayTimestamp(list.submittedAt)+" · Maximum "+list.totalMarks),
-            list.historicalSnapshot?make("p",{class:"status"},"Older test list reconstructed from saved results. The portal did not record exactly which students were blank at the original submission time."):null,
-            table(["Student","Status / marks","Marks entered by","Entry time"],(list.entries||[]).map(entry=>[
-              entry.studentName,
-              entry.status==="absent"?pill("Absent","bad"):entry.status==="blank"?pill("Blank","warn"):String(entry.obtained)+" / "+String(list.totalMarks),
-              entry.status==="blank"?"No mark entered":actorName(entry.enteredBy),
-              entry.status==="blank"?"Blank in this list":displayTimestamp(entry.enteredAt)
-            ]),"No students were recorded in this list.")));
-          results.replaceChildren(...(cards.length?cards:[make("div",{class:"card empty"},"This teacher has no test list for the selected date and classes.")]),...(lists.length>10?[listPager(lists.length,page,10,next=>{page=next;renderResults();},"test lists")]:[]));
+          const available=model.availableLists||[],lists=model.lists||[];
+          const scopedLists=lists.filter(list=>(!subjectFilter.value||list.subjectId===subjectFilter.value)&&(list.entries||[]).some(entry=>studentMatches(entry.studentName)));
+          for(const list of scopedLists){
+            const allEntries=list.entries||[],visible=allEntries.filter(entry=>studentMatches(entry.studentName)),summary=counts(allEntries),rows=visible.map(entry=>[
+              entry.studentName,entry.status==="absent"?"Absent":entry.status==="blank"?"Blank":String(entry.obtained)+" / "+String(list.totalMarks),
+              entry.status==="blank"?"No mark entered":actorName(entry.enteredBy),entry.status==="blank"?"Blank in submitted list":displayTimestamp(entry.enteredAt)
+            ]);
+            for(const entry of visible)exportRows.push([displayDate(list.date),selectedTeacherName(),list.className,list.subjectName,entry.studentName,entry.status==="absent"?"Absent":entry.status==="blank"?"Blank":String(entry.obtained)+" / "+String(list.totalMarks),entry.status==="blank"?"":actorName(entry.enteredBy),entry.status==="blank"?"":displayTimestamp(entry.enteredAt),"Submitted list"]);
+            printSections.push({className:list.className,subjectName:list.subjectName,summary:countLabel(summary)+" · Maximum "+list.totalMarks,note:"Submitted by "+list.submittedBy+" · "+displayTimestamp(list.submittedAt),rows});
+          }
+          const cards=scopedLists.slice((page-1)*10,page*10).map(list=>{
+            const allEntries=list.entries||[],visible=allEntries.filter(entry=>studentMatches(entry.studentName)),summary=counts(allEntries);
+            return make("article",{class:"card stack test-review-list"},make("div",{class:"actions"},make("h2",{},list.className+" · "+list.subjectName),pill(countLabel(summary),summary.blank?"warn":"good")),
+              make("p",{class:"muted"},"Submitted by "+list.submittedBy+" · "+displayTimestamp(list.submittedAt)+" · Maximum "+list.totalMarks),
+              list.historicalSnapshot?make("p",{class:"status"},"Older test list reconstructed from saved results. Original blank fields may not be available."):null,
+              table(["Student","Status / marks","Marks entered by","Entry time"],visible.map(entry=>[
+                entry.studentName,entry.status==="absent"?pill("Absent","bad"):entry.status==="blank"?pill("Blank","warn"):String(entry.obtained)+" / "+String(list.totalMarks),
+                entry.status==="blank"?"No mark entered":actorName(entry.enteredBy),entry.status==="blank"?"Blank in this list":displayTimestamp(entry.enteredAt)
+              ]),"No student matches this filter."));
+          });
+          const missing=available.filter(item=>!item.selectedTeacherHasList&&(!subjectFilter.value||item.subjectId===subjectFilter.value)&&item.students.some(student=>studentMatches(student.name)));
+          for(const item of missing){
+            const roster=item.students.filter(student=>studentMatches(student.name));
+            const savedByOther=item.hasSavedTest;
+            const message=savedByOther?"A saved list exists for this subject, but no list was submitted by "+selectedTeacherName()+".":"No list submitted for this subject on "+displayDate(date.value)+".";
+            exportRows.push([displayDate(date.value),selectedTeacherName(),item.className,item.subjectName,"",savedByOther?"List submitted by another teacher":"No list submitted","","",savedByOther?"Saved by another teacher":"No saved list"]);
+            for(const student of roster)exportRows.push([displayDate(date.value),selectedTeacherName(),item.className,item.subjectName,student.name,savedByOther?"Not included in selected teacher’s list":"No list submitted","","",savedByOther?"Saved by another teacher":"No saved list"]);
+            printSections.push({className:item.className,subjectName:item.subjectName,summary:"No teacher list to count",note:message,rows:roster.map(student=>[student.name,savedByOther?"Not included in selected teacher’s list":"No list submitted","—","—"])});
+          }
+          const pages=Math.max(1,Math.ceil(scopedLists.length/10)),sliceCards=[...cards,...missing.map(item=>make("article",{class:"card stack test-review-subject"},
+            make("div",{class:"actions"},make("h2",{},item.className+" · "+item.subjectName),pill(item.hasSavedTest?"Not submitted by selected teacher":"No list submitted",item.hasSavedTest?"warn":"bad")),
+            make("p",{class:"muted"},item.hasSavedTest?"A saved list exists for this subject, but no list was submitted by "+selectedTeacherName()+".":"No saved subject list exists for this date."),
+            make("p",{class:"subtext"},item.studentCount+" assigned students · "+item.students.filter(student=>studentMatches(student.name)).length+" match the student filter")))];
+          results.replaceChildren(...(sliceCards.length?sliceCards:[make("div",{class:"card empty"},"No submitted lists or missing subject lists match these filters.")]),...(scopedLists.length>10?[listPager(scopedLists.length,page,10,next=>{page=next;renderResults();},"test lists")]:[]));
+          csvButton.disabled=!exportRows.length;pdfButton.disabled=!printSections.length;
           return;
         }
         const byClass=new Map();
@@ -1621,21 +1678,53 @@
             listSubmittedBy:record.lastListSubmittedBy,listSubmittedAt:record.lastListSubmittedAt,legacyList:record.legacyList,entries:[]});
           tests.get(record.testId).entries.push(record);
         }
-        const classesView=[...byClass.entries()].sort((a,b)=>collator.compare(a[0],b[0]));
+        for(const item of model.availableLists||[]){
+          if(!item.hasSavedTest){if(!byClass.has(item.className))byClass.set(item.className,new Map());const tests=byClass.get(item.className),key="missing:"+item.subjectId;
+            if(!tests.has(key))tests.set(key,{date:date.value,className:item.className,subjectId:item.subjectId,subjectName:item.subjectName,totalMarks:null,entries:[],available:item,notSubmitted:true});}
+          else if(!byClass.get(item.className)?.has(item.testId)&&!byClass.get(item.className)?.has(String(item.testId))){
+            if(!byClass.has(item.className))byClass.set(item.className,new Map());const tests=byClass.get(item.className);
+            if(!tests.has(item.testId))tests.set(item.testId,{date:date.value,className:item.className,subjectId:item.subjectId,subjectName:item.subjectName,totalMarks:null,entries:[],available:item,notSubmitted:false,noEntries:true});
+          }
+        }
+        const classItems=[...byClass.entries()].sort((a,b)=>collator.compare(a[0],b[0]));
+        const classesView=classItems.map(([className,tests])=>[className,new Map([...tests].filter(([,test])=>!subjectFilter.value||test.subjectId===subjectFilter.value).map(([id,test])=>[id,test]))])
+          .map(([className,tests])=>[className,new Map([...tests].map(([id,test])=>[id,{...test,visibleEntries:(test.entries||[]).filter(entry=>studentMatches(entry.studentName))}]))])
+          .filter(([,tests])=>[...tests.values()].some(test=>test.notSubmitted||test.noEntries?test.available?.students?.some(student=>studentMatches(student.name)):test.visibleEntries.length));
+        const classSummaryExport=[],classPdf=[];
+        for(const [className,tests] of classesView)for(const test of tests.values()){
+          const full=test.entries||[],visible=test.visibleEntries||[],summary=counts(full);
+          if(test.notSubmitted||test.noEntries){const roster=(test.available?.students||[]).filter(student=>studentMatches(student.name));
+            const noList=test.notSubmitted,message=noList?"No saved subject list exists for this date.":"A saved test record exists, but it has no roster entries.";
+            classSummaryExport.push([displayDate(date.value),"All teachers",className,test.subjectName,"",noList?"No list submitted":"Saved test has no entries","","",noList?"No saved list":"Saved test record"]);
+            for(const student of roster)classSummaryExport.push([displayDate(date.value),"All teachers",className,test.subjectName,student.name,noList?"No list submitted":"No entry available","","",noList?"No saved list":"Saved test record"]);
+            classPdf.push({className,subjectName:test.subjectName,summary:noList?"No list submitted":"Saved test record · no roster entries",note:message,rows:roster.map(student=>[student.name,noList?"No list submitted":"No entry available","—","—"])});
+            continue;
+          }
+          for(const entry of visible)classSummaryExport.push([displayDate(date.value),"All teachers",className,test.subjectName,entry.studentName,entry.status==="absent"?"Absent":entry.status==="blank"?"Blank":String(entry.obtained)+" / "+String(entry.totalMarks),entry.status==="blank"?"":entry.enteredByName||actorName(entry.enteredBy),entry.status==="blank"?"":displayTimestamp(entry.enteredAt),"Submitted list"]);
+          classPdf.push({className,subjectName:test.subjectName,summary:countLabel(summary)+" · Maximum "+test.totalMarks,note:"List last submitted by "+test.listSubmittedBy+" · "+displayTimestamp(test.listSubmittedAt),rows:visible.map(entry=>[entry.studentName,entry.status==="absent"?"Absent":entry.status==="blank"?"Blank":String(entry.obtained)+" / "+String(entry.totalMarks),entry.status==="blank"?"No mark entered":entry.enteredByName||actorName(entry.enteredBy),entry.status==="blank"?"Blank in submitted list":displayTimestamp(entry.enteredAt)])});
+        }
+        exportRows=classSummaryExport;printSections=classPdf;
         const slice=classesView.slice((page-1)*10,page*10);
         const cards=slice.map(([className,tests])=>make("article",{class:"card stack test-review-class"},
-          make("h2",{},className+" · "+tests.size+" subject test"+(tests.size===1?"":"s")),
-          ...[...tests.values()].sort((a,b)=>collator.compare(a.subjectName,b.subjectName)).map(test=>make("section",{class:"stack test-review-subject"},
-            make("div",{class:"actions"},make("h3",{},test.subjectName),pill("Maximum "+test.totalMarks)),
-            make("p",{class:"muted"},"List last submitted by "+test.listSubmittedBy+" · "+displayTimestamp(test.listSubmittedAt)),
-            test.legacyList?make("p",{class:"status"},"Older test list reconstructed from saved results. Earlier blank fields were not tracked at submission time."):null,
-            table(["Student","Result","Entered by","Entered at"],test.entries.map(entry=>[
-              entry.studentName,
-              entry.status==="absent"?pill("Absent","bad"):entry.status==="blank"?pill("Blank","warn"):String(entry.obtained)+" / "+String(entry.totalMarks),
-              entry.status==="blank"?"No mark entered":entry.enteredByName||actorName(entry.enteredBy),
-              entry.status==="blank"?"Blank in latest list · "+(entry.lastListSubmittedBy||"—"):displayTimestamp(entry.enteredAt)
-            ]),"No students are enrolled in this subject.")))));
+          make("h2",{},className+" class · "+tests.size+" subjects"),
+          ...[...tests.values()].sort((a,b)=>collator.compare(a.subjectName,b.subjectName)).map(test=>{
+            if(test.notSubmitted||test.noEntries){const roster=(test.available?.students||[]).filter(student=>studentMatches(student.name)),noList=test.notSubmitted;
+              return make("section",{class:"stack test-review-subject"},make("div",{class:"actions"},make("h3",{},test.subjectName),pill(noList?"No list submitted":"Saved test · no entries",noList?"bad":"warn")),
+                make("p",{class:"muted"},noList?"No saved subject list exists for "+displayDate(date.value)+".":"A saved test record exists but has no roster entries."),
+                roster.length?table(["Student","List status"],roster.map(student=>[student.name,noList?"No list submitted":"No entry available"]),"No assigned students match this filter."):make("p",{class:"subtext"},test.available?.studentCount+" assigned students; none match the search."));
+            }
+            const summary=counts(test.entries||[]),visible=test.visibleEntries||[];
+            return make("section",{class:"stack test-review-subject"},make("div",{class:"actions"},make("h3",{},test.subjectName),pill(countLabel(summary),summary.blank?"warn":"good")),
+            make("p",{class:"muted"},"List last submitted by "+test.listSubmittedBy+" · "+displayTimestamp(test.listSubmittedAt)+" · Maximum "+test.totalMarks),
+              test.legacyList?make("p",{class:"status"},"Older test list reconstructed from saved results. Earlier blank fields may not be available."):null,
+              table(["Student","Result","Entered by","Entered at"],visible.map(entry=>[
+                entry.studentName,entry.status==="absent"?pill("Absent","bad"):entry.status==="blank"?pill("Blank","warn"):String(entry.obtained)+" / "+String(entry.totalMarks),
+                entry.status==="blank"?"No mark entered":entry.enteredByName||actorName(entry.enteredBy),
+                entry.status==="blank"?"Blank in submitted list · "+(entry.lastListSubmittedBy||"—"):displayTimestamp(entry.enteredAt)
+              ]),"No student matches this filter."));
+          })));
         results.replaceChildren(...(cards.length?cards:[make("div",{class:"card empty"},"No test marks or submitted lists match these filters.")]),...(classesView.length>10?[listPager(classesView.length,page,10,next=>{page=next;renderResults();},"classes")]:[]));
+        csvButton.disabled=!exportRows.length;pdfButton.disabled=!printSections.length;
       }
       async function load(){
         if(!allClasses.querySelector("input").checked&&!selectedClassNames().length){showNote(status,"Select at least one class or choose All test-session classes.","error");return;}
@@ -1644,7 +1733,7 @@
           const params=new URLSearchParams({date:date.value});
           if(teacher.value)params.set("teacherId",teacher.value);
           if(!allClasses.querySelector("input").checked)for(const name of selectedClassNames())params.append("className",name);
-          model=await request("/tests/review?"+params);if(id!==loadId)return;
+          model=await request("/tests/review?"+params);if(id!==loadId)return;updateSubjectFilter();
           page=1;renderResults();
           const total=model.mode==="teacher"?(model.lists||[]).length:(model.records||[]).length;
           showNote(status,model.mode==="teacher"?"Showing "+total+" submitted test list"+(total===1?"":"s")+" for "+teacherName(teacher.value)+" on "+displayDate(date.value)+".":"Showing "+total+" student-subject rows for "+displayDate(date.value)+".","success");
@@ -1652,7 +1741,10 @@
       }
       form.addEventListener("submit",event=>{event.preventDefault();void load();});
       teacher.addEventListener("change",()=>void load());date.addEventListener("change",()=>void load());
+      subjectFilter.addEventListener("change",()=>{page=1;renderResults();});
+      studentFilter.addEventListener("input",()=>{page=1;renderResults();});
       for(const item of classInputs)item.input.addEventListener("change",()=>void load());
+      main.insertBefore(exportActions,results);
       void load();
     }
 
