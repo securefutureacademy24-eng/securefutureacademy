@@ -96,14 +96,12 @@
     .insight-kpi{display:grid;gap:.15rem;padding:.9rem;background:linear-gradient(145deg,#fff,#eef4fb);border:1px solid #dbe5f0;border-radius:14px;box-shadow:var(--shadow)}
     .insight-kpi strong{font-size:clamp(1.2rem,3vw,1.65rem);line-height:1.2;color:var(--accent-dark)}
     .insight-kpi span{font-size:.82rem;color:var(--muted)}
-    .insight-bars{display:grid;gap:.75rem}
     .insight-bar-track{height:.7rem;overflow:hidden;border-radius:99px;background:#e7edf4}
     .insight-bar-fill{height:100%;border-radius:inherit;background:linear-gradient(90deg,#2376a8,#15837c)}
-    .insight-bar-value{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
-    .insight-day-list,.insight-student-list{display:grid;gap:.6rem}
-    .insight-day-card,.insight-student-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.45rem .8rem;padding:.8rem;border:1px solid #dfe8f1;border-radius:12px;background:#fff}
-    .insight-day-card small,.insight-student-card small{color:var(--muted)}
-    .insight-day-card .insight-bar-track,.insight-student-card .insight-bar-track{grid-column:1/-1}
+    .insight-student-list{display:grid;gap:.6rem}
+    .insight-student-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.45rem .8rem;padding:.8rem;border:1px solid #dfe8f1;border-radius:12px;background:#fff}
+    .insight-student-card small{color:var(--muted)}
+    .insight-student-card .insight-bar-track{grid-column:1/-1}
     .insight-detail-list{display:grid;gap:.5rem}
     .insight-detail-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem .75rem;align-items:center;padding:.75rem;border:1px solid #e0e8f0;border-radius:11px;background:#fff}
     .insight-detail-card small{color:var(--muted)}
@@ -280,7 +278,7 @@
       .insight-filters .insight-date-shortcuts{flex-wrap:wrap}
       .insight-filters .insight-filter-submit{width:100%}
       .insight-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
-      .insight-day-card,.insight-student-card{padding:.7rem}
+      .insight-student-card{padding:.7rem}
       .class-head,.student-row{padding-inline:.6rem}
       .marks span{min-width:3.7rem;font-size:.80rem;padding-inline:.32rem}
     }
@@ -379,7 +377,7 @@
       .insight-kpis{gap:.5rem}
       .insight-kpi{padding:.68rem;border-radius:11px}
       .insight-kpi strong{font-size:1.2rem}
-      .insight-day-card,.insight-student-card{padding:.65rem}
+      .insight-student-card{padding:.65rem}
       .class-head{padding:.55rem .75rem}
       .student-row{min-height:2.8rem;padding:.38rem .75rem}
       .attendance-save{padding:.62rem;gap:.5rem}
@@ -1036,7 +1034,7 @@
         try{
           const query=new URLSearchParams({from:fromInput.value,to:toInput.value,className:classFilter.value});
           const data=await request("/attendance-insights?"+query),rows=Array.isArray(data?.rows)?data.rows:[];
-          const sourceStudents=Array.isArray(data?.students)?data.students:[],classesData=Array.isArray(data?.classes)?data.classes:[],daysData=Array.isArray(data?.days)?data.days:[];
+          const sourceStudents=Array.isArray(data?.students)?data.students:[];
           if(!rows.length){content.replaceChildren(make("section",{class:"card stack insight-empty"},make("h2",{},"No submitted attendance in this range"),make("p",{class:"muted"},"Choose a wider date range or another class. Missing or unsubmitted days are not counted as absences.")));exportRows=[];exportStudents=[];showNote(status,"");return;}
           const rateThreshold=Number(attendanceThreshold.value),streakThreshold=Number(absenceThreshold.value),byStudent=new Map();
           for(const row of rows){if(!byStudent.has(row.studentId))byStudent.set(row.studentId,[]);byStudent.get(row.studentId).push(row);}
@@ -1068,14 +1066,6 @@
             ["Absent records",String(summary.absent),"Across the selected dates"],
             ["Days submitted",String(summary.daysRecorded),"Unsubmitted days are excluded"]
           ].map(([label,valueText,help])=>make("article",{class:"insight-kpi"},make("strong",{},valueText),make("span",{},label),make("small",{class:"subtext"},help))));
-          const classCards=classesData.length?classesData.map(item=>make("div",{class:"insight-day-card"},
-            make("strong",{},item.className+" class"),make("span",{class:"pill"},item.present+" present · "+item.absent+" absent"),
-            make("div",{class:"insight-bar-track","aria-label":item.className+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
-            make("small",{},percent(item.rate)+" · "+item.leave+" on leave"))):[make("p",{class:"empty"},"No class data.")];
-          const days=daysData.slice(0,30).map(item=>make("div",{class:"insight-day-card"},
-            make("strong",{},displayDate(item.date)),make("span",{class:"pill"},percent(item.rate)),
-            make("div",{class:"insight-bar-track","aria-label":displayDate(item.date)+" attendance rate"},make("div",{class:"insight-bar-fill",style:"width:"+Math.max(0,Math.min(100,item.rate))+"%"})),
-            make("small",{},item.present+" present · "+item.absent+" absent · "+item.leave+" leave")));
           const studentCards=filteredStudents.map(item=>{
             const flags=[];if(item.belowThreshold)flags.push("Below "+rateThreshold+"% threshold");if(item.consecutiveFlag)flags.push(item.longestStreak+" consecutive absences");
             return make("article",{class:"insight-student-card"},
@@ -1089,8 +1079,6 @@
             make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Students to follow up"),pill(String(filteredStudents.length)+" shown",filteredStudents.length?"warn":"good")),
               make("p",{class:"muted"},"Showing students who meet the selected filter. Consecutive absences count adjacent submitted school days; Sundays are skipped. A missing or unsubmitted day is not treated as an absence."),
               make("div",{class:"insight-student-list"},studentCards.length?studentCards:make("p",{class:"empty"},studentFilter.value==="concern"?"No students are below the threshold or have a consecutive absence streak.":"No students match this filter."))),
-            make("section",{class:"card stack"},make("h2",{},"Compare classes"),make("div",{class:"insight-bars"},classCards)),
-            make("section",{class:"card stack"},make("h2",{},"Daily trend"),make("p",{class:"subtext"},"Up to 30 submitted school days in the selected range."),make("div",{class:"insight-day-list"},days.length?days:make("p",{class:"empty"},"No day data."))),
             make("p",{class:"subtext"},"Analysis uses submitted attendance only. Leave does not lower the attendance rate. The attendance percentage is calculated from present and absent records."));
           showNote(status,data.truncated?"Showing the first 10,000 attendance records. Narrow the date range for complete counts, consecutive-absence results and export.":"Showing "+filteredStudents.length+" students for "+displayDate(fromInput.value)+" to "+displayDate(toInput.value)+".",data.truncated?"error":"success");
         }catch(error){showNote(status,error.message,"error");}
