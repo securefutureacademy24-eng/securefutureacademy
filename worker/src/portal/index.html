@@ -727,7 +727,7 @@
     async function refreshRoster() {
       const data = await request("/roster");
       state.roster = {
-        teachers: data.teachers || [], students: data.students || [], helpers: data.helpers || []
+        teachers: data.teachers || [], students: data.students || [], helpers: data.helpers || [],testClasses:data.testClasses||[],subjectClasses:data.subjectClasses||[]
       };
       if(Array.isArray(data.classes))academyClasses=data.classes;
     }
@@ -1372,7 +1372,7 @@
       const from=textInput("from",start,{type:"date",max:end,required:true});
       const to=textInput("to",end,{type:"date",max:end,required:true});
       const mode=dropdown("mode",[["individual","Student performance report"],["class","Whole class report"]],"individual");
-      const reportClassNames=["Pre 9th","9th","10th","11th","12th"];
+      const reportClassNames=state.roster.testClasses?.length?state.roster.testClasses:["Pre 9th","9th","10th","11th","12th"];
       const classChoices=[...new Set(state.roster.students.filter(item=>item.active&&(ownerView||item.teacher_id===state.user.teacherId)&&reportClassNames.includes(item.class_name)).map(item=>item.class_name))].sort(collator.compare);
       const className=dropdown("className",classChoices.map(name=>[name,name]));
       const classChecks=classChoices.map((name,index)=>make("label",{class:"check"},make("input",{type:"checkbox",name:"reportClasses",value:name,checked:true,id:"report-class-"+index}),make("span",{},name)));
@@ -1538,7 +1538,8 @@
     function renderTests() {
       const status = note();
       const date = textInput("date", today(), {type:"date", max:today(), required:true});
-      const className = dropdown("className", ["Pre 9th","9th","10th","11th","12th"].map(item=>[item,item]));
+      const testClassChoices=state.roster.testClasses?.length?state.roster.testClasses:["Pre 9th","9th","10th","11th","12th"];
+      const className = dropdown("className", testClassChoices.map(item=>[item,item]));
       const subjectId = dropdown("subjectId", [["","Loading subjects…"]], "");
       const total = textInput("totalMarks", "100", {type:"number", min:"0.01", max:"100000", step:"any", required:true});
       const roster = make("div", {class:"stack"});
@@ -1680,6 +1681,10 @@
           const params=new URLSearchParams({date:date.value,className:className.value,subjectId:subjectId.value});
           model=await request("/tests?"+params);
           if(token!==loadToken)return;
+          const selectedClass=className.value;
+          className.replaceChildren(...(model.classes||[]).map(name=>make("option",{value:name},name)));
+          if((model.classes||[]).includes(selectedClass))className.value=selectedClass;
+          else if(model.classes?.length){className.value=model.classes[0];await load();return;}
           dailyPage=1;fillDailySummary();
           auditRows=model.audit||[];auditOffset=model.auditOffset||0;auditHasMore=Boolean(model.auditHasMore);fillAudit();
           const currentSubject=subjectId.value;
@@ -2088,8 +2093,11 @@
         const subjectName=id=>settings.subjects.find(subject=>subject.id===id)?.name||id;
         const subjectForm=make("form",{class:"toolbar card"});
         const subjectInput=textInput("subject","",{required:true,maxlength:"60",placeholder:"e.g. Mathematics"});
-        subjectForm.append(make("div",{class:"stack"},make("h2",{},"Subject catalogue"),make("p",{class:"muted"},"Add each subject once, then assign it to individual students. The test screen filters students by their own subject list."),make("div",{class:"toolbar"},field("New subject",subjectInput),make("button",{type:"submit",class:"button primary"},"Add subject")),table(["Subject","Status","Actions"],settings.subjects.map(subject=>[subject.name,activePill(subject.active),make("div",{class:"actions"},button("Edit","small",()=>editSubject(subject)),button(subject.active?"Deactivate":"Activate",subject.active?"danger small":"small",async()=>{
-          await request("/owner","PUT",{action:"subject",id:subject.id,name:subject.name,active:!subject.active});navigate("owner");
+        subjectForm.append(make("div",{class:"stack"},make("h2",{},"Subject catalogue"),make("p",{class:"muted"},"Rename subjects to update the catalog and existing reports. Deactivate a subject to keep past assignments and marks; permanent deletion is available only when it has no student or test history."),make("div",{class:"toolbar"},field("New subject",subjectInput),make("button",{type:"submit",class:"button primary"},"Add subject")),table(["Subject","Status","Actions"],settings.subjects.map(subject=>[subject.name,activePill(subject.active),make("div",{class:"actions"},button("Edit name","small",()=>editSubject(subject)),button(subject.active?"Deactivate":"Activate",subject.active?"danger small":"small",async()=>{
+          try{await request("/owner","PUT",{action:"subject",id:subject.id,name:subject.name,active:!subject.active});navigate("owner");}catch(error){showNote(status,error.message,"error");}
+        }),button("Delete permanently","danger small",async()=>{
+          if(!window.confirm("Permanently delete "+subject.name+"? This is allowed only if no students or tests use it."))return;
+          try{await request("/owner","PUT",{action:"subjectDelete",id:subject.id});navigate("owner");}catch(error){showNote(status,error.message,"error");}
         }))]),"No subjects created yet.")));
         subjectForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/owner","PUT",{action:"subject",name:subjectInput.value});navigate("owner");}catch(error){showNote(status,error.message,"error");}});
         const teacherPermissionRows=teachersFor(true).map(teacher=>[teacher.name,activePill(teacher.active),tickbox("Can enter and edit test marks","enabled",permissions.has(teacher.id),"Required in addition to the Teacher test-mark checkbox and date/edit rules below."),button("Save approval","small",async event=>{
@@ -2172,8 +2180,8 @@
           make("div",{class:"card stack"},make("h3",{},"Owner-only capabilities"),make("p",{class:"muted"},"Only the Owner can use these sensitive controls; staff and student checkboxes cannot grant them."),
             make("ul",{},["Teacher/helper accounts and credentials","Student records, guardian contacts, and enrollment changes","Attendance reports and school-day controls","Parent SMS/WhatsApp settings and outbound activity","Portal permissions, subject lists, student sign-ins, and owner password"].map(item=>make("li",{},item)))));
         const students=settings.students;
-        const testClassNames=["Pre 9th","9th","10th","11th","12th"];
-        const subjectEnrollmentClasses=[...testClassNames,"Extra"];
+        const testClassNames=(settings.classes||[]).filter(item=>item.testSession).map(item=>item.className);
+        const subjectEnrollmentClasses=(settings.classes||[]).filter(item=>item.subjectAssignable).map(item=>item.className);
         const subjectStudents=students.filter(student=>subjectEnrollmentClasses.includes(student.className));
         const eligibleClassFilter=dropdown("class",[["","All subject-enrolled classes"],...subjectEnrollmentClasses.map(name=>[name,name])]);
         const enrollmentSearch=textInput("search","",{type:"search",placeholder:"Search student or subject", "aria-label":"Search test-session students"});
@@ -2257,16 +2265,21 @@
         const classNameInput=textInput("name","",{maxlength:"60",required:true,placeholder:"e.g. PG or Matric Evening"});
         const classForm=make("form",{class:"toolbar card"},field("New class",classNameInput),make("button",{type:"submit",class:"button primary"},"Add class"));
         const classList=make("div",{class:"stack"});
-        const drawClassList=rows=>classList.replaceChildren(table(["Class","Status","Active students","Test session","Action"],rows.map(item=>[
-          item.className,activePill(Boolean(item.active)),Number(item.activeStudents||0),["Pre 9th","9th","10th","11th","12th"].includes(item.className)?pill("Eligible"):pill("Not eligible"),
-          item.active?button("Remove class","small danger",async()=>{
+        const editClass=item=>modal("Edit class",[
+          field("Class name",textInput("name",item.className,{maxlength:"60",required:true})),
+          tickbox("Allow test-session marks","testSession",Boolean(item.testSession),"This class will appear in test entry and test reports."),
+          tickbox("Allow subject assignments","subjectAssignable",Boolean(item.subjectAssignable),"This class will be available for student-specific test subjects.")
+        ],async form=>{await request("/owner","PUT",{action:"classUpdate",oldName:item.className,name:value(form,"name"),testSession:form.has("testSession"),subjectAssignable:form.has("subjectAssignable")});});
+        const drawClassList=rows=>classList.replaceChildren(table(["Class","Status","Active students","Test session","Actions"],rows.map(item=>[
+          item.className,activePill(Boolean(item.active)),Number(item.activeStudents||0),item.testSession?pill("Enabled"):pill("Off"),
+          make("div",{class:"actions"},button("Edit","small",()=>editClass(item)),item.active?button("Remove class","small danger",async()=>{
             if(!window.confirm("Remove "+item.className+" from the active class list? Existing history will be kept."))return;
             try{const result=await request("/owner","PUT",{action:"classRemove",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class removed from active choices. Its old records are retained.","success");}
             catch(error){showNote(status,error.message,"error");}
           }):button("Restore class","small",async()=>{
             try{const result=await request("/owner","PUT",{action:"classRestore",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class restored to the active choices.","success");}
             catch(error){showNote(status,error.message,"error");}
-          })
+          }))
         ]),"No classes have been configured."));
         drawClassList(settings.classes||[]);
         classForm.addEventListener("submit",async event=>{
@@ -2274,8 +2287,8 @@
           try{const result=await request("/owner","PUT",{action:"classAdd",name:classNameInput.value});settings.classes=result.classes;classNameInput.value="";await refreshRoster();drawClassList(settings.classes);showNote(status,"Class added to the active choices.","success");}
           catch(error){showNote(status,error.message,"error");}finally{submit.disabled=false;}
         });
-        const classManager=make("section",{class:"card stack"},make("h2",{},"Manage classes"),make("p",{class:"muted"},"Add or remove classes from the portal’s active choices. A class can be removed only after all its active students are moved or archived. Removing it preserves student, attendance, and test history; you can restore it later."),classForm,classList);
-        const overview=make("div",{class:"card stack"},classManager,make("h2",{},"Academy class summary"),make("p",{class:"muted"},"Test-session marks are available only to Pre 9th, 9th, 10th, 11th, and 12th. Other active classes can still use attendance and learning materials."),table(["Class","Active students","Test session"],(settings.classes||[]).filter(item=>item.active).map(item=>[item.className,Number(item.activeStudents||0),["Pre 9th","9th","10th","11th","12th"].includes(item.className)?pill("Eligible"):pill("Not eligible")]),"No active classes."));
+        const classManager=make("section",{class:"card stack"},make("h2",{},"Manage classes"),make("p",{class:"muted"},"Edit names to update current students, learning access, announcements, attendance snapshots, and test history together. Removing a class is an archive: move or archive active students first, then restore the class later if needed."),classForm,classList);
+        const overview=make("div",{class:"card stack"},classManager,make("h2",{},"Academy class summary"),make("p",{class:"muted"},"Choose whether each active class can use test sessions and student-specific subject assignments."),table(["Class","Active students","Test session","Subject assignments"],(settings.classes||[]).filter(item=>item.active).map(item=>[item.className,Number(item.activeStudents||0),item.testSession?pill("Enabled"):pill("Off"),item.subjectAssignable?pill("Enabled"):pill("Off")]),"No active classes."));
         const passwordForm=make("form",{class:"card stack"},make("h2",{},"Change owner password"),make("p",{class:"muted"},"Password changes are stored as a salted password hash. Saving signs out all owner sessions. If you forget the current password, use the one-time SFA_OWNER_RECOVERY_CODE configured in Cloudflare Worker secrets from the sign-in screen."),
           field("Current password",textInput("currentPassword","",{type:"password",autocomplete:"current-password",required:true})),
           field("New password",textInput("newPassword","",{type:"password",autocomplete:"new-password",minlength:"7",maxlength:"160",required:true})),
@@ -2350,7 +2363,7 @@
     }
 
     function editSubject(subject){
-      modal("Edit subject",[field("Subject name",textInput("name",subject.name,{required:true,maxlength:"60"})),
+      modal("Edit subject name",[field("Subject name",textInput("name",subject.name,{required:true,maxlength:"60"})),
         tickbox("Active subject","active",Boolean(subject.active),"Inactive subjects are hidden from new tests but existing records are retained.")],form=>request("/owner","PUT",{
           action:"subject",id:subject.id,name:value(form,"name"),active:form.has("active")
         }));

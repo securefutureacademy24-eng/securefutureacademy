@@ -1,5 +1,3 @@
-const eligibleClasses = ["Pre 9th", "9th", "10th", "11th", "12th"];
-const subjectClasses = [...eligibleClasses, "Extra"];
 const classes = ["Nursery", "Prep", "Extra", "1", "2", "3", "4", "5", "6", "7", "8", "Pre 9th", "9th", "10th", "11th", "12th"];
 export let portalClasses = [...classes];
 let schemaReady = false;
@@ -22,7 +20,9 @@ const validDate = value => {
 const schema = `
 CREATE TABLE IF NOT EXISTS sfa_portal_classes (
   class_name TEXT PRIMARY KEY COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
-  position INTEGER NOT NULL DEFAULT 0, updated_by TEXT NOT NULL DEFAULT 'system', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  position INTEGER NOT NULL DEFAULT 0, updated_by TEXT NOT NULL DEFAULT 'system', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  test_session_enabled INTEGER NOT NULL DEFAULT 0 CHECK(test_session_enabled IN (0,1)),
+  subject_assignable INTEGER NOT NULL DEFAULT 0 CHECK(subject_assignable IN (0,1))
 );
 CREATE TABLE IF NOT EXISTS sfa_portal_subjects (
   id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -168,20 +168,29 @@ async function ensureSchema(db) {
     // Before partial submissions existed, every saved test was required to be complete.
     await db.prepare("UPDATE sfa_portal_tests SET completed_at=COALESCE(updated_at,CURRENT_TIMESTAMP) WHERE completed_at IS NULL").run();
   }
+  const classColumns=(await db.prepare("PRAGMA table_info(sfa_portal_classes)").all()).results.map(column=>column.name);
+  if(!classColumns.includes("test_session_enabled"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN test_session_enabled INTEGER NOT NULL DEFAULT 0 CHECK(test_session_enabled IN (0,1))").run();
+  if(!classColumns.includes("subject_assignable"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN subject_assignable INTEGER NOT NULL DEFAULT 0 CHECK(subject_assignable IN (0,1))").run();
   for (const [position,className] of classes.entries()) {
-    await academicBind(db,"INSERT INTO sfa_portal_classes(class_name,position,updated_by) VALUES(?,?, 'system') ON CONFLICT(class_name) DO NOTHING",className,position).run();
+    const testEligible=["Pre 9th","9th","10th","11th","12th"].includes(className),subjectAssignable=testEligible||className==="Extra";
+    await academicBind(db,"INSERT INTO sfa_portal_classes(class_name,position,updated_by,test_session_enabled,subject_assignable) VALUES(?,?,'system',?,?) ON CONFLICT(class_name) DO NOTHING",className,position,Number(testEligible),Number(subjectAssignable)).run();
   }
+  await academicBind(db,"UPDATE sfa_portal_classes SET test_session_enabled=1,subject_assignable=1 WHERE class_name IN ('Pre 9th','9th','10th','11th','12th')").run();
+  await academicBind(db,"UPDATE sfa_portal_classes SET subject_assignable=1 WHERE class_name='Extra'").run();
   portalClasses=(await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE active=1 ORDER BY position,class_name COLLATE NOCASE").all()).results.map(row=>row.class_name);
   schemaReady = true;
 }
 export async function getPortalClasses(db,includeInactive=false){
   await ensureSchema(db);
-  const result=await academicBind(db,`SELECT c.class_name AS className,c.active,c.position,
+  const result=await academicBind(db,`SELECT c.class_name AS className,c.active,c.position,c.test_session_enabled AS testSession,c.subject_assignable AS subjectAssignable,
     (SELECT COUNT(*) FROM sfa_students s WHERE s.class_name=c.class_name COLLATE NOCASE AND s.active=1) AS activeStudents
     FROM sfa_portal_classes c ${includeInactive?"":"WHERE c.active=1"} ORDER BY c.position,c.class_name COLLATE NOCASE`).all();
-  if(!includeInactive)portalClasses=result.results.map(row=>row.className);
+  portalClasses=result.results.filter(row=>Boolean(row.active)).map(row=>row.className);
   return result.results;
 }
+async function getTestSessionClasses(db){await ensureSchema(db);return (await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE active=1 AND test_session_enabled=1 ORDER BY position,class_name COLLATE NOCASE").all()).results.map(row=>row.class_name);}
+async function getSubjectAssignableClasses(db){await ensureSchema(db);return (await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE active=1 AND subject_assignable=1 ORDER BY position,class_name COLLATE NOCASE").all()).results.map(row=>row.class_name);}
+async function optionalTable(db,name){return Boolean(await academicBind(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",name).first());}
 export async function portalClassExists(db,className,includeInactive=false){
   await ensureSchema(db);
   return Boolean(await academicBind(db,`SELECT 1 FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE ${includeInactive?"":"AND active=1"}`,className).first());
@@ -237,6 +246,7 @@ async function getTests(db, url, user) {
   const className = url.searchParams.get("className") || "";
   const subjectId = url.searchParams.get("subjectId") || "";
   const subjects = (await academicBind(db, "SELECT id,name FROM sfa_portal_subjects WHERE active=1 ORDER BY name COLLATE NOCASE").all()).results;
+  const eligibleClasses=await getTestSessionClasses(db);
   let students = [];
   let test = null;
   let marks = {};
@@ -322,7 +332,7 @@ async function getTests(db, url, user) {
     if(pending)pendingCorrection={id:pending.id,createdAt:pending.createdAt,submittedBySelf:pending.requester_username===(user.username||user.name)};
   }
   const editAllowed=!test||user.role!=="teacher"||await teacherRuleEnabled(db,user.teacherId,"teacher_edit_test_marks",await policyEnabled(db,"teacher_edit_test_marks",true));
-    return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks,complete},marks,absences,lockedStudents,dailyMarks,audit,auditOffset:auditOffsetRaw,auditHasMore,pendingCorrection,canEdit:editAllowed&&!pendingCorrection&&await permitted(db,user)};
+  return {classes:eligibleClasses,subjects,students,test:test && {id:test.id,totalMarks:test.total_marks,complete},marks,absences,lockedStudents,dailyMarks,audit,auditOffset:auditOffsetRaw,auditHasMore,pendingCorrection,canEdit:editAllowed&&!pendingCorrection&&await permitted(db,user)};
 }
 
 async function listCorrectionRequests(db,url,user){
@@ -413,6 +423,7 @@ async function getTestReport(db, url, user) {
   const span = (Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000;
   if (!allTime && span > 3660) academicFail("Choose a date range of ten years or less.");
   const className = url.searchParams.get("className") || "";
+  const eligibleClasses=await getTestSessionClasses(db);
   const studentClassReport=user.role==="student"&&url.searchParams.get("reportMode")==="class";
   const requestedStudent = url.searchParams.get("studentId") || "";
   if (user.role === "student" && requestedStudent && requestedStudent !== user.studentId) academicFail("You can only view your own marks.",403);
@@ -515,6 +526,7 @@ async function saveTest(db,user,body) {
   const testDate=validDate(body.date);
   if(user.role==="teacher"&&testDate<pakistanToday()&&!(await teacherRuleEnabled(db,user.teacherId,"teacher_previous_tests",await policyEnabled(db,"teacher_previous_tests",true)))) academicFail("The owner has disabled entering marks for previous dates.",403);
   const className=body.className;
+  const eligibleClasses=await getTestSessionClasses(db);
   if (!eligibleClasses.includes(className)) academicFail("Tests are limited to Pre 9th, 9th, 10th, 11th and 12th.");
   const subject=await academicBind(db,"SELECT id,name FROM sfa_portal_subjects WHERE id=? AND active=1",body.subjectId).first();
   if(!subject) academicFail("Choose an active subject.");
@@ -677,6 +689,35 @@ async function ownerSettings(db, method, body, user) {
     else await academicBind(db,"INSERT INTO sfa_portal_classes(class_name,active,position,updated_by) VALUES(?,1,(SELECT COALESCE(MAX(position),-1)+1 FROM sfa_portal_classes),?)",name,user.username||user.name||"owner").run();
     return {saved:true,classes:await getPortalClasses(db,true)};
   }
+  if(action==="classUpdate"){
+    const oldName=typeof body.oldName==="string"?body.oldName.trim():"",name=typeof body.name==="string"?body.name.trim().replace(/\s+/g," "):"";
+    if(!oldName||!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||name==="*")academicFail("Enter a class name with 1–60 characters.");
+    const existing=await academicBind(db,"SELECT class_name,test_session_enabled,subject_assignable FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",oldName).first();
+    if(!existing)academicFail("That class no longer exists. Refresh the class list.",404);
+    const conflict=await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE AND class_name<>? COLLATE NOCASE",name,existing.class_name).first();
+    if(conflict)academicFail("Another active or archived class already uses that name.",409);
+    const testCollision=await academicBind(db,`SELECT 1 FROM sfa_portal_tests old
+      JOIN sfa_portal_tests renamed ON renamed.test_date=old.test_date AND renamed.subject_id=old.subject_id
+      WHERE old.class_name=? COLLATE NOCASE AND renamed.class_name=? COLLATE NOCASE LIMIT 1`,existing.class_name,name).first();
+    if(testCollision)academicFail("That class name would combine two test records for the same date and subject. Resolve those records before renaming.",409);
+    const testSession=typeof body.testSession==="boolean"?Number(body.testSession):Number(existing.test_session_enabled);
+    const subjectAssignable=typeof body.subjectAssignable==="boolean"?Number(body.subjectAssignable):Number(existing.subject_assignable);
+    const statements=[academicBind(db,"UPDATE sfa_portal_classes SET class_name=?,test_session_enabled=?,subject_assignable=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",name,testSession,subjectAssignable,user.username||user.name||"owner",existing.class_name)];
+    if(name!==existing.class_name){
+      for(const [table,column] of [["sfa_students","class_name"],["sfa_portal_tests","class_name"],["sfa_portal_test_audit","class_name"],["sfa_portal_test_status_audit","class_name"],["sfa_portal_test_correction_requests","class_name"],["sfa_portal_roster_snapshot","class_name"],["sfa_portal_announcements","class_name"]])
+        if(await optionalTable(db,table))statements.push(academicBind(db,`UPDATE ${table} SET ${column}=? WHERE ${column}=? COLLATE NOCASE`,name,existing.class_name));
+      if(await optionalTable(db,"sfa_portal_learning_tabs")){
+        const tabs=await academicBind(db,"SELECT id,class_name,class_names_json FROM sfa_portal_learning_tabs").all();
+        for(const tab of tabs.results){
+          let scopes=null;try{if(tab.class_names_json)scopes=JSON.parse(tab.class_names_json);}catch{}
+          if(Array.isArray(scopes)&&scopes.includes(existing.class_name))statements.push(academicBind(db,"UPDATE sfa_portal_learning_tabs SET class_name=CASE WHEN class_name=? COLLATE NOCASE THEN ? ELSE class_name END,class_names_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",existing.class_name,name,JSON.stringify(scopes.map(value=>value===existing.class_name?name:value)),tab.id));
+          else if(tab.class_name.toLocaleLowerCase()===existing.class_name.toLocaleLowerCase())statements.push(academicBind(db,"UPDATE sfa_portal_learning_tabs SET class_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",name,tab.id));
+        }
+      }
+    }
+    await db.batch(statements);
+    return {saved:true,classes:await getPortalClasses(db,true)};
+  }
   if(action==="classRemove"){
     const name=typeof body.name==="string"?body.name.trim():"";
     const existing=await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE AND active=1",name).first();
@@ -697,12 +738,30 @@ async function ownerSettings(db, method, body, user) {
     const name=typeof body.name==="string"?body.name.trim().replace(/\s+/g," "):"";
     if(!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)) academicFail("Subject name is required and must be 60 characters or fewer.");
     if(typeof body.id==="string"){
-      await academicBind(db,"UPDATE sfa_portal_subjects SET name=?,active=? WHERE id=?",name,body.active===false?0:1,body.id).run();
+      const existing=await academicBind(db,"SELECT id,name FROM sfa_portal_subjects WHERE id=?",body.id).first();if(!existing)academicFail("That subject no longer exists.",404);
+      const duplicate=await academicBind(db,"SELECT id FROM sfa_portal_subjects WHERE name=? COLLATE NOCASE AND id<>?",name,body.id).first();if(duplicate)academicFail("Another subject already uses that name.",409);
+      const statements=[academicBind(db,"UPDATE sfa_portal_subjects SET name=?,active=? WHERE id=?",name,body.active===false?0:1,body.id)];
+      if(name!==existing.name){
+        statements.push(academicBind(db,"UPDATE sfa_portal_test_audit SET subject_name=? WHERE subject_name=?",name,existing.name));
+        statements.push(academicBind(db,"UPDATE sfa_portal_test_status_audit SET subject_name=? WHERE subject_name=?",name,existing.name));
+        statements.push(academicBind(db,"UPDATE sfa_portal_test_correction_requests SET subject_name=? WHERE subject_id=?",name,body.id));
+      }
+      await db.batch(statements);
       return {saved:true};
     }
     const id="subject-"+crypto.randomUUID();
     await academicBind(db,"INSERT INTO sfa_portal_subjects(id,name) VALUES(?,?)",id,name).run();
     return {saved:true,id};
+  }
+  if(action==="subjectDelete"){
+    const id=typeof body.id==="string"?body.id:"";const subject=await academicBind(db,"SELECT id,name FROM sfa_portal_subjects WHERE id=?",id).first();
+    if(!subject)academicFail("That subject no longer exists.",404);
+    const [enrollment,tests]=await Promise.all([
+      academicBind(db,"SELECT COUNT(*) AS total FROM sfa_portal_student_subjects WHERE subject_id=?",id).first(),
+      academicBind(db,"SELECT COUNT(*) AS total FROM sfa_portal_tests WHERE subject_id=?",id).first()
+    ]);
+    if(Number(enrollment?.total||0)||Number(tests?.total||0))academicFail("This subject has student assignments or test history. Deactivate it to retain those records.",409);
+    await academicBind(db,"DELETE FROM sfa_portal_subjects WHERE id=?",id).run();return {saved:true};
   }
   if(action==="testPermission"){
     const teacher=await academicBind(db,"SELECT id FROM sfa_teachers WHERE id=?",body.teacherId).first();
@@ -733,7 +792,7 @@ async function ownerSettings(db, method, body, user) {
     if(typeof body.studentId!=="string"||!Array.isArray(body.subjectIds)||body.subjectIds.length>100) academicFail("Student subject selection is invalid.");
     const student=await academicBind(db,"SELECT id,class_name AS className FROM sfa_students WHERE id=?",body.studentId).first();
     if(!student) academicFail("Student not found.",404);
-    if(!subjectClasses.includes(student.className)) academicFail("Test subjects can only be assigned to Extra and Pre 9th through 12th students.");
+    if(!(await getSubjectAssignableClasses(db)).includes(student.className)) academicFail("Test subjects can only be assigned to classes enabled for test subject enrollment.");
     const ids=[...new Set(body.subjectIds)];
     if(ids.some(id=>typeof id!=="string")) academicFail("Select valid subjects.");
     const allowed=await academicBind(db,`SELECT id FROM sfa_portal_subjects WHERE active=1 AND id IN (${ids.map(()=>"?").join(",")||"NULL"})`,...ids).all();
@@ -804,4 +863,4 @@ export async function handlePortalAcademics(request,env,user,body){
   }
 }
 
-export const portalTestClasses = eligibleClasses;
+export const portalTestClasses = ["Pre 9th","9th","10th","11th","12th"];

@@ -11,7 +11,10 @@ const bundledWorker=await readFile(new URL("../worker/dist/index.mjs",import.met
 assert.match(bundledWorker,/const \{handlePortalLearning,ensurePortalLearningSchema\} = \(\(\) => \{/,
   "the built Worker exposes the learning-schema initializer to the cross-module Owner activity feed");
 assert.match(portalHtml,/Manage classes/ ,"Owner controls include class management");
-assert.match(portalHtml,/Removing it preserves student, attendance, and test history/ ,"class removal preserves history");
+assert.match(portalHtml,/Edit class/ ,"owner can rename classes and control test eligibility");
+assert.match(portalHtml,/Edit subject name/ ,"owner can rename subjects");
+assert.match(portalHtml,/Delete permanently/ ,"owner can delete unused subjects");
+assert.match(portalHtml,/Removing a class is an archive/ ,"class removal preserves history");
 assert.match(portalHtml,/button\("Restore class"/ ,"removed classes can be restored");
 assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed desktop navigation expands on hover or keyboard focus");
 assert.match(portalHtml,/function classAccessControl\(selected=\["\*"\]\)/,"owner can select multiple classes for a learning-material section");
@@ -61,8 +64,8 @@ assert.match(portalHtml,/button\(student\.active\?"Archive":"Restore"/ ,"owner c
 const testPhone = "+92" + "300" + "000" + "001";
 const studentTestPhone = "+92" + "333" + "111" + "2222";
 const guardianTestPhone = "+92" + "333" + "444" + "5555";
-assert.match(portalHtml,/const testClassNames=\["Pre 9th","9th","10th","11th","12th"\]/,"test sessions are limited to Pre 9th through 12th");
-assert.match(portalHtml,/const subjectEnrollmentClasses=\[\.\.\.testClassNames,"Extra"\]/,"Extra students can still keep individual subject lists");
+assert.match(portalHtml,/const testClassNames=\(settings\.classes\|\|\[\]\)\.filter\(item=>item\.testSession\)/,"owner controls which classes can use test sessions");
+assert.match(portalHtml,/const subjectEnrollmentClasses=\(settings\.classes\|\|\[\]\)\.filter\(item=>item\.subjectAssignable\)/,"owner controls which classes can receive subject assignments");
 assert.match(portalHtml,/studentAccounts=.*?students\.map\(student=>/s,"the owner has a separate student-account list covering every class");
 assert.match(portalHtml,/aria-label":"Search student accounts"/,"owner can search student accounts by name or username");
 assert.match(portalHtml,/aria-label":"Search test-session students"/,"owner can search test enrollment by student or subject");
@@ -173,13 +176,17 @@ assert.equal((await call("owner","PUT",undefined,{action:"classAdd",name:"PG"}))
 assert.equal((await call("owner","PUT",undefined,{action:"classAdd",name:"pg"})).status,409,"class names are unique without regard to capitalization");
 const pgStudent=await dataCall("students","PUT",{name:"Temporary PG Student",class_name:"PG",teacher_id:"t1",active:true});
 assert.equal(pgStudent.status,200,"newly added classes are accepted by student enrollment");
-assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"PG"})).status,409,"a class with active students cannot be removed");
-assert.ok((await dataCall("roster","GET")).data.classes.includes("PG"),"new classes appear in active roster class choices");
-assert.equal((await dataCall("students","PUT",{id:pgStudent.data.id,name:"Temporary PG Student",class_name:"PG",teacher_id:"t1",active:false})).status,200,"the temporary class student can be archived for the removal check");
-assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"PG"})).status,200,"owner can remove an unused class from active choices");
-assert.equal((await dataCall("roster","GET")).data.classes.includes("PG"),false,"removed classes disappear from active class choices");
-assert.equal((await call("owner","PUT",undefined,{action:"classRestore",name:"PG"})).status,200,"owner can restore a removed class without deleting its record");
-assert.ok((await dataCall("roster","GET")).data.classes.includes("PG"),"restored classes return to active class choices");
+assert.equal((await call("owner","PUT",undefined,{action:"classUpdate",oldName:"PG",name:"Postgrad",testSession:true,subjectAssignable:true})).status,200,"owner can rename a class that already has students");
+assert.equal(db.sqlite.prepare("SELECT class_name FROM sfa_students WHERE id=?").get(pgStudent.data.id).class_name,"Postgrad","class rename updates enrolled student records");
+assert.ok((await call("owner")).data.classes.some(item=>item.className==="Postgrad"&&item.testSession&&item.subjectAssignable),"class rename preserves owner-selected test and subject permissions");
+assert.equal((await call("owner","PUT",undefined,{action:"classUpdate",oldName:"Postgrad",name:"Nursery"})).status,409,"class rename cannot collide with an existing class name");
+assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"Postgrad"})).status,409,"a class with active students cannot be removed");
+assert.ok((await dataCall("roster","GET")).data.classes.includes("Postgrad"),"renamed classes appear in active roster class choices");
+assert.equal((await dataCall("students","PUT",{id:pgStudent.data.id,name:"Temporary PG Student",class_name:"Postgrad",teacher_id:"t1",active:false})).status,200,"the temporary class student can be archived for the removal check");
+assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"Postgrad"})).status,200,"owner can archive an unused class from active choices");
+assert.equal((await dataCall("roster","GET")).data.classes.includes("Postgrad"),false,"archived classes disappear from active class choices");
+assert.equal((await call("owner","PUT",undefined,{action:"classRestore",name:"Postgrad"})).status,200,"owner can restore an archived class without deleting its record");
+assert.ok((await dataCall("roster","GET")).data.classes.includes("Postgrad"),"restored classes return to active class choices");
 const profileCall=async(path,method,user,body={})=>{
   const response=await handlePortalData(new Request("https://portal.test/portal/api/"+path,{method}),env,user,body);
   return {status:response.status,data:await response.json()};
@@ -339,7 +346,14 @@ assert.ok(requestedSubjects.every(name=>seededSubjects.some(subject=>subject.nam
 let result=await call("owner","PUT",undefined,{action:"subject",name:"Statistics"});
 assert.equal(result.status,200);
 const subject=(await call("owner")).data.subjects.find(item=>item.name==="Statistics");
+assert.equal((await call("owner","PUT",undefined,{action:"subject",id:subject.id,name:"Statistics Plus",active:true})).status,200,"owner can rename an existing subject");
+await call("owner","PUT",undefined,{action:"subject",id:subject.id,name:"Statistics",active:true});
+const unusedSubject=await call("owner","PUT",undefined,{action:"subject",name:"Temporary Subject"});
+assert.equal(unusedSubject.status,200);
+assert.equal((await call("owner","PUT",undefined,{action:"subject",id:unusedSubject.data.id,name:"Renamed Temporary Subject",active:true})).status,200,"subject names can be edited before use");
+assert.equal((await call("owner","PUT",undefined,{action:"subjectDelete",id:unusedSubject.data.id})).status,200,"an unused subject can be permanently deleted");
 for(const studentId of ["s1","s2"]) assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId,subjectIds:[subject.id]})).status,200);
+assert.equal((await call("owner","PUT",undefined,{action:"subjectDelete",id:subject.id})).status,409,"owner cannot permanently delete a subject that has student assignments");
 await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s3",subjectIds:[]});
 assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s4",subjectIds:[subject.id]})).status,400,"the API prevents non-test-session students from receiving test subjects");
 assert.equal((await call("owner","PUT",undefined,{action:"studentSubjects",studentId:"s5",subjectIds:[subject.id]})).status,200,"Extra students can retain individual subject lists");

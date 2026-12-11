@@ -494,7 +494,9 @@ async function getRoster(db, user) {
       bind(db, "SELECT name,username,active FROM sfa_portal_users WHERE role='helper' ORDER BY active DESC,name COLLATE NOCASE").all(),
       Promise.resolve({results:availableClasses}),
     ]);
-    return { teachers: teachers.results, students: students.results, helpers: helpers.results, classes: classes.results.map(row => row.className) };
+    return { teachers: teachers.results, students: students.results, helpers: helpers.results,
+      classes:classes.results.map(row=>row.className),testClasses:classes.results.filter(row=>row.testSession).map(row=>row.className),
+      subjectClasses:classes.results.filter(row=>row.subjectAssignable).map(row=>row.className) };
   }
 
   const teacherOnly = user.role === "teacher";
@@ -506,7 +508,8 @@ async function getRoster(db, user) {
     FROM sfa_students s JOIN sfa_teachers t ON t.id=s.teacher_id AND t.active=1 WHERE s.active=1`
     + (teacherOnly && !teacherHasDirectory ? " AND s.teacher_id=?" : "") + " ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE",
     ...(teacherOnly && !teacherHasDirectory ? [user.teacherId] : [])).all();
-  return { teachers: teachers.results, students: students.results, classes: availableClasses.map(row=>row.className) };
+  return { teachers: teachers.results, students: students.results,classes:availableClasses.map(row=>row.className),
+    testClasses:availableClasses.filter(row=>row.testSession).map(row=>row.className),subjectClasses:availableClasses.filter(row=>row.subjectAssignable).map(row=>row.className) };
 }
 
 async function teacherRecord(db, body) {
