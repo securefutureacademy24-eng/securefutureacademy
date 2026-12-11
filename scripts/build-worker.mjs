@@ -73,9 +73,9 @@ replace('  if (!env.YCLOUD_API_KEY || !event.id) {\n    console.info("SFA outbou
 
 const units = [auth, data, messaging, notifications, academics]
   .map(code => code.replace(/^import .*from "\.\/[^\"]+";\s*/gm, "").replace(/^export /gm, ""));
-units.push("const handlePortalLearning = (() => {\n" + learning
+units.push("const {handlePortalLearning,ensurePortalLearningSchema} = (() => {\n" + learning
   .replace(/^import .*from "\.\/[^"]+";\s*/gm, "").replace(/^export /gm, "") +
-  "\nreturn handlePortalLearning;\n})();");
+  "\nreturn {handlePortalLearning,ensurePortalLearningSchema};\n})();");
 worker += "\n\nconst landingDocument = " + JSON.stringify(landingHtml) + ";\nconst portalDocument = " + JSON.stringify(portalHtml) + ";\nconst portalCSP = " + JSON.stringify(csp) + ";\n\n" + units.join("\n");
 await fs.mkdir("worker/dist", { recursive: true });
 await fs.writeFile("worker/dist/index.mjs", worker);

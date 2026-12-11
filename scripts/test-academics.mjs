@@ -7,6 +7,9 @@ import { handlePortalData } from "../worker/src/portal/portal-data.mjs";
 import { handlePortalLearning } from "../worker/src/portal/portal-learning.mjs";
 
 const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
+const bundledWorker=await readFile(new URL("../worker/dist/index.mjs",import.meta.url),"utf8");
+assert.match(bundledWorker,/const \{handlePortalLearning,ensurePortalLearningSchema\} = \(\(\) => \{/,
+  "the built Worker exposes the learning-schema initializer to the cross-module Owner activity feed");
 assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed desktop navigation expands on hover or keyboard focus");
 assert.match(portalHtml,/function classAccessControl\(selected=\["\*"\]\)/,"owner can select multiple classes for a learning-material section");
 assert.match(portalHtml,/Drive link cards inherit class access from this category/,"Drive links clearly inherit the selected category access");
