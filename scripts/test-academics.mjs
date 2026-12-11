@@ -11,6 +11,8 @@ assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed 
 assert.match(portalHtml,/function classAccessControl\(selected=\["\*"\]\)/,"owner can select multiple classes for a learning-material section");
 assert.match(portalHtml,/Drive link cards inherit class access from this category/,"Drive links clearly inherit the selected category access");
 assert.match(portalHtml,/\.learning-home-grid\{[^}]*#692989/,"student learning home uses the reference-style accent band behind category cards");
+assert.match(portalHtml,/main\.replaceChildren\(status,cards\.length\?make\("div",\{class:"learning-home-grid"\},cards\)/,"the learning home keeps its focus on the icon-card grid without an extra title banner");
+assert.doesNotMatch(portalHtml,/Browse "\+count\+" section/,"category tiles do not show distracting generated count text");
 assert.match(portalHtml,/\.learning-banner\{[^}]*#522177/,"nested learning pages use an accent title and breadcrumb banner");
 assert.match(portalHtml,/class:"learning-chapter"/,"chapter categories render as expandable sections");
 assert.match(portalHtml,/learningCategory|iconForTitle/,"learning categories select a matching icon");

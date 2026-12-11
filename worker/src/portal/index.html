@@ -135,25 +135,25 @@
     .learning-breadcrumbs{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:.3rem .55rem;margin-top:.8rem;color:#f2e9f8;font-size:.9rem}
     .learning-breadcrumbs button{border:0;background:none;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:.12rem;cursor:pointer}
     .learning-breadcrumbs button:hover{color:#fff}
-    .learning-home-grid{position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),13.2rem));justify-content:center;gap:1.05rem;padding:.45rem clamp(.55rem,3vw,1.4rem) 1rem;margin:.2rem 0 1rem;background:linear-gradient(to bottom,#692989 0 1.8rem,#fff 1.8rem calc(100% - .45rem),#692989 calc(100% - .45rem) 100%);}
+    .learning-home-grid{position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),13.2rem));justify-content:center;gap:1.05rem;padding:.45rem clamp(.55rem,3vw,1.4rem) 1rem;margin:.2rem 0 1rem;background:linear-gradient(to bottom,#692989 0 1.8rem,#fff 1.8rem calc(100% - .45rem),#692989 calc(100% - .45rem) 100%);}
     .learning-home-grid::before{content:"";position:absolute;inset:1.8rem 0 .45rem;background:#fff;z-index:-1}
     .learning-category-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));gap:.8rem}
-    .learning-category-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;gap:.6rem;align-items:center;justify-content:center;text-align:center;width:100%;min-height:11.5rem;padding:1rem;background:#fff;border:1px solid #eee8f2;border-radius:18px;color:var(--ink);box-shadow:0 10px 22px #20152916;transition:transform .2s var(--ease),border-color .2s ease,box-shadow .2s ease}
-    .learning-category-card:hover{transform:translateY(-3px);border-color:#bb9acb;box-shadow:0 15px 30px #20152920}
+    .learning-category-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;gap:.78rem;align-items:center;justify-content:center;text-align:center;width:100%;min-height:11.7rem;padding:1rem;background:#fff;border:1px solid transparent;border-radius:18px;color:var(--ink);box-shadow:0 9px 20px #20152916;transition:transform .2s var(--ease),border-color .2s ease,box-shadow .2s ease}
+    .learning-category-card:hover{transform:translateY(-3px);border-color:#eee8f2;box-shadow:0 15px 30px #20152920}
     .learning-home-grid .learning-category-card{min-height:11.5rem;margin:.05rem 0 0}
     .learning-category-card strong{font-size:1.05rem;line-height:1.35;color:#251b2d}
     .learning-category-card span{color:var(--muted);font-size:.84rem}
     .learning-category-icon{display:grid;place-items:center;width:3.6rem;height:3.6rem;color:#6b2a88}
-    .learning-category-icon svg{width:3.25rem;height:3.25rem;stroke-width:2.6}
+    .learning-category-icon svg{width:3.4rem;height:3.4rem;stroke-width:2.6}
     .learning-content-panel{background:#fff;border:1px solid #e8e2ec;border-radius:0 0 18px 18px;padding:clamp(.8rem,3vw,1.65rem);box-shadow:var(--shadow)}
     .learning-chapter-list{display:grid;gap:.85rem}
     .learning-chapter{border:1px solid #e7e3e9;border-left:3px solid #762d95;background:#fff}
-    .learning-chapter summary{cursor:pointer;list-style:none;padding:.9rem 1rem;font-size:1.05rem;font-weight:720;color:#34303a;display:flex;justify-content:space-between;align-items:center;gap:.7rem}
+    .learning-chapter summary{cursor:pointer;list-style:none;padding:1rem 1.15rem;font-size:1.12rem;font-weight:720;color:#34303a;display:flex;justify-content:space-between;align-items:center;gap:.7rem}
     .learning-chapter summary::-webkit-details-marker{display:none}
     .learning-chapter summary::after{content:"⌄";font-size:1.25rem;line-height:1;transition:transform .2s ease}
     .learning-chapter[open] summary::after{transform:rotate(180deg)}
-    .learning-chapter-links{margin:.1rem 0 1rem;padding:0 1rem 0 2.4rem;display:grid;gap:.35rem}
-    .learning-chapter-links a{width:fit-content;color:#6b2a88;text-underline-offset:3px}
+    .learning-chapter-links{margin:.1rem 0 1.15rem;padding:0 1rem 0 2.55rem;display:grid;gap:.45rem}
+    .learning-chapter-links a{width:fit-content;color:#6b2a88;text-underline-offset:3px;font-size:1.02rem}
     .learning-material-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr));gap:.75rem;margin-top:1rem}
     .learning-resource-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:.5rem;min-height:8rem;padding:1rem;background:linear-gradient(145deg,#fff,#faf7fc);border:1px solid #e7e0eb;border-radius:14px;color:var(--ink);text-decoration:none;box-shadow:0 6px 16px #2015290d;transition:transform .2s var(--ease),border-color .2s ease,box-shadow .2s ease}
     .learning-resource-card:hover{transform:translateY(-2px);border-color:#ba9aca;box-shadow:var(--shadow-raised)}
@@ -375,9 +375,9 @@
       .learning-category-card strong,.learning-resource-card strong{font-size:.92rem}
       .learning-category-card span,.learning-resource-card span{font-size:.78rem}
       .learning-home-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;padding:.32rem .45rem .8rem}
-      .learning-home-grid .learning-category-card{min-height:8.4rem;padding:.6rem .3rem;border-radius:12px}
+      .learning-home-grid .learning-category-card{min-height:8.6rem;padding:.6rem .3rem;border-radius:12px}
       .learning-category-icon{width:2.7rem;height:2.7rem}
-      .learning-category-icon svg{width:2.5rem;height:2.5rem}
+      .learning-category-icon svg{width:2.7rem;height:2.7rem}
       .learning-chapter summary{padding:.72rem;font-size:.94rem}
       .learning-chapter-links{padding-left:1.7rem}
       .site-footer{font-size:.76rem;line-height:1.4}
@@ -564,11 +564,11 @@
       reports:'<path d="M7 3h8l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm8 0v5h5M8 13h8m-8 4h8"/>',
       messages:'<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-4-.9L3 21l1.6-4.3a8.5 8.5 0 1 1 16.4-5.2Z"/>',
       learning:'<path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H12v17H5.5A2.5 2.5 0 0 0 3 22V5.5Zm18 0A2.5 2.5 0 0 0 18.5 3H12v17h6.5A2.5 2.5 0 0 1 21 22V5.5Z"/>',
-      learningNote:'<path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm7 0v6h5M9 13h7m-7 4h7"/>',
-      learningBooks:'<path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H12v18H5.5A2.5 2.5 0 0 0 3 23V5.5Zm18 0A2.5 2.5 0 0 0 18.5 3H12v18h6.5A2.5 2.5 0 0 1 21 23V5.5Z"/>',
-      learningSyllabus:'<path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
-      learningPapers:'<path d="M9 4V3a3 3 0 0 1 6 0v1m-8 0h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm1 6h8m-8 4h8m-8 4h5"/>',
-      learningScheme:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="8.5" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4m-2 3.5v4"/>',
+      learningNote:'<path fill="currentColor" stroke="none" d="M5 2.5h9l6 6V21H5a2 2 0 0 1-2-2V4.5a2 2 0 0 1 2-2Zm9 0v6h6Z"/><path fill="none" stroke="#fff" stroke-width="1.8" d="M7 12h9M7 15.5h9M7 19h6"/>',
+      learningBooks:'<path fill="currentColor" stroke="none" d="M2.5 5.5A3 3 0 0 1 5.5 3H11v18H5.5a3 3 0 0 0-3 2V5.5Zm19 0a3 3 0 0 0-3-3H13v18h5.5a3 3 0 0 1 3 2V5.5Z"/>',
+      learningSyllabus:'<circle cx="4" cy="6" r="1.6" fill="currentColor" stroke="none"/><rect x="8" y="4.5" width="13" height="3" rx="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.6" fill="currentColor" stroke="none"/><rect x="8" y="10.5" width="13" height="3" rx="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.6" fill="currentColor" stroke="none"/><rect x="8" y="16.5" width="13" height="3" rx="1.5" fill="currentColor" stroke="none"/>',
+      learningPapers:'<path fill="currentColor" stroke="none" d="M9 2a3 3 0 0 1 6 0v1h2a2.5 2.5 0 0 1 2.5 2.5v14A2.5 2.5 0 0 1 17 22H7a2.5 2.5 0 0 1-2.5-2.5v-14A2.5 2.5 0 0 1 7 3h2V2Zm2 0v2h2V2a1 1 0 0 0-2 0Z"/><path fill="none" stroke="#fff" stroke-width="1.7" d="M8.5 10h7m-7 3.5h7m-7 3.5h4"/>',
+      learningScheme:'<path fill="currentColor" stroke="none" d="M5.5 2h5A3.5 3.5 0 0 1 14 5.5v1A3.5 3.5 0 0 1 10.5 10h-5A3.5 3.5 0 0 1 2 6.5v-1A3.5 3.5 0 0 1 5.5 2Zm9 0h4A3.5 3.5 0 0 1 22 5.5v1A3.5 3.5 0 0 1 18.5 10h-4A3.5 3.5 0 0 1 11 6.5v-1A3.5 3.5 0 0 1 14.5 2ZM9 15.5A3.5 3.5 0 0 1 12.5 12h4a3.5 3.5 0 0 1 0 7h-4A3.5 3.5 0 0 1 9 15.5Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" d="M10 6h4m-2 1v2m2 5h2"/>',
       controls:'<path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/>',
       finance:'<path d="M3 6h18v14H3zM3 10h18m-13 5h4M7 3h10"/>',
       owner:'<path d="M12 3 4 7v5c0 5 3.5 8 8 10 4.5-2 8-5 8-10V7l-8-4Zm-3 9 2 2 4-4"/>',
@@ -1796,21 +1796,19 @@
           const banner=make("section",{class:"learning-banner"},make("div",{class:"learning-banner-inner"},make("h1",{},category?category.title:"Learning materials"),
             make("nav",{class:"learning-breadcrumbs","aria-label":"Learning materials breadcrumb"},...crumbs)));
           const cards=children.map(tab=>{
-            const count=data.tabs.filter(child=>child.parentId===tab.id).length+data.items.filter(item=>item.tabId===tab.id).length;
             return make("button",{class:"learning-category-card",onclick:()=>showCategory(tab.id)},
-              make("span",{class:"learning-category-icon"},iconNode(iconForTitle(tab.title))),make("strong",{},tab.title),
-              make("span",{},count?"Browse "+count+" section"+(count===1?"":"s"):"Open resources"));
+              make("span",{class:"learning-category-icon"},iconNode(iconForTitle(tab.title))),make("strong",{},tab.title));
           });
-          const chapterMode=children.length>0&&children.every(tab=>!data.tabs.some(child=>child.parentId===tab.id)&&data.items.some(item=>item.tabId===tab.id));
+          const chapterMode=children.length>0&&children.every(tab=>!data.tabs.some(child=>child.parentId===tab.id))&&children.some(tab=>data.items.some(item=>item.tabId===tab.id));
           const chapterSections=chapterMode?children.map((tab,index)=>{
             const links=data.items.filter(item=>item.tabId===tab.id);
             return make("details",{class:"learning-chapter",...(index===0?{open:true}:{})},make("summary",{},tab.title),
-              make("ul",{class:"learning-chapter-links"},...links.map(item=>make("li",{},resourceLink(item)))));
+              make("ul",{class:"learning-chapter-links"},...(links.length?links.map(item=>make("li",{},resourceLink(item))):[make("li",{class:"muted"},"No links have been added yet.")])));
           }):[];
           const linkedCards=resources.map(item=>make("a",{class:"learning-resource-card",href:item.url||item.fileUrl||"#",target:"_blank",rel:"noopener noreferrer"},
             make("strong",{},item.title),item.description&&make("span",{},item.description),make("span",{class:"resource-open"},"Open material →")));
           if(!category){
-            main.replaceChildren(banner,status,cards.length?make("div",{class:"learning-home-grid"},cards):make("div",{class:"card empty"},"No learning categories are available yet."));
+            main.replaceChildren(status,cards.length?make("div",{class:"learning-home-grid"},cards):make("div",{class:"card empty"},"No learning categories are available yet."));
             return;
           }
           const content=make("section",{class:"learning-content-panel"});
