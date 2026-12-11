@@ -89,6 +89,10 @@
     .permission-role-card{display:grid;align-content:start;gap:.55rem;min-width:0;padding:.75rem;border:1px solid #e0e8f1;border-radius:11px;background:#fff}
     .permission-role-card h3{color:var(--accent-dark);font-size:.92rem}
     .insight-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.7rem}
+    .insight-filters{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:end;gap:.75rem}
+    .insight-filters .insight-filter-field{grid-column:span 3;max-width:none;min-width:0}
+    .insight-filters .insight-date-shortcuts{grid-column:span 5;justify-content:flex-start;flex-wrap:nowrap;gap:.5rem}
+    .insight-filters .insight-filter-submit{grid-column:span 1;justify-self:stretch;white-space:nowrap}
     .insight-kpi{display:grid;gap:.15rem;padding:.9rem;background:linear-gradient(145deg,#fff,#eef4fb);border:1px solid #dbe5f0;border-radius:14px;box-shadow:var(--shadow)}
     .insight-kpi strong{font-size:clamp(1.2rem,3vw,1.65rem);line-height:1.2;color:var(--accent-dark)}
     .insight-kpi span{font-size:.82rem;color:var(--muted)}
@@ -271,6 +275,10 @@
       .fields{grid-template-columns:1fr}
       .toolbar{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}
       .toolbar .field{width:100%;max-width:none}
+      .insight-filters{grid-template-columns:minmax(0,1fr);align-items:stretch}
+      .insight-filters .insight-filter-field,.insight-filters .insight-date-shortcuts,.insight-filters .insight-filter-submit{grid-column:1;justify-self:stretch}
+      .insight-filters .insight-date-shortcuts{flex-wrap:wrap}
+      .insight-filters .insight-filter-submit{width:100%}
       .insight-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
       .insight-day-card,.insight-student-card{padding:.7rem}
       .class-head,.student-row{padding-inline:.6rem}
@@ -341,6 +349,10 @@
       body.portal-shell #identity-actions .button,body.portal-shell .identity .sidebar-toggle{min-width:2.25rem;padding-inline:.4rem;font-size:.76rem}
       .insight-kpis{gap:.45rem}
       .insight-kpi{padding:.7rem}
+      .insight-filters{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+      .insight-filters .insight-filter-field{grid-column:span 1}
+      .insight-filters .insight-date-shortcuts,.insight-filters .insight-filter-submit{grid-column:1/-1}
+      .insight-filters .insight-filter-submit{justify-self:end}
     }
     @media(max-width:39rem){
       body.portal-shell .identity .sidebar-toggle{font-size:0;min-width:2.45rem;width:2.45rem;height:2.45rem;padding:0;display:grid;place-items:center;line-height:1}
@@ -397,6 +409,10 @@
       .insight-kpis{gap:.4rem}
       .insight-kpi{padding:.58rem}
       .insight-kpi span,.insight-kpi small{font-size:.74rem}
+      .insight-filters{grid-template-columns:minmax(0,1fr);align-items:stretch}
+      .insight-filters .insight-filter-field,.insight-filters .insight-date-shortcuts,.insight-filters .insight-filter-submit{grid-column:1;justify-self:stretch}
+      .insight-filters .insight-date-shortcuts{flex-wrap:wrap}
+      .insight-filters .insight-filter-submit{width:100%}
       .insight-detail-list{gap:.35rem}
       .insight-detail-card{padding:.55rem;gap:.25rem .5rem;font-size:.86rem}
       .learning-category-grid,.learning-home-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}
@@ -990,11 +1006,13 @@
       const quickDates=make("div",{class:"actions insight-date-shortcuts"},
         button("Last 7 days","small",()=>setRange(6)),button("Last 30 days","small",()=>setRange(29)),
         button("This month","small",()=>{fromInput.value=monthStart;toInput.value=todayValue;void load();}));
+      const dateFromField=field("From",fromInput),dateToField=field("To",toInput),classField=field("Class",classFilter),
+        studentField=field("Show students",studentFilter),rateField=field("Flag attendance below (%)",attendanceThreshold,"Students below this percentage are flagged."),
+        streakField=field("Flag absence streaks at",absenceThreshold,"Consecutive submitted school days absent.");
+      for(const item of [dateFromField,dateToField,classField,studentField,rateField,streakField])item.classList.add("insight-filter-field");
+      const analyzeButton=make("button",{type:"submit",class:"button primary insight-filter-submit"},"Analyze");
       const filters=make("form",{class:"toolbar card insight-filters"},
-        field("From",fromInput),field("To",toInput),field("Class",classFilter),
-        field("Flag attendance below (%)",attendanceThreshold,"Students below this percentage are flagged."),
-        field("Flag absence streaks at",absenceThreshold,"Consecutive submitted school days absent."),field("Show students",studentFilter),
-        quickDates,make("button",{type:"submit",class:"button primary"},"Analyze"));
+        dateFromField,dateToField,classField,studentField,rateField,streakField,quickDates,analyzeButton);
       const status=note(),content=make("div",{class:"stack"});
       let exportRows=[],exportStudents=[];
       const exportButton=button("Download filtered attendance CSV","",()=>{
@@ -1652,7 +1670,7 @@
 
     function renderTests() {
       const status = note();
-      const date = textInput("date", today(), {type:"date", max:today(), required:true});
+      const date = textInput("date", "", {type:"date", max:today(), required:true});
       const testClassChoices=state.roster.testClasses?.length?state.roster.testClasses:["Pre 9th","9th","10th","11th","12th"];
       const className = dropdown("className", testClassChoices.map(item=>[item,item]));
       const subjectId = dropdown("subjectId", [["","Loading subjects…"]], "");
@@ -1810,6 +1828,14 @@
           if(subjectId.value!==currentSubject&&subjectId.value){await load();return;}
           if(!model.canEdit&&!model.pendingCorrection){showNote(status,"The owner has not granted test-mark access to this account.","error");return;}
           if(!model.subjects?.length){showNote(status,"No subjects are active. Ask the owner to add subjects in Owner controls.","error");return;}
+          if(!date.value){
+            roster.replaceChildren(make("div",{class:"card empty"},"Select a test date to load the student roster and existing entries."));
+            dailySummary.replaceChildren(make("h2",{},"Submitted marks"),make("p",{class:"muted"},"Choose a test date to review marks already saved for that day."));
+            completeness.className="status";completeness.textContent="A test date is required before marks can be entered or saved.";
+            save.disabled=true;if(exportButton)exportButton.disabled=true;if(printButton)printButton.disabled=true;
+            correctionNoteField.hidden=true;correctionNote.required=false;
+            showNote(status,"Choose a test date to continue.");return;
+          }
           if(!model.students?.length){roster.replaceChildren(make("div",{class:"card empty"},"No active students in "+className.value+" are enrolled in this subject."));showNote(status,"");return;}
           total.value=String(model.test?.totalMarks||total.value||100);
           const teacherCorrection=Boolean(model.test?.complete&&state.user?.role==="teacher");
