@@ -10,7 +10,7 @@ const extensionTypes={
 };
 const learningSchema=`
 CREATE TABLE IF NOT EXISTS sfa_portal_learning_tabs (
-  id TEXT PRIMARY KEY,title TEXT NOT NULL,class_name TEXT NOT NULL DEFAULT '*',active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  id TEXT PRIMARY KEY,title TEXT NOT NULL,class_name TEXT NOT NULL DEFAULT '*',class_names_json TEXT,active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
   position INTEGER NOT NULL DEFAULT 0,created_by TEXT NOT NULL,parent_id TEXT REFERENCES sfa_portal_learning_tabs(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -47,8 +47,10 @@ const idFor=prefix=>prefix+"-"+crypto.randomUUID();
 async function ensureLearningSchema(db){
   if(learningSchemaReady)return;
   for(const statement of learningSchema.split(";").map(value=>value.trim()).filter(Boolean))await db.prepare(statement).run();
-  try{await db.prepare("ALTER TABLE sfa_portal_learning_tabs ADD COLUMN parent_id TEXT").run();}
-  catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
+  for(const [name,type] of [["parent_id","TEXT"],["class_names_json","TEXT"]]){
+    try{await db.prepare("ALTER TABLE sfa_portal_learning_tabs ADD COLUMN "+name+" "+type).run();}
+    catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
+  }
   learningSchemaReady=true;
 }
 export async function ensurePortalLearningSchema(db){return ensureLearningSchema(db);}
@@ -65,10 +67,26 @@ function safeLink(value){
   if(url.protocol!=="https:"||url.username||url.password)fail("Resource links must be secure https links.");
   return url.href;
 }
-function classScope(value){
-  const scope=typeof value==="string"?value:"*";
-  if(scope!=="*"&&!portalClasses.includes(scope))fail("Choose a valid academy class.");
-  return scope;
+function classScope(value,legacyValue="*"){
+  const raw=Array.isArray(value)?value:(typeof value==="string"?[value]:[legacyValue]);
+  if(!raw.length)fail("Choose at least one class or select All classes.");
+  if(raw.some(scope=>typeof scope!=="string"||(scope!=="*"&&!portalClasses.includes(scope))))fail("Choose valid academy classes.");
+  const classes=[...new Set(raw)];
+  if(classes.includes("*"))return {legacy:"*",classes:["*"]};
+  return {legacy:classes.length===1?classes[0]:"*",classes};
+}
+function learningClassNames(tab){
+  if(typeof tab.classNamesJson==="string"){
+    try{
+      const parsed=JSON.parse(tab.classNamesJson);
+      if(Array.isArray(parsed)&&parsed.length&&parsed.every(value=>typeof value==="string"&&(value==="*"||portalClasses.includes(value))))return parsed;
+    }catch{}
+  }
+  return [tab.className||"*"];
+}
+function learningTab(tab){return {...tab,classNames:learningClassNames(tab)};}
+function classVisible(alias){
+  return "(("+alias+".class_names_json IS NULL AND ("+alias+".class_name='*' OR "+alias+".class_name=?)) OR ("+alias+".class_names_json IS NOT NULL AND EXISTS(SELECT 1 FROM json_each("+alias+".class_names_json) class_scope WHERE class_scope.value='*' OR class_scope.value=?)))";
 }
 function fileRecord(file){
   if(!file||!file.bytes)fail("Choose a file to upload.");
@@ -97,35 +115,36 @@ async function studentRecord(db,user){
 async function listLearning(db,user){
   if(owner(user)){
     const [tabs,items]=await Promise.all([
-      bind(db,"SELECT id,title,class_name AS className,active,position,parent_id AS parentId,created_at AS createdAt,updated_at AS updatedAt FROM sfa_portal_learning_tabs ORDER BY position,title COLLATE NOCASE").all(),
+      bind(db,"SELECT id,title,class_name AS className,class_names_json AS classNamesJson,active,position,parent_id AS parentId,created_at AS createdAt,updated_at AS updatedAt FROM sfa_portal_learning_tabs ORDER BY position,title COLLATE NOCASE").all(),
       bind(db,`SELECT id,tab_id AS tabId,title,description,url,file_name AS fileName,file_type AS fileType,file_size AS fileSize,active,created_at AS createdAt,updated_at AS updatedAt
         FROM sfa_portal_learning_items ORDER BY tab_id,title COLLATE NOCASE`).all()
     ]);
-    return {owner:true,tabs:tabs.results,items:items.results.map(item=>({...item,fileUrl:item.fileName?"/portal/api/learning/file?id="+encodeURIComponent(item.id):null}))};
+    return {owner:true,tabs:tabs.results.map(learningTab),items:items.results.map(item=>({...item,fileUrl:item.fileName?"/portal/api/learning/file?id="+encodeURIComponent(item.id):null}))};
   }
   if(user.role!=="student"&&user.role!=="teacher")fail("Only teachers, students, and the owner can open learning materials.",403);
   if(!(await portalFeatureAllowed(db,user,"learning")))fail("The owner has disabled learning-material access.",403);
   const student=user.role==="student"?await studentRecord(db,user):null;
-  const visibleTree=student?`WITH RECURSIVE visible(id,title,class_name,parent_id,position) AS (
-    SELECT id,title,class_name,parent_id,position FROM sfa_portal_learning_tabs
-      WHERE parent_id IS NULL AND active=1 AND (class_name='*' OR class_name=?)
+  const scope=classVisible("sfa_portal_learning_tabs");
+  const visibleTree=student?`WITH RECURSIVE visible(id,title,class_name,class_names_json,parent_id,position) AS (
+    SELECT id,title,class_name,class_names_json,parent_id,position FROM sfa_portal_learning_tabs
+      WHERE parent_id IS NULL AND active=1 AND ${scope}
     UNION ALL
-    SELECT child.id,child.title,child.class_name,child.parent_id,child.position FROM sfa_portal_learning_tabs child
+    SELECT child.id,child.title,child.class_name,child.class_names_json,child.parent_id,child.position FROM sfa_portal_learning_tabs child
       JOIN visible parent ON child.parent_id=parent.id
-      WHERE child.active=1 AND (child.class_name='*' OR child.class_name=?)
-  ) `:`WITH RECURSIVE visible(id,title,class_name,parent_id,position) AS (
-    SELECT id,title,class_name,parent_id,position FROM sfa_portal_learning_tabs WHERE parent_id IS NULL AND active=1
+      WHERE child.active=1 AND ${classVisible("child")}
+  ) `:`WITH RECURSIVE visible(id,title,class_name,class_names_json,parent_id,position) AS (
+    SELECT id,title,class_name,class_names_json,parent_id,position FROM sfa_portal_learning_tabs WHERE parent_id IS NULL AND active=1
     UNION ALL
-    SELECT child.id,child.title,child.class_name,child.parent_id,child.position FROM sfa_portal_learning_tabs child
+    SELECT child.id,child.title,child.class_name,child.class_names_json,child.parent_id,child.position FROM sfa_portal_learning_tabs child
       JOIN visible parent ON child.parent_id=parent.id WHERE child.active=1
   ) `;
-  const scopeArgs=student?[student.class_name,student.class_name]:[];
+  const scopeArgs=student?[student.class_name,student.class_name,student.class_name,student.class_name]:[];
   const [tabs,items]=await Promise.all([
-    bind(db,visibleTree+"SELECT id,title,class_name AS className,position,parent_id AS parentId FROM visible ORDER BY position,title COLLATE NOCASE",...scopeArgs).all(),
+    bind(db,visibleTree+"SELECT id,title,class_name AS className,class_names_json AS classNamesJson,position,parent_id AS parentId FROM visible ORDER BY position,title COLLATE NOCASE",...scopeArgs).all(),
     bind(db,visibleTree+`SELECT r.id,r.tab_id AS tabId,r.title,r.description,r.url,r.file_name AS fileName,r.file_type AS fileType,r.file_size AS fileSize
       FROM sfa_portal_learning_items r JOIN visible t ON t.id=r.tab_id WHERE r.active=1 ORDER BY t.position,t.title COLLATE NOCASE,r.title COLLATE NOCASE`,...scopeArgs).all()
   ]);
-  return {owner:false,student:student?{id:student.id,name:student.name,className:student.class_name}:null,tabs:tabs.results,
+  return {owner:false,student:student?{id:student.id,name:student.name,className:student.class_name}:null,tabs:tabs.results.map(learningTab),
     items:items.results.filter(item=>item.url).map(item=>({...item,fileUrl:null}))};
 }
 async function saveLearning(db,user,body){
@@ -159,7 +178,7 @@ async function saveLearning(db,user,body){
     return {deleted:true,id};
   }
   if(body.action==="tab"){
-    const title=cleanText(body.title,"Section title",60),scope=classScope(body.className);
+    const title=cleanText(body.title,"Section title",60),scope=classScope(body.classNames,body.className);
     const active=body.active===false?0:1;
     const parentId=typeof body.parentId==="string"&&body.parentId.trim()?body.parentId.trim():null;
     if(parentId){if(parentId.length>160)fail("Choose a valid parent category.");if(!(await bind(db,"SELECT id FROM sfa_portal_learning_tabs WHERE id=?",parentId).first()))fail("Parent category not found.",404);}
@@ -174,7 +193,7 @@ async function saveLearning(db,user,body){
         ) SELECT id FROM tree WHERE id=? LIMIT 1`,body.id,parentId).first();
         if(descendant)fail("A category cannot be moved inside one of its own child categories.");
       }
-      const statements=[bind(db,"UPDATE sfa_portal_learning_tabs SET title=?,class_name=?,active=?,parent_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,scope,active,parentId,body.id)];
+      const statements=[bind(db,"UPDATE sfa_portal_learning_tabs SET title=?,class_name=?,class_names_json=?,active=?,parent_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",title,scope.legacy,JSON.stringify(scope.classes),active,parentId,body.id)];
       if(body.position!==undefined){
         const position=body.position,max=await bind(db,"SELECT COALESCE(MAX(position),0) AS position FROM sfa_portal_learning_tabs WHERE parent_id IS ?",parentId).first();
         if(!Number.isSafeInteger(position)||position<1||position>max.position)fail("Choose a valid learning-section order.");
@@ -189,7 +208,7 @@ async function saveLearning(db,user,body){
     }
     const id=idFor("learning");
     const max=await bind(db,"SELECT COALESCE(MAX(position),0)+1 AS position FROM sfa_portal_learning_tabs WHERE parent_id IS ?",parentId).first();
-    await bind(db,"INSERT INTO sfa_portal_learning_tabs(id,title,class_name,active,position,created_by,parent_id) VALUES(?,?,?,?,?,?,?)",id,title,scope,active,max.position,actor,parentId).run();
+    await bind(db,"INSERT INTO sfa_portal_learning_tabs(id,title,class_name,class_names_json,active,position,created_by,parent_id) VALUES(?,?,?,?,?,?,?,?)",id,title,scope.legacy,JSON.stringify(scope.classes),active,max.position,actor,parentId).run();
     return {saved:true,id};
   }
   if(body.action==="item"){
@@ -224,7 +243,7 @@ async function uploadLearning(db,user,body){
 async function getLearningFile(db,user,url){
   const id=url.searchParams.get("id")||"";
   if(id.length>160)fail("The file reference is invalid.");
-  const file=await bind(db,`SELECT r.file_name AS name,r.file_type AS type,r.file_size AS size,r.file_data AS data,t.class_name AS className,t.active AS tabActive,r.active
+  const file=await bind(db,`SELECT r.file_name AS name,r.file_type AS type,r.file_size AS size,r.file_data AS data,t.class_name AS className,t.class_names_json AS classNamesJson,t.active AS tabActive,r.active
     FROM sfa_portal_learning_items r JOIN sfa_portal_learning_tabs t ON t.id=r.tab_id WHERE r.id=?`,id).first();
   if(!file?.data)fail("Learning file not found.",404);
   if(!owner(user)){
@@ -232,11 +251,13 @@ async function getLearningFile(db,user,url){
     if(!(await portalFeatureAllowed(db,user,"learning")))fail("The owner has disabled learning-material access.",403);
     const student=await studentRecord(db,user);
     if(!file.active)fail("This learning file is not available to your class.",403);
-    const visibility=await bind(db,`WITH RECURSIVE chain(id,parent_id,class_name,active) AS (
-      SELECT t.id,t.parent_id,t.class_name,t.active FROM sfa_portal_learning_items r JOIN sfa_portal_learning_tabs t ON t.id=r.tab_id WHERE r.id=?
+    const visibility=await bind(db,`WITH RECURSIVE chain(id,parent_id,class_name,class_names_json,active) AS (
+      SELECT t.id,t.parent_id,t.class_name,t.class_names_json,t.active FROM sfa_portal_learning_items r JOIN sfa_portal_learning_tabs t ON t.id=r.tab_id WHERE r.id=?
       UNION ALL
-      SELECT parent.id,parent.parent_id,parent.class_name,parent.active FROM sfa_portal_learning_tabs parent JOIN chain child ON parent.id=child.parent_id
-    ) SELECT COUNT(*) AS blocked FROM chain WHERE active<>1 OR (class_name<>'*' AND class_name<>?)`,id,student.class_name).first();
+      SELECT parent.id,parent.parent_id,parent.class_name,parent.class_names_json,parent.active FROM sfa_portal_learning_tabs parent JOIN chain child ON parent.id=child.parent_id
+    ) SELECT COUNT(*) AS blocked FROM chain WHERE active<>1
+      OR (class_names_json IS NULL AND class_name<>'*' AND class_name<>?)
+      OR (class_names_json IS NOT NULL AND NOT EXISTS(SELECT 1 FROM json_each(chain.class_names_json) allowed WHERE allowed.value='*' OR allowed.value=?))`,id,student.class_name,student.class_name).first();
     if(Number(visibility?.blocked||0)>0)fail("This learning file is not available to your class.",403);
   }
   return new Response(file.data,{headers:fileHeaders(file.name,file.type,file.size)});

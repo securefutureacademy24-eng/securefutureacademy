@@ -138,6 +138,10 @@
     .learning-resource-card strong{font-size:1.04rem;color:var(--accent-dark)}
     .learning-resource-card span{color:var(--muted);font-size:.87rem}
     .learning-resource-card .resource-open{color:var(--accent);font-weight:700}
+    .learning-class-access{border:1px solid #d6e2ef;border-radius:12px;padding:.7rem .85rem;background:linear-gradient(145deg,#fff,#f6f9fd)}
+    .learning-class-access summary{cursor:pointer;font-weight:700;color:var(--accent-dark)}
+    .learning-class-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem .7rem;padding-top:.55rem}
+    .learning-class-access[aria-disabled="true"]{opacity:.56}
     .class-head{padding:.7rem .95rem;display:flex;justify-content:space-between;align-items:center;gap:.5rem;border-bottom:1px solid var(--line)}
     .student-row{display:flex;justify-content:space-between;align-items:center;gap:.65rem;padding:.54rem .95rem;border-bottom:1px solid #e4ebe9;min-height:3.25rem}
     .student-row:last-child{border-bottom:0}
@@ -586,6 +590,27 @@
       const input = make("input", { type: "checkbox", name, checked });
       return make("label", { class: "check" }, input, make("span", {}, label, help && make("small", { class: "subtext" }, " " + help)));
     }
+
+    function classAccessControl(selected=["*"]){
+      const choices=new Set(Array.isArray(selected)?selected:[selected||"*"]),details=make("details",{class:"learning-class-access"}),summary=make("summary",{}),
+        options=make("div",{class:"learning-class-options"}),inputs=[];
+      const allChoice=make("input",{type:"checkbox",name:"classNames",value:"*",checked:choices.has("*")}),
+        allLabel=make("label",{class:"check"},allChoice,make("span",{},"All classes"));
+      inputs.push(allChoice);options.append(allLabel);
+      for(const className of academyClasses){
+        const input=make("input",{type:"checkbox",name:"classNames",value:className,checked:!choices.has("*")&&choices.has(className)});
+        inputs.push(input);options.append(make("label",{class:"check"},input,make("span",{},className)));
+      }
+      const refresh=()=>{
+        const active=inputs.filter(input=>input.checked);
+        summary.textContent=allChoice.checked?"Access: All classes":active.length===1?"Access: "+active[0].value:active.length?"Access: "+active.length+" classes":"Access: choose at least one class";
+      };
+      allChoice.addEventListener("change",()=>{if(allChoice.checked)for(const input of inputs.slice(1))input.checked=false;refresh();});
+      for(const input of inputs.slice(1))input.addEventListener("change",()=>{if(input.checked)allChoice.checked=false;refresh();});
+      details.addEventListener("change",refresh);details.append(summary,options);refresh();
+      return {element:details,getSelected:()=>inputs.filter(input=>input.checked).map(input=>input.value),setDisabled(disabled){details.setAttribute("aria-disabled",String(disabled));for(const input of inputs)input.disabled=disabled;}};
+    }
+    function classAccessField(label,control){return make("div",{class:"field"},make("span",{class:"field-label"},label),control.element);}
 
     function header(title, description, ...actions) {
       return make("div", { class: "page-head" },
@@ -1630,7 +1655,6 @@
       const data=await request("/learning");
       const section=make("section",{class:"card stack"},make("h2",{},"Learning materials"),
         make("p",{class:"muted"},"Build a learning library with nested categories. For example: Books → Mathematics → open the Google Drive link. Students only see material available to their class."));
-      const classChoices=[["*","All classes"],...academyClasses.map(name=>[name,name])];
       const parent=parentId?data.tabs.find(tab=>tab.id===parentId):null;
       if(parentId&&!parent)throw new Error("This learning category no longer exists.");
       const siblings=data.tabs.filter(tab=>(tab.parentId||null)===(parentId||null));
@@ -1642,22 +1666,26 @@
       else section.append(crumb);
       const cardTitle=textInput("title","",{required:true,maxlength:"60",placeholder:parent?"e.g. Mathematics or Textbook":"e.g. Notes, Books or Smart syllabus"});
       const cardType=dropdown("cardType",parentId?[["category","Nested tab"],["link","Drive link card"]]:[["category","Top-level tab"]],"category");
-      const classSelect=dropdown("className",classChoices,"*");
+      const classAccess=classAccessControl(["*"]);
       const cardUrl=textInput("url","",{type:"url",placeholder:"Paste a Google Drive share link"});
       const cardDescription=textInput("description","",{maxlength:"2000",placeholder:"Optional edition, chapters, or note"});
-      const cardFields=[field("Name shown on the card",cardTitle),...(parent?[field("Card opens",cardType)]:[]),field("Class access",classSelect),
-        ...(parent?[field("Google Drive link (for link cards)",cardUrl),field("Description (optional)",cardDescription)]:[]),make("button",{type:"submit",class:"button primary"},"Add card")];
+      const cardFields=[field("Name shown on the card",cardTitle),...(parent?[field("Card opens",cardType)]:[]),
+        classAccessField("Class access",classAccess),...(parent?[field("Google Drive link (for link cards)",cardUrl),field("Description (optional)",cardDescription),make("p",{class:"subtext"},"Drive link cards inherit class access from this category.")]:[]),
+        make("button",{type:"submit",class:"button primary"},"Add card")];
       const cardForm=make("form",{class:"card stack"},make("h3",{},parent?"Add a nested tab or material card":"Add a top-level tab"),...cardFields);
-      cardType.addEventListener("change",()=>{cardUrl.required=cardType.value==="link";cardTitle.maxLength=cardType.value==="category"?60:120;classSelect.disabled=cardType.value==="link";});
+      cardType.addEventListener("change",()=>{cardUrl.required=cardType.value==="link";cardTitle.maxLength=cardType.value==="category"?60:120;classAccess.setDisabled(cardType.value==="link");});
       cardForm.addEventListener("submit",async event=>{
         event.preventDefault();const titleValue=cardTitle.value.trim();
         try{
-          if(cardType.value==="category")await request("/learning","PUT",{action:"tab",title:titleValue,className:classSelect.value,parentId:parentId||null});
+          if(cardType.value==="category"){
+            const classNames=classAccess.getSelected();if(!classNames.length)throw new Error("Choose at least one class or select All classes.");
+            await request("/learning","PUT",{action:"tab",title:titleValue,classNames,parentId:parentId||null});
+          }
           else await request("/learning","PUT",{action:"item",tabId:parentId,title:titleValue,description:cardDescription.value,url:cardUrl.value});
           section.replaceWith(await renderLearningAdmin(status,parentId));
         }catch(error){showNote(status,error.message,"error");}
       });
-      const moveSection=async(tab,position)=>{try{await request("/learning","PUT",{action:"tab",id:tab.id,title:tab.title,className:tab.className,active:Boolean(tab.active),parentId:tab.parentId||null,position});navigate(returnView);}catch(error){showNote(status,error.message,"error");}};
+      const moveSection=async(tab,position)=>{try{await request("/learning","PUT",{action:"tab",id:tab.id,title:tab.title,classNames:tab.classNames||[tab.className||"*"],active:Boolean(tab.active),parentId:tab.parentId||null,position});navigate(returnView);}catch(error){showNote(status,error.message,"error");}};
       const deleteSection=async tab=>{
         const nestedIds=new Set([tab.id]);let found=true;
         while(found){found=false;for(const child of data.tabs)if(child.parentId&&nestedIds.has(child.parentId)&&!nestedIds.has(child.id)){nestedIds.add(child.id);found=true;}}
@@ -1670,13 +1698,17 @@
         if(!window.confirm(`Delete “${item.title}”${item.fileName?` and its uploaded file (${item.fileName})`:""}? This cannot be undone.`))return;
         try{await request("/learning","PUT",{action:"deleteItem",id:item.id});navigate(returnView);}catch(error){showNote(status,error.message,"error");}
       };
-      const tabRows=siblings.map((tab,index)=>[tab.title,tab.className==="*"?"All classes":tab.className,activePill(tab.active),make("div",{class:"actions"},
+      const tabRows=siblings.map((tab,index)=>[tab.title,(tab.classNames||[tab.className||"*"]).includes("*")?"All classes":(tab.classNames||[tab.className]).join(", "),activePill(tab.active),make("div",{class:"actions"},
         button("Open","small",()=>openCategory(tab.id)),
         button("Move up","small",()=>moveSection(tab,siblings[index-1].position),{disabled:index===0,"aria-label":"Move "+tab.title+" up"}),
         button("Move down","small",()=>moveSection(tab,siblings[index+1].position),{disabled:index===siblings.length-1,"aria-label":"Move "+tab.title+" down"}),
-        button("Edit section","small",()=>modal("Edit learning section",[field("Section name",textInput("title",tab.title,{required:true,maxlength:"60"})),field("Visible to",dropdown("className",classChoices,tab.className)),tickbox("Active","active",Boolean(tab.active))],async form=>{
-          await request("/learning","PUT",{action:"tab",id:tab.id,title:value(form,"title"),className:value(form,"className"),active:form.has("active"),parentId:tab.parentId||null});navigate(returnView);
-        })),button("Delete section","small danger",()=>deleteSection(tab))) ]);
+        button("Edit section","small",()=>{
+          const classAccess=classAccessControl(tab.classNames||[tab.className||"*"]);
+          modal("Edit learning section",[field("Section name",textInput("title",tab.title,{required:true,maxlength:"60"})),classAccessField("Visible to",classAccess),tickbox("Active","active",Boolean(tab.active))],async form=>{
+            const classNames=form.getAll("classNames").map(String);if(!classNames.length)throw new Error("Choose at least one class or select All classes.");
+            await request("/learning","PUT",{action:"tab",id:tab.id,title:value(form,"title"),classNames,active:form.has("active"),parentId:tab.parentId||null});navigate(returnView);
+          });
+        }),button("Delete section","small danger",()=>deleteSection(tab))) ]);
       section.append(cardForm,table([parent?"Card / nested tab":"Top-level tab","Class access","Status","Actions"],tabRows,"No tabs in this location yet."));
       const itemRows=data.items.filter(item=>item.tabId===parentId).map(item=>[item.title,item.url?make("a",{href:item.url,target:"_blank",rel:"noopener noreferrer"},"Open link"):make("span",{class:"muted"},"Legacy upload disabled · add a Drive link"),activePill(item.active),button("Edit","small",()=>modal("Edit link card",[
         field("Title",textInput("title",item.title,{required:true,maxlength:"120"})),field("Description",textInput("description",item.description||"",{maxlength:"2000"})),field("Secure Drive / https link",textInput("url",item.url||"",{type:"url",required:true})),tickbox("Active","active",Boolean(item.active))
