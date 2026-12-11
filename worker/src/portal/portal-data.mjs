@@ -743,7 +743,7 @@ async function saveAttendance(db, user, body) {
           SELECT ?,id,'',? FROM sfa_students WHERE id=? AND active=1
           ON CONFLICT(day,student_id) DO NOTHING`,day,user.username||user.name,id),
         bind(db,`INSERT INTO sfa_portal_leave_audit(day,student_id,student_name,action,reason,changed_by)
-          SELECT ?,id,name,'set','',? FROM sfa_students WHERE id=? AND active=1 AND changes()>0`,day,id,user.username||user.name,id)
+          SELECT ?,id,name,'set','',? FROM sfa_students WHERE id=? AND active=1 AND changes()>0`,day,user.username||user.name,id)
       );
     }else if(nextMark!=="L"&&hadLeave){
       statements.push(
