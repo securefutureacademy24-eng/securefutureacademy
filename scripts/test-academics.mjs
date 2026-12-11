@@ -10,6 +10,9 @@ const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import
 assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed desktop navigation expands on hover or keyboard focus");
 assert.match(portalHtml,/function classAccessControl\(selected=\["\*"\]\)/,"owner can select multiple classes for a learning-material section");
 assert.match(portalHtml,/Drive link cards inherit class access from this category/,"Drive links clearly inherit the selected category access");
+assert.match(portalHtml,/Old teachers · /,"owner can switch to a dedicated archived-teacher list");
+assert.match(portalHtml,/Old students · /,"owner can switch to a dedicated archived-student list");
+assert.match(portalHtml,/Boolean\(student\.active\)!==showOld/,"the student list separates archived records from current students");
 assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek\{grid-template-columns:16rem minmax\(0,1fr\)\}/,"desktop hover expansion resizes the content grid instead of covering it");
 assert.match(portalHtml,/body\.portal-shell #main:focus-visible\{outline:none\}/,"programmatic focus does not draw a page-sized outline around the workspace");
 assert.match(portalHtml,/body\.portal-shell\.sidebar-collapsed \.nav button::after\{content:none\}/,"collapsed navigation shows icons without single-letter labels");

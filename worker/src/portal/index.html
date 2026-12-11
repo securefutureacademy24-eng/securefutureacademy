@@ -1062,19 +1062,26 @@
     }
 
     function renderTeachers() {
-      const list = teachersFor(true);
-      main.replaceChildren(header("Teachers", "Manage teaching profiles and portal sign-ins.", button("Add teacher", "primary", () => editTeacher())),
-        table(["Name", "WhatsApp", "Username", "Active students", "Status", "Actions"], list.map(teacher => [
-          teacher.name, teacher.phone || "—", teacher.username || "No sign-in",
-          state.roster.students.filter(student => student.active && student.teacher_id === teacher.id).length,
-          activePill(teacher.active), make("div",{class:"actions"},
-            button("Edit", "small", () => editTeacher(teacher), { "aria-label": "Edit " + teacher.name }),
-            button(teacher.active?"Archive":"Restore","small danger",()=>setTeacherArchived(teacher),{
-              disabled:Boolean(teacher.active&&state.roster.students.some(student=>student.active&&student.teacher_id===teacher.id)),
-              title:teacher.active&&state.roster.students.some(student=>student.active&&student.teacher_id===teacher.id)?"Reassign or archive active students first":teacher.active?"Archive teacher and keep history":"Restore teacher"
-            }),
-            teacher.username?button("Delete credentials","small danger",()=>removeStaffSignIn("teacher",teacher)):null)
-        ]), "No teacher profiles yet."));
+      let showOld=false;
+      const draw=()=>{
+        const all=teachersFor(true),list=all.filter(teacher=>showOld?!teacher.active:Boolean(teacher.active));
+        main.replaceChildren(header("Teachers", "Manage teaching profiles and portal sign-ins.",
+          button("Current teachers · "+all.filter(teacher=>teacher.active).length,showOld?"small":"small primary",()=>{showOld=false;draw();},{"aria-pressed":String(!showOld)}),
+          button("Old teachers · "+all.filter(teacher=>!teacher.active).length,showOld?"small primary":"small",()=>{showOld=true;draw();},{"aria-pressed":String(showOld)}),
+          button("Add teacher", "primary", () => editTeacher())),
+          table(["Name", "WhatsApp", "Username", "Active students", "Status", "Actions"], list.map(teacher => [
+            teacher.name, teacher.phone || "—", teacher.username || "No sign-in",
+            state.roster.students.filter(student => student.active && student.teacher_id === teacher.id).length,
+            activePill(teacher.active), make("div",{class:"actions"},
+              button("Edit", "small", () => editTeacher(teacher), { "aria-label": "Edit " + teacher.name }),
+              button(teacher.active?"Archive":"Restore","small danger",()=>setTeacherArchived(teacher),{
+                disabled:Boolean(teacher.active&&state.roster.students.some(student=>student.active&&student.teacher_id===teacher.id)),
+                title:teacher.active&&state.roster.students.some(student=>student.active&&student.teacher_id===teacher.id)?"Reassign or archive active students first":teacher.active?"Archive teacher and keep history":"Restore teacher"
+              }),
+              teacher.username?button("Delete credentials","small danger",()=>removeStaffSignIn("teacher",teacher)):null)
+          ]),showOld?"No archived teachers.":"No current teachers."));
+      };
+      draw();
     }
 
     function renderStudents() {
@@ -1103,24 +1110,32 @@
       const teacher = dropdown("teacherId", teacherOptions(true, "All teachers"));
       const classFilter=dropdown("classFilter",[["","All classes"],...academyClasses.map(name=>[name,name])]);
       const rows = make("div");
+      let showOld=false;
       const add = button("Add student", "primary", () => editStudent(), { disabled: !teachersFor().length });
       let visibleRoster=[],studentPage=1;
       const exportRecords=button("Download student records CSV","",()=>downloadCsv("Secure-Future-Academy-student-records.csv",
         ["Student ID","Student","Class","Assigned teacher","Student phone","Guardian name","Guardian phone","Guardian number verified","Active"],
         visibleRoster.map(student=>[student.id,student.name,student.class_name,teacherName(student.teacher_id),student.studentPhone,student.guardianName,
           student.guardianPhone,student.guardianApproved?"Yes":"No",student.active?"Yes":"No"])),{disabled:true});
-      main.replaceChildren(header("Students", "Manage class assignments and contacts for absence notices.", add,exportRecords),
+      const currentCount=roster.filter(student=>student.active).length,oldCount=roster.length-currentCount;
+      const currentListButton=button("Current students · "+currentCount,"small primary",()=>{showOld=false;update(true);},{"aria-pressed":"true"});
+      const oldListButton=button("Old students · "+oldCount,"small",()=>{showOld=true;update(true);},{"aria-pressed":"false"});
+      const listHeader=header("Students", "Manage class assignments and contacts for absence notices.",
+        currentListButton,oldListButton,add,exportRecords);
+      main.replaceChildren(listHeader,
         make("div", { class: "stack" }, make("div", { class: "toolbar card" }, field("Search students", search), field("Class",classFilter),field("Teacher", teacher)), rows));
       function update(resetPage=false) {
         if(resetPage)studentPage=1;
+        currentListButton.className="button small"+(showOld?"":" primary");currentListButton.setAttribute("aria-pressed",String(!showOld));
+        oldListButton.className="button small"+(showOld?" primary":"");oldListButton.setAttribute("aria-pressed",String(showOld));
         const term = search.value.trim().toLowerCase();
-        const view = roster.filter(student => (!teacher.value || student.teacher_id === teacher.value) &&(!classFilter.value||student.class_name===classFilter.value)&&
+        const view = roster.filter(student => Boolean(student.active)!==showOld&&(!teacher.value || student.teacher_id === teacher.value) &&(!classFilter.value||student.class_name===classFilter.value)&&
           (!term || [student.name, student.class_name].some(value => value.toLowerCase().includes(term))));
         const pages=Math.max(1,Math.ceil(view.length/10));if(studentPage>pages)studentPage=pages;
         visibleRoster=view;
         exportRecords.disabled=!view.length;
         const pageRows=view.slice((studentPage-1)*10,studentPage*10);
-        rows.replaceChildren(table(["Name", "Class", "Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], pageRows.map(student => [
+        rows.replaceChildren(make("p",{class:"muted"},showOld?"Archived students are kept here with their history. Restore one to return it to active lists.":"Current students appear here. Archiving moves a student to Old students and keeps their history."),table(["Name", "Class", "Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], pageRows.map(student => [
           student.name, student.class_name, teacherName(student.teacher_id), student.guardianPhone || "—",
           student.guardianApproved ? pill("Verified", "good") : pill(student.guardianPhone ? "Unverified" : "No contact"),
           activePill(student.active), make("div",{class:"actions"},
