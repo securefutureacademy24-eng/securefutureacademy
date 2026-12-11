@@ -25,7 +25,7 @@ assert.ok(page.includes('button("Move up"') && page.includes('button("Move down"
 assert.ok(page.includes('button("Delete section"') && page.includes('action:"deleteTab"'), "owner can confirm deletion of learning sections");
 assert.ok(page.includes('button("Delete"') && page.includes('action:"deleteItem"'), "owner can confirm deletion of individual learning resources");
 assert.ok(page.includes('"Nested tab"') && page.includes('"Drive link card"'), "owner can build nested learning categories and linked material cards");
-assert.ok(page.includes('class:"learning-home-grid"') && page.includes('class:"learning-banner"') && page.includes("Open material →"), "students browse icon category cards, then breadcrumb and linked-material views");
+assert.ok(page.includes('class:"learning-home-grid"') && page.includes('class:"learning-banner"') && page.includes("Open material ↗"), "students browse icon category cards, then breadcrumb and linked-material views");
 assert.ok(page.includes(["030952","19898"].join("")), "academy public contact number is used in portal branding");
 assert.ok(page.includes('.grid-two{grid-template-columns:minmax(0,1fr)}'), "two-pane views stack on narrow mobile screens");
 assert.ok(page.includes('.academic-report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}'), "report summary cards remain a compact two-column layout on mobile");
