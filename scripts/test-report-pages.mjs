@@ -65,6 +65,15 @@ assert.match(textContent(classReport[0]),/Present/);
 assert.match(textContent(classReport[0]),/Not recorded/);
 verifyBranding(classReport[0]);
 
+const secondClassReport=build({rows:classRows.map(row=>({...row,className:"9th"})),tests:classTests.map(test=>({...test,className:"9th"})),students:classStudents.map(student=>({...student,className:"9th"})),attendance:[],passPercent:50},
+  {mode:"class",className:"9th",subjectName:"All subjects",from:dates[0],to:dates.at(-1)});
+const multiClassPdfSheets=[...classReport,...secondClassReport];
+assert.equal(multiClassPdfSheets.length,2,"multiple selected class reports become separate sheets in one PDF export");
+assert.match(textContent(multiClassPdfSheets[0]),/Class: 10th/);
+assert.match(textContent(multiClassPdfSheets[1]),/Class: 9th/);
+assert.match(html,/Choose one or more classes/ ,"owner can select several classes for the combined whole-class PDF");
+assert.match(html,/Promise\.all\(selectedClasses\.map\(loadClass\)\)/,"combined class export loads each selected class report");
+
 const anonymousClass=build({rows:[],tests:[],students:[],classReportSummaries:[
   {id:"t1",date:dates[0],subjectName:"English",participants:8,averagePercent:68,passed:6,belowThreshold:2,absent:0}
 ],classAttendanceSummary:[{date:dates[0],present:7,absent:1,leave:0}],passPercent:50},

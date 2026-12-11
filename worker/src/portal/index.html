@@ -214,6 +214,7 @@
     .site-footer span:first-child{font-weight:560;color:#50677e}
     .announcement-body{white-space:pre-wrap;overflow-wrap:anywhere}
     .report-tools{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
+    .report-class-picker{margin:0;min-width:0;border:1px solid #d6e2ef;border-radius:12px;padding:.7rem .85rem;background:linear-gradient(145deg,#fff,#f6f9fd)}.report-class-picker legend{padding:0 .3rem;font-weight:700;color:var(--accent-dark)}.report-class-picker>p{margin:.2rem 0 .55rem}.report-class-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.3rem .75rem}.report-class-options .check,.report-class-picker>.check{padding:.4rem .2rem}
     .owner-list-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.65rem;align-items:end}
     .report-preview-list{display:grid;gap:1rem;justify-items:center}
     .academic-report-sheet{position:relative;isolation:isolate;overflow:visible;width:min(100%,820px);min-height:780px;padding:30px 34px 90px;background:#fff;border:1px solid #d6dfeb;box-shadow:0 8px 28px #16365d16;color:#172840}
@@ -1371,33 +1372,45 @@
       const from=textInput("from",start,{type:"date",max:end,required:true});
       const to=textInput("to",end,{type:"date",max:end,required:true});
       const mode=dropdown("mode",[["individual","Student performance report"],["class","Whole class report"]],"individual");
-      const classChoices=[...new Set(state.roster.students.filter(item=>item.active&&(ownerView||item.teacher_id===state.user.teacherId)).map(item=>item.class_name))].sort(collator.compare);
+      const reportClassNames=["Pre 9th","9th","10th","11th","12th"];
+      const classChoices=[...new Set(state.roster.students.filter(item=>item.active&&(ownerView||item.teacher_id===state.user.teacherId)&&reportClassNames.includes(item.class_name)).map(item=>item.class_name))].sort(collator.compare);
       const className=dropdown("className",classChoices.map(name=>[name,name]));
+      const classChecks=classChoices.map((name,index)=>make("label",{class:"check"},make("input",{type:"checkbox",name:"reportClasses",value:name,checked:true,id:"report-class-"+index}),make("span",{},name)));
+      const classMulti=make("fieldset",{class:"field report-class-picker"},make("legend",{},"Classes to include"),make("p",{class:"muted"},"Choose one or more classes. Each class will have its own report section in the exported PDF."),
+        make("label",{class:"check"},make("input",{type:"checkbox",name:"reportClassesAll",checked:true}),make("span",{},"All eligible classes")),make("div",{class:"report-class-options"},...classChecks));
       const studentRows=byName(state.roster.students.filter(item=>item.active&&(ownerView||item.teacher_id===state.user.teacherId)));
       const student=dropdown("studentId",[["","Select student"],...studentRows.map(item=>[item.id,item.name+" ("+item.class_name+")"])]);
       const subject=dropdown("subjectId",[["","All subjects"]]);
-      const fields=[field("Report",mode),field("Class",className),field("Student",student),field("Subject",subject),field("From",from),field("To",to),make("div",{class:"field"},allTime),make("button",{type:"submit",class:"button primary"},"Apply filters")];
+      const fields=[field("Report",mode),ownerView?classMulti:field("Class",className),field("Student",student),field("Subject",subject),field("From",from),field("To",to),make("div",{class:"field"},allTime),make("button",{type:"submit",class:"button primary"},"Apply filters")];
       const form=make("form",{class:"toolbar card"},...fields),status=note();
       const tools=make("div",{class:"report-tools"},button("Download PDF","",()=>exportAcademicReport("pdf"),{disabled:true}),ownerView?button("Attendance reports","",renderReports):null);
       const results=make("div",{class:"stack"});
       main.replaceChildren(header(ownerView?"Test-session reports":"Assigned student reports",ownerView?"Create student performance and whole-class reports. Results are grouped by test date.":"Download reports for your assigned students. Results are grouped by test date."),form,status,tools,results);
       let requestId=0;
-      const setFilters=()=>{const individual=mode.value==="individual";className.closest(".field").hidden=individual;student.closest(".field").hidden=!individual;from.disabled=to.disabled=allTime.querySelector("input").checked;};
+      const classSelectAll=classMulti.querySelector('[name="reportClassesAll"]');
+      const classInputs=[...classMulti.querySelectorAll('[name="reportClasses"]')];
+      classSelectAll.addEventListener("change",()=>classInputs.forEach(input=>input.checked=classSelectAll.checked));
+      for(const input of classInputs)input.addEventListener("change",()=>{classSelectAll.checked=classInputs.every(item=>item.checked);classSelectAll.indeterminate=classInputs.some(item=>item.checked)&&!classSelectAll.checked;});
+      const setFilters=()=>{const individual=mode.value==="individual";if(ownerView)classMulti.hidden=individual;else className.closest(".field").hidden=individual;student.closest(".field").hidden=!individual;from.disabled=to.disabled=allTime.querySelector("input").checked;};
       setFilters();mode.addEventListener("change",setFilters);allTime.querySelector("input").addEventListener("change",()=>{setFilters();form.requestSubmit()});
       async function load(event){
         event?.preventDefault();if(!allTime.querySelector("input").checked&&from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
         if(mode.value==="individual"&&!student.value){showNote(status,"Choose a student for an individual report.","error");return;}
+        const selectedClasses=ownerView&&mode.value==="class"?classInputs.filter(input=>input.checked).map(input=>input.value):[className.value];
+        if(mode.value==="class"&&!selectedClasses.length){showNote(status,"Select at least one class for the whole-class report.","error");return;}
         const token=++requestId;tools.querySelector("button")?.setAttribute("disabled","");results.replaceChildren();showNote(status,"Loading test results…");
         try{
-          const params=new URLSearchParams(allTime.querySelector("input").checked?{allTime:"1"}:{from:from.value,to:to.value});
-          if(mode.value==="class")params.set("className",className.value);else params.set("studentId",student.value);
-          if(subject.value)params.set("subjectId",subject.value);
-          const data=await request("/tests/report?"+params);if(token!==requestId)return;
+          const loadClass=async selectedClass=>{const params=new URLSearchParams(allTime.querySelector("input").checked?{allTime:"1"}:{from:from.value,to:to.value});if(mode.value==="class")params.set("className",selectedClass);else params.set("studentId",student.value);if(subject.value)params.set("subjectId",subject.value);return {className:selectedClass,data:await request("/tests/report?"+params)};};
+          const reports=mode.value==="class"?await Promise.all(selectedClasses.map(loadClass)):[await loadClass("")];if(token!==requestId)return;
+          const data=reports[0]?.data||{rows:[],tests:[],subjects:[]};
+          const totalRows=reports.reduce((sum,report)=>sum+(report.data.rows||[]).length,0);
+          if(totalRows>10000)throw new Error("This combined report exceeds 10,000 marks. Select fewer classes, a shorter date range, or one subject.");
           const selected=subject.value;subject.replaceChildren(...[["","All subjects"],...(data.subjects||[]).map(item=>[item.id,item.name+(!item.active?" · inactive":"")])].map(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;option.selected=value===selected;return option;}));
           const effectiveFrom=allTime.querySelector("input").checked?"2000-01-01":from.value,effectiveTo=allTime.querySelector("input").checked?today():to.value;
-          const pages=buildAcademicReportPages(data,{mode:mode.value,studentId:student.value,className:className.value,subjectName:subject.selectedOptions[0]?.textContent||"All subjects",from:effectiveFrom,to:effectiveTo});
+          const pages=reports.flatMap(report=>buildAcademicReportPages(report.data,{mode:mode.value,studentId:student.value,className:mode.value==="class"?report.className:className.value,subjectName:subject.selectedOptions[0]?.textContent||"All subjects",from:effectiveFrom,to:effectiveTo}));
           results.className="report-preview-list";results.replaceChildren(...pages);tools.querySelector("button")?.toggleAttribute("disabled",!pages.length);
-          showNote(status,pages.length?`${data.rows.length} mark records · ${data.tests.length} tests across ${new Set(data.tests.map(item=>item.date)).size} dates.`:"No marks match these filters.",pages.length?"success":"");
+          const dateCount=new Set(reports.flatMap(report=>(report.data.tests||[]).map(item=>item.date))).size;
+          showNote(status,pages.length?`${totalRows} mark records · ${reports.reduce((sum,report)=>sum+(report.data.tests||[]).length,0)} tests across ${dateCount} dates · ${mode.value==="class"?selectedClasses.length+" classes":"1 student"}.`:"No marks match these filters.",pages.length?"success":"");
         }catch(error){if(token===requestId)showNote(status,error.message,"error");}
       }
       form.addEventListener("submit",load);from.addEventListener("change",()=>form.requestSubmit());to.addEventListener("change",()=>form.requestSubmit());subject.addEventListener("change",()=>form.requestSubmit());void load();
