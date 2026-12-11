@@ -82,7 +82,9 @@ assert.match(portalHtml,/id="academy-loader" class="academy-loader"/,"portal sta
 assert.match(portalHtml,/2000-\(performance\.now\(\)-loadingStartedAt\)/,"portal loader stays visible for at least two seconds");
 assert.match(portalHtml,/const absent=locked\?make\("span"[\s\S]{0,200}tickbox\("Absent"/,"teachers who cannot change an absence see a status label without a disabled checkbox");
 assert.match(portalHtml,/Required when you request a change to submitted marks or absence/,"teacher correction reasons are clearly required");
-assert.match(portalHtml,/still need valid marks or an absent status/,"test form checks for incomplete student entries before submission");
+assert.match(portalHtml,/Blank students stay open and can be filled by another teacher or the assigned teacher/,"incomplete test lists can be saved and completed later");
+assert.match(portalHtml,/save\.textContent=teacherCorrection\?"Request owner approval":"Save test entries"/,"test-entry button updates without querying a missing label node");
+assert.match(portalHtml,/return \[student\.id,absent\?0:raw===""\?null:Number\(raw\),absent\]/,"blank marks are sent as unentered rather than silently becoming zero");
 assert.match(portalHtml,/My correction requests/ ,"teachers can review their own correction outcomes");
 assert.match(portalHtml,/async function renderOwnerActivity\(/,"owner has a consolidated recent activity view");
 assert.match(portalHtml,/Database backup and restore/ ,"owner controls include a D1 recovery walkthrough");
@@ -472,6 +474,7 @@ assert.equal(retryMainTeacherEntry.data.requestPending,true,"teacher may submit 
 const retryMainTeacherRequest=(await call("tests/requests","GET")).data.requests[0];
 assert.equal(retryMainTeacherRequest.note,"Rechecked the answer sheet.");
 assert.equal((await call("tests/requests","PUT",undefined,{requestId:retryMainTeacherRequest.id,decision:"approve"})).status,200,"owner can approve a corrected maximum-mark value and student mark together");
+
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id);
 assert.equal(listing.data.marks.s1,42);
 assert.ok(listing.data.audit.some(row=>row.studentName==="Student Two"&&row.changedBy==="teacher.two"&&row.previousMarks===0&&row.newMarks===37),"the assigned main teacher can replace the attendance-derived absence with obtained marks");
@@ -809,6 +812,34 @@ assert.equal((await recover(env.SFA_OWNER_RECOVERY_CODE,"another-owner-passphras
 assert.equal((await login("new-owner-passphrase")).status,401,"the previous owner password is invalid after recovery");
 assert.equal((await login("recovered-owner-passphrase")).status,200,"owner can sign in with the recovered password");
 
+const partialDate=teachingDay(-3),partialStudentIds=Array.from({length:7},(_,index)=>"partial-student-"+(index+1));
+for(let index=0;index<partialStudentIds.length;index++){
+  const id=partialStudentIds[index];
+  db.prepare("INSERT INTO sfa_students(id,name,class_name,teacher_id,active) VALUES(?,?, 'Pre 9th','t1',1)").bind(id,"Partial Student "+(index+1)).run();
+  db.prepare("INSERT INTO sfa_portal_student_subjects(student_id,subject_id) VALUES(?,?)").bind(id,subject.id).run();
+}
+const partialRows=partialStudentIds.map((id,index)=>[id,index<2?0:index<4?0:null,index>=2&&index<4]);
+const partialFirst=await call("tests","PUT",teacher,{date:partialDate,className:"Pre 9th",subjectId:subject.id,totalMarks:10,marks:partialRows});
+assert.equal(partialFirst.status,200,"assigned main teacher can submit marks and absences while leaving other students blank");
+assert.equal(partialFirst.data.requestPending,undefined,"saving the initial partial list does not request approval");
+assert.equal(partialFirst.data.complete,false,"a list with blank students remains open");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_marks WHERE test_id=?").get(partialFirst.data.testId).count,4,"blank students are not silently saved as zero");
+const otherTeacherPartial=await call("tests?date="+partialDate+"&className=Pre%209th&subjectId="+subject.id,"GET",{...teacher,username:"teacher.two",teacherId:"t2"});
+assert.equal(otherTeacherPartial.data.test.complete,false,"another teacher sees the test is still open");
+const otherTeacherFill=await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date:partialDate,className:"Pre 9th",subjectId:subject.id,totalMarks:10,marks:[[partialStudentIds[4],6,false],[partialStudentIds[5],7,false]]});
+assert.equal(otherTeacherFill.status,200,"another teacher can enter still-unentered students without an approval request");
+assert.equal(otherTeacherFill.data.complete,false,"the list remains open until every student has a status");
+const assignedTeacherFill=await call("tests","PUT",teacher,{date:partialDate,className:"Pre 9th",subjectId:subject.id,totalMarks:10,marks:[[partialStudentIds[6],8,false]]});
+assert.equal(assignedTeacherFill.status,200,"the assigned main teacher can fill the remaining student without an approval request");
+assert.equal(assignedTeacherFill.data.complete,true,"a test list completes after every roster student has marks or an absent status");
+const completedList=await call("tests?date="+partialDate+"&className=Pre%209th&subjectId="+subject.id,"GET",teacher);
+assert.equal(completedList.data.test.complete,true,"completed state remains visible after reload");
+assert.equal((await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date:partialDate,className:"Pre 9th",subjectId:subject.id,totalMarks:10,marks:[[partialStudentIds[0],5,false]]})).status,403,"another teacher cannot overwrite the assigned main teacher's entry after list completion");
+const completedCorrection=await call("tests","PUT",teacher,{date:partialDate,className:"Pre 9th",subjectId:subject.id,totalMarks:10,marks:[[partialStudentIds[0],5,false]],correctionNote:"Checked the answer sheet."});
+assert.equal(completedCorrection.data.requestPending,true,"editing a completed list requires owner approval");
+assert.equal(db.sqlite.prepare("SELECT obtained FROM sfa_portal_test_marks WHERE student_id=?").get(partialStudentIds[0]).obtained,0,"a completed-list correction does not change saved marks before approval");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_correction_requests WHERE test_id=?").get(partialFirst.data.testId).count,1,"only edits after completion create an approval request");
+
 const stressStudentIds=Array.from({length:1000},(_,index)=>"stress-student-"+String(index).padStart(4,"0"));
 const stressDays=[],stressAttendanceJson=new Map();
 let stressTestId="stress-test-disposable",stressDate="2020-02-01",stressTestCreated=false;
@@ -882,6 +913,10 @@ try{
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_students WHERE id LIKE 'stress-student-%'").first().count,0,"all synthetic student fixtures are removed after stress testing");
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_submissions WHERE marks_json LIKE '%stress-student-%'").first().count,0,"all synthetic attendance submissions are removed after stress testing");
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sfa_portal_tests WHERE id='stress-test-disposable'").first().count,0,"all synthetic test records are removed after stress testing");
+db.prepare("DELETE FROM sfa_portal_test_correction_requests WHERE test_id IN (SELECT id FROM sfa_portal_tests WHERE test_date=?)").bind(partialDate).run();
+db.prepare("DELETE FROM sfa_portal_tests WHERE test_date=? AND class_name='Pre 9th' AND subject_id=?").bind(partialDate,subject.id).run();
+db.prepare("DELETE FROM sfa_portal_student_subjects WHERE student_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(partialStudentIds)).run();
+db.prepare("DELETE FROM sfa_students WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(partialStudentIds)).run();
 
 const {handlePortalAcademics: failingAcademicHandler}=await import("../worker/src/portal/portal-academics.mjs?failure-case");
 const logged=[];

@@ -1560,9 +1560,12 @@
           const value=form.elements["marks-"+student.id]?.value;
           return !absent&&(value===""||!Number.isFinite(Number(value))||Number(value)<0||Number(value)>Number(total.value));
         });
-        completeness.className="status "+(missing.length?"error":"success");
-        completeness.textContent=missing.length?missing.length+" of "+editable.length+" students still need valid marks or an absent status: "+missing.slice(0,6).map(student=>student.name).join(", ")+(missing.length>6?" and "+(missing.length-6)+" more":"")+".":editable.length+" of "+editable.length+" editable students have marks or are marked absent.";
-        save.disabled=!model.canEdit||Boolean(model.pendingCorrection)||missing.length>0;
+        const complete=Boolean(model.test?.complete);
+        completeness.className="status "+(missing.length&&complete?"error":"success");
+        completeness.textContent=complete
+          ?(missing.length?missing.length+" editable students need a mark or absent status before requesting a correction: "+missing.slice(0,6).map(student=>student.name).join(", ")+(missing.length>6?" and "+(missing.length-6)+" more":"")+".":"This list is complete. Any teacher changes will be sent to the owner for approval.")
+          :((model.students||[]).length-missing.length)+" of "+(model.students||[]).length+" students entered. Blank students stay open and can be filled by another teacher or the assigned teacher; save again any time before the list is complete.";
+        save.disabled=!model.canEdit||Boolean(model.pendingCorrection)||(complete&&missing.length>0&&state.user?.role==="teacher");
       }
       async function loadTeacherCorrectionHistory(){
         if(!correctionHistory)return;
@@ -1676,23 +1679,23 @@
           if(!model.subjects?.length){showNote(status,"No subjects are active. Ask the owner to add subjects in Owner controls.","error");return;}
           if(!model.students?.length){roster.replaceChildren(make("div",{class:"card empty"},"No active students in "+className.value+" are enrolled in this subject."));showNote(status,"");return;}
           total.value=String(model.test?.totalMarks||total.value||100);
-          const teacherCorrection=Boolean(model.test&&state.user?.role==="teacher");
+          const teacherCorrection=Boolean(model.test?.complete&&state.user?.role==="teacher");
           correctionNoteField.hidden=!teacherCorrection;correctionNote.required=teacherCorrection;
-          save.querySelector(".button-label").textContent=teacherCorrection?"Request owner approval":"Save test marks";
+          save.textContent=teacherCorrection?"Request owner approval":"Save test entries";
           roster.replaceChildren(make("div",{class:"card stack"},make("h2",{},"Student marks"),
-            make("p",{class:"muted"},model.students.length+" students · attendance absences for this date are prechecked. First submissions save directly. Changes to submitted teacher entries wait for owner approval."),
+            make("p",{class:"muted"},model.students.length+" students · attendance absences for this date are prechecked. Blank entries remain open. A teacher needs owner approval only after this date, subject, and class list is complete."),
             ...model.students.map(student=>{
               const locked=Boolean(model.lockedStudents?.[student.id]);
               const isAbsent=Boolean(model.absences?.[student.id]);
-              const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:!isAbsent,disabled:isAbsent||locked||Boolean(model.pendingCorrection),"aria-label":"Obtained marks for "+student.name});
+              const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:Boolean(model.test?.complete)&&!isAbsent,disabled:isAbsent||locked||Boolean(model.pendingCorrection),"aria-label":"Obtained marks for "+student.name});
               const absent=locked?make("span",{class:"pill "+(isAbsent?"bad":""),"aria-label":isAbsent?student.name+" is absent":"Result is protected"},isAbsent?"Absent":"Result protected"):
                 tickbox("Absent","absent-"+student.id,isAbsent);
-              if(!locked){absent.querySelector("input").disabled=Boolean(model.pendingCorrection);absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked;markInput.required=!event.target.checked;if(event.target.checked)markInput.value="";updateCompleteness();});}
+              if(!locked){absent.querySelector("input").disabled=Boolean(model.pendingCorrection);absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked;markInput.required=Boolean(model.test?.complete)&&!event.target.checked;if(event.target.checked)markInput.value="";updateCompleteness();});}
               if(!locked)markInput.addEventListener("input",updateCompleteness);
               return make("div",{class:"toolbar"},make("span",{},student.name+" · "+student.class_name,locked?make("small",{class:"subtext"},model.lockedStudents[student.id]):null),field("Obtained marks",markInput),absent);
             })));
           updateCompleteness();
-          showNote(status,model.pendingCorrection?"A correction request is waiting for owner review. This test is read-only until the owner accepts or rejects it.":model.test&&teacherCorrection?"Existing marks are saved. Submit changes as a request for owner approval.":model.test?"Existing test loaded. Owner and helper changes save directly.":"New test. Enter marks for each listed student.",model.pendingCorrection?"": "success");
+          showNote(status,model.pendingCorrection?"A correction request is waiting for owner review. This test is read-only until the owner accepts or rejects it.":model.test?.complete&&teacherCorrection?"This test list is complete. Teacher changes now require owner approval.":model.test?"This test list is still open. Save partial entries now and return later; other teachers can fill unentered students.":"New test. Blank entries remain open; save entered marks or absences whenever you are ready.",model.pendingCorrection?"": "success");
           updateCompleteness();
           if(exportButton)exportButton.disabled=false;
           if(printButton)printButton.disabled=false;
@@ -1706,10 +1709,10 @@
       form.addEventListener("submit",async event=>{
         event.preventDefault(); save.disabled=true; showNote(status,"Saving and recording the change history…");
         try{
-          const marks=model.students.filter(student=>!model.lockedStudents?.[student.id]).map(student=>{const absent=form.elements["absent-"+student.id].checked;return [student.id,absent?0:Number(form.elements["marks-"+student.id].value),absent];});
+          const marks=model.students.filter(student=>!model.lockedStudents?.[student.id]).map(student=>{const absent=form.elements["absent-"+student.id].checked;const raw=form.elements["marks-"+student.id].value;return [student.id,absent?0:raw===""?null:Number(raw),absent];});
           const result=await request("/tests","PUT",{date:date.value,className:className.value,subjectId:subjectId.value,totalMarks:total.value,marks,correctionNote:correctionNote.value});
           await load();
-          showNote(status,result.requestPending?"Correction request sent to the owner. The current saved marks remain unchanged until approval.":"Test marks saved. The owner can review the full change history.","success");
+          showNote(status,result.requestPending?"Correction request sent to the owner. The current saved marks remain unchanged until approval.":result.complete?"Test list complete. Further teacher changes will need owner approval.":"Partial test entries saved. Unentered students remain open for later entry.","success");
         }catch(error){showNote(status,error.message,"error");save.disabled=false;}
       });
       total.addEventListener("input",()=>roster.querySelectorAll('input[name^="marks-"]').forEach(input=>input.max=total.value));
