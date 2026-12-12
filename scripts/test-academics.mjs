@@ -40,6 +40,9 @@ assert.match(phoneMedia,/\.toolbar\{display:grid;grid-template-columns:minmax\(0
 assert.doesNotMatch(tabletMedia,/\.attendance-toolbar\{grid-template-columns:minmax\(0,1fr\)\}/,"attendance date and teacher fields remain in one row on tablets");
 assert.match(portalHtml,/body\.portal-shell \.nav-wrap\{[^}]*scrollbar-width:none/,"sidebar scrollbar is visually hidden while its menu remains scrollable");
 assert.match(portalHtml,/body\.portal-shell \.nav-wrap\{[^}]*height:calc\(100dvh - 5\.6rem\)[^}]*overscroll-behavior-y:contain[^}]*-webkit-overflow-scrolling:touch/ ,"desktop sidebar fits below the header and scrolls smoothly inside its own visible area");
+assert.match(portalHtml,/body\.portal-shell \.nav-wrap\{[^}]*top:var\(--mobile-header-height,4rem\)[^}]*bottom:env\(safe-area-inset-bottom\)[^}]*width:min\(17rem,80vw\)[^}]*max-height:calc\(100dvh - var\(--mobile-header-height,4rem\) - env\(safe-area-inset-bottom\)\)[^}]*overflow-y:auto[^}]*overscroll-behavior-y:contain/ ,"mobile drawer stays below the measured header, fits safe screen bounds and can scroll");
+assert.match(portalHtml,/new ResizeObserver\(updateMobileDrawerBounds\)\.observe\(topbar\)/ ,"mobile drawer bounds follow the actual responsive header height");
+assert.match(portalHtml,/body\.sidebar-open::after\{content:"";position:fixed;z-index:30;inset:var\(--mobile-header-height,4rem\) 0 env\(safe-area-inset-bottom\) 0/ ,"mobile backdrop begins below the persistent academy header and respects the bottom safe area");
 assert.match(portalHtml,/body\.portal-shell \.nav-wrap::-webkit-scrollbar\{display:none/,"sidebar scrollbar is also hidden in Chromium browsers");
 assert.match(portalHtml,/body\.portal-shell \.nav\{[^}]*overflow:visible/,"sidebar links do not create a second nested scroller");
 assert.match(portalHtml,/navigation\.addEventListener\("pointerenter"/,"sidebar hover state is synchronized for assistive controls");

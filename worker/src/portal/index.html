@@ -299,13 +299,13 @@
       body.portal-shell #identity-actions .button{min-height:2.45rem;padding:.35rem .55rem;font-size:.82rem}
       body.portal-shell .identity .sidebar-toggle{min-height:2.45rem;padding:.35rem .55rem;background:#fff;color:#153b83;border-color:#fff}
       body.portal-shell .identity #identity-actions button{background:transparent;color:#fff;border-color:#9eb4c9}
-      body.portal-shell .nav-wrap{position:fixed;z-index:31;top:0;left:0;bottom:0;width:min(19rem,84vw);height:100dvh;padding-top:4.7rem;border:0;border-right:1px solid var(--line);box-shadow:12px 0 35px #091b3140;transform:translateX(-105%);transition:transform .24s var(--ease)}
+      body.portal-shell .nav-wrap{position:fixed;z-index:31;top:var(--mobile-header-height,4rem);left:0;bottom:env(safe-area-inset-bottom);width:min(17rem,80vw);height:auto;max-height:calc(100dvh - var(--mobile-header-height,4rem) - env(safe-area-inset-bottom));padding:.35rem 0 max(.5rem,env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;border:0;border-right:1px solid var(--line);box-shadow:12px 0 35px #091b3140;transform:translateX(-105%);transition:transform .24s var(--ease)}
       body.portal-shell.sidebar-open .nav-wrap{transform:translateX(0)}
       body.portal-shell .nav{padding:1rem .7rem;grid-template-columns:1fr}
       body.portal-shell .nav button{font-size:.95rem;text-align:left;padding:.7rem .8rem}
       body.portal-shell .workspace{width:100%;padding:1.2rem max(1rem,env(safe-area-inset-left)) 2.5rem max(1rem,env(safe-area-inset-right))}
       body.portal-shell .site-footer{width:100%;padding:1rem max(1rem,env(safe-area-inset-left)) calc(1rem + env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-right))}
-      body.sidebar-open::after{content:"";position:fixed;z-index:30;inset:0;background:#071b32a8}
+      body.sidebar-open::after{content:"";position:fixed;z-index:30;inset:var(--mobile-header-height,4rem) 0 env(safe-area-inset-bottom) 0;background:#071b32a8}
       body.portal-shell .sidebar-toggle{position:relative;z-index:33}
       .card{border-radius:15px;padding:clamp(.85rem,3.5vw,1.1rem)}
       .page-head{align-items:flex-start;margin-bottom:1rem}
@@ -487,6 +487,10 @@
     const identityActions = document.querySelector("#identity-actions");
     const sidebarToggle = document.querySelector("#sidebar-toggle");
     const navigation = document.querySelector("#navigation");
+    const topbar = document.querySelector(".top");
+    function updateMobileDrawerBounds(){document.documentElement.style.setProperty("--mobile-header-height",Math.ceil(topbar.getBoundingClientRect().height)+"px");}
+    updateMobileDrawerBounds();
+    new ResizeObserver(updateMobileDrawerBounds).observe(topbar);
     const dialogRoot = document.querySelector("#dialog-root");
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
     const academyInfo = {name:"Secure Future Academy",address:"Hadi Town, Defence Road, Sialkot",phone:"03095219898"};
