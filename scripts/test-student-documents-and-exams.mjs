@@ -25,7 +25,7 @@ CREATE TABLE sfa_portal_roster_snapshot(day TEXT,teacher_id TEXT,student_id TEXT
 CREATE TABLE sfa_outbound(message_key TEXT PRIMARY KEY,status TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE sfa_guardians(student_id TEXT PRIMARY KEY,phone TEXT,approved_phone TEXT);
 CREATE TABLE sfa_portal_student_profiles(student_id TEXT PRIMARY KEY,student_phone TEXT,guardian_name TEXT);`);
-db.sqlite.exec(`INSERT INTO sfa_teachers VALUES('t1','Teacher One','+923000000001',1),('t2','Teacher Two','+923000000002',1);
+db.sqlite.exec(`INSERT INTO sfa_teachers VALUES('t1','Teacher One','teacher-phone-1',1),('t2','Teacher Two','teacher-phone-2',1);
 INSERT INTO sfa_students VALUES('s1','Student One','9th','t1',1),('s2','Student Two','9th','t2',1);`);
 
 const owner={role:"owner",username:"owner",name:"Academy Owner"};

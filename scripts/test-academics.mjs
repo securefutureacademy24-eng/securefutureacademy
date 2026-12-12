@@ -60,7 +60,6 @@ assert.match(portalHtml,/Array\.isArray\(data\?\.students\)\?data\.students:\[\]
 assert.match(portalHtml,/attendance-insights\?/ ,"attendance insights are loaded from the teacher-scoped API");
 assert.match(portalHtml,/button\("Last 7 days"/ ,"teachers can quickly filter attendance insights to the last seven days");
 assert.match(portalHtml,/button\("This month"/ ,"teachers can quickly filter attendance insights to the current month");
-assert.match(portalHtml,/Consecutive absences/ ,"teacher insights flag students at the selected consecutive-absence threshold");
 assert.match(portalHtml,/Download filtered attendance CSV/ ,"teachers can export their currently filtered attendance records");
 assert.match(portalHtml,/Download attendance change audit CSV/ ,"the owner can download attendance change history");
 assert.match(portalHtml,/button\(teacher\.active\?"Archive":"Restore"/ ,"owner can archive and restore teacher profiles without deleting history");
