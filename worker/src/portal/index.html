@@ -34,9 +34,9 @@
     .nav button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:.94rem;padding:.8rem .8rem .65rem;white-space:nowrap;transition:color .18s ease,background .18s ease,border-color .18s ease}
     .nav button:hover{color:var(--accent-dark);background:#edf3fc}
     .nav button[aria-current="page"]{color:var(--accent-dark);border-bottom-color:var(--gold);background:linear-gradient(180deg,#edf3fc,#e5eefb);font-weight:700}
-    body.portal-shell{display:grid;grid-template-columns:16rem minmax(0,1fr);grid-template-rows:auto 1fr auto;min-height:100vh;transition:grid-template-columns .2s ease}
+    body.portal-shell{display:grid;grid-template-columns:16rem minmax(0,1fr);grid-template-rows:auto 1fr auto;min-height:100vh}
     body.portal-shell .top{grid-column:1/-1;grid-row:1}
-    body.portal-shell .nav-wrap{position:sticky;top:0;grid-column:1;grid-row:2;align-self:start;height:100dvh;max-height:100dvh;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;background:linear-gradient(180deg,#fff 0%,#f7fafc 100%);border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0;transition:width .2s ease}
+    body.portal-shell .nav-wrap{position:sticky;top:0;grid-column:1;grid-row:2;align-self:start;height:calc(100vh - 5.6rem);height:calc(100dvh - 5.6rem);max-height:calc(100dvh - 5.6rem);overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:none;-ms-overflow-style:none;background:linear-gradient(180deg,#fff 0%,#f7fafc 100%);border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0}
     body.portal-shell .nav-wrap::-webkit-scrollbar{display:none;width:0;height:0}
     body.portal-shell .nav{display:grid;justify-items:stretch;gap:.22rem;padding:1rem .7rem;max-width:none;overflow:visible}
     body.portal-shell .nav button{text-align:left;border:0;border-radius:10px;padding:.7rem .8rem;white-space:normal}
@@ -122,6 +122,7 @@
     .pill.good{background:#e0f3e8;color:#195344}
     .pill.bad{background:var(--danger-soft);color:#843b35}
     .pill.warn{background:#fff2d6;color:#72540a;border-color:#efdfad}
+    .pill.info{background:#e5eefb;color:#254f87;border-color:#cbdcf4}
     .test-review-class-filter{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .9rem;margin:0;min-width:0}
     .test-review-class-filter legend{font-weight:700;color:var(--accent-dark);padding:0 .25rem}
     .test-review-class-filter>.subtext{flex-basis:100%}
@@ -152,6 +153,7 @@
     .learning-home-grid,.learning-category-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));gap:.9rem}
     .learning-home-grid{margin:0 0 1.2rem}
     .learning-category-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;gap:.8rem;align-items:flex-start;text-align:left;width:100%;min-height:10rem;padding:1rem;background:linear-gradient(145deg,#fff,#f5f9fc);border:1px solid #dce6ef;border-radius:17px;color:var(--ink);box-shadow:0 8px 22px #173d6810;transition:transform .2s var(--ease),border-color .2s ease,box-shadow .2s ease}
+    .document-category-open{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:.55rem;width:100%;padding:0;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
     .learning-category-card::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,#2357a5,#147c78,#d6ad46);opacity:.8}
     .learning-category-card:hover{transform:translateY(-3px);border-color:#abc2d6;box-shadow:0 14px 28px #173d6819}
     .learning-category-card strong{font-size:1rem;line-height:1.35;color:var(--ink);overflow-wrap:anywhere}
@@ -457,6 +459,10 @@
       .insight-kpi strong{font-size:1.05rem}
     }
     @media(prefers-reduced-motion:reduce){body.portal-shell .nav-wrap,body.portal-shell{transition:none}}
+    .activity-entry{gap:.55rem}.activity-entry>p{margin:.15rem 0}.activity-values{min-width:0;padding:.75rem;border:1px solid var(--line);border-radius:.8rem;background:rgba(246,249,253,.8)}
+    .activity-values>strong{display:block;margin-bottom:.4rem}.activity-values p{display:flex;justify-content:space-between;gap:1rem;margin:.25rem 0;font-size:.92rem}.activity-values p span{color:var(--muted)}.activity-values b{text-align:right;overflow-wrap:anywhere}
+    .activity-value-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}.activity-change-list summary{cursor:pointer;font-weight:700;padding:.55rem 0}
+    @media(max-width:39rem){.activity-value-grid{grid-template-columns:minmax(0,1fr)}.activity-values p{font-size:.86rem}}
   </style>
 </head>
 <body>
@@ -489,7 +495,7 @@
     const navItems = [
       ["attendance", "Attendance"], ["attendance_insights", "Attendance insights"], ["teachers", "Teachers"], ["students", "Students"],
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
-      ["tests", "Test marks entry"], ["test_results", "Test marks review"], ["results", "My results"], ["learning", "Learning materials"], ["profile", "My profile"],
+      ["tests", "Test marks entry"], ["test_results", "Test marks review"], ["results", "My results"], ["learning", "Learning materials"], ["student_documents", "Student documents"], ["exam_reminders", "Exam reminders"], ["profile", "My profile"],
       ["announcements", "Announcements"], ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"],
       ["finance", "Finances"], ["activity", "Activity"]
     ];
@@ -497,7 +503,9 @@
     const state = { user: null, view: "attendance", access: {}, policies:{}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today(), unreadCount:0,inboxPage:1 };
     const threadPollers=new WeakMap();
     let sidebarCollapsed=localStorage.getItem("sfa-sidebar-collapsed")==="1";
-    let sidebarHover=false,sidebarFocus=false;
+    let sidebarHover=false,sidebarFocus=false,sidebarCloseTimer=0;
+    function cancelSidebarClose(){if(sidebarCloseTimer){clearTimeout(sidebarCloseTimer);sidebarCloseTimer=0;}}
+    function scheduleSidebarClose(){cancelSidebarClose();sidebarCloseTimer=setTimeout(()=>{sidebarCloseTimer=0;sidebarHover=false;syncSidebar();},140);}
     function syncSidebar(){
       const mobile=matchMedia("(max-width:52rem)").matches;
       const peek=!mobile&&sidebarCollapsed&&(sidebarHover||sidebarFocus);
@@ -517,10 +525,10 @@
       else{sidebarCollapsed=!sidebarCollapsed;localStorage.setItem("sfa-sidebar-collapsed",sidebarCollapsed?"1":"0");}
       syncSidebar();
     });
-    navigation.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse"){sidebarHover=true;syncSidebar();}});
-    navigation.addEventListener("pointerleave",event=>{if(event.pointerType==="mouse"){sidebarHover=false;syncSidebar();}});
-    navigation.addEventListener("focusin",()=>{sidebarFocus=true;syncSidebar();});
-    navigation.addEventListener("focusout",event=>{if(!navigation.contains(event.relatedTarget)){sidebarFocus=false;syncSidebar();}});
+    navigation.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse"){cancelSidebarClose();sidebarHover=true;syncSidebar();}});
+    navigation.addEventListener("pointerleave",event=>{if(event.pointerType==="mouse")scheduleSidebarClose();});
+    navigation.addEventListener("focusin",()=>{cancelSidebarClose();sidebarFocus=true;syncSidebar();});
+    navigation.addEventListener("focusout",event=>{if(!navigation.contains(event.relatedTarget)){sidebarFocus=false;if(!sidebarHover)scheduleSidebarClose();else syncSidebar();}});
     document.addEventListener("click",event=>{
       if(matchMedia("(max-width:52rem)").matches&&document.body.classList.contains("sidebar-open")&&!navigation.contains(event.target)&&!sidebarToggle.contains(event.target)){
         document.body.classList.remove("sidebar-open");syncSidebar();
@@ -716,7 +724,7 @@
       ...(blank ? [["", blank]] : []),
       ...teachersFor(includeInactive).map(teacher => [teacher.id, teacher.name + (teacher.active ? "" : " (inactive)")])
     ];
-    const teacherName = id => state.roster.teachers.find(teacher => teacher.id === id)?.name || id;
+    const teacherName = id => state.roster.teachers.find(teacher => teacher.id === id)?.name || "Assigned teacher";
     const pill = (label, css = "") => make("span", { class: "pill " + css }, label);
     const activePill = active => active ? pill("Active", "good") : pill("Inactive");
     function table(headings, rows, emptyText) {
@@ -823,7 +831,7 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","attendance_insights","tests","results","learning","profile","announcements"]:helper?["attendance","tests","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
+      const roleViews=teacher?["attendance","attendance_insights","tests","results","learning","student_documents","profile","announcements"]:helper?["attendance","tests","student_documents","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
       const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile','attendance_insights'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
@@ -836,7 +844,7 @@
           const navButton=button(navLabel, "", () => {
           document.body.classList.remove("sidebar-open");
           navigate(id);
-          }, { icon:({attendance:"attendance",attendance_insights:"insights",teachers:"teachers",students:"students",helpers:"students",reports:"reports",controls:"controls",messaging:"messages",tests:"reports",test_results:"reports",results:"reports",learning:"learning",profile:"owner",announcements:"messages",conversation:"messages",inbox:"messages",owner:"owner",finance:"finance",activity:"reports"})[id], "aria-current": state.view === id ? "page" : null, "aria-label":navLabel,title:navLabel });
+          }, { icon:({attendance:"attendance",attendance_insights:"insights",teachers:"teachers",students:"students",helpers:"students",reports:"reports",controls:"controls",messaging:"messages",tests:"reports",test_results:"reports",results:"reports",learning:"learning",student_documents:"learning",exam_reminders:"attendance",profile:"owner",announcements:"messages",conversation:"messages",inbox:"messages",owner:"owner",finance:"finance",activity:"reports"})[id], "aria-current": state.view === id ? "page" : null, "aria-label":navLabel,title:navLabel });
           if(id==="inbox"||id==="conversation")navButton.append(make("span",{"class":"nav-unread-count","data-unread-for":id,"aria-label":state.unreadCount+" unread messages",hidden:state.unreadCount===0},state.unreadCount>99?"99+":String(state.unreadCount)));
           return navButton;
         })));
@@ -859,7 +867,7 @@
       }
       ({ attendance: renderAttendance, attendance_insights:renderTeacherAttendanceInsights, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
-        tests: renderTests, test_results:renderOwnerTestReview, results: isOwner()?renderTestReports:teacher?renderAssignedTeacherReports:renderStudentResults, learning: renderLearning, profile:renderProfile, announcements:renderAnnouncements, conversation: renderStudentConversation,
+        tests: renderTests, test_results:renderOwnerTestReview, results: isOwner()?renderTestReports:teacher?renderAssignedTeacherReports:renderStudentResults, learning: renderLearning, student_documents:renderStudentDocuments, exam_reminders:renderExamReminders, profile:renderProfile, announcements:renderAnnouncements, conversation: renderStudentConversation,
         inbox: renderStudentInbox, owner: renderOwnerControls, finance: renderFinance, activity:renderOwnerActivity }[state.view] || renderAttendance)();
       main.focus({ preventScroll: true });
     }
@@ -944,7 +952,8 @@
                   disabled: locked, "aria-label": student.name + " " + label,
                   onchange: () => { selection.set(student.id, mark); count(); }
                 }), make("span", {}, label)));
-              return make("div", { class: "student-row" }, make("span", { class: "student-name" }, student.name),
+              const reminderBadges=(prior.examReminders||[]).filter(item=>item.studentId===student.id).map(item=>pill(item.startDate<=showingDate?item.examName+" · Exam in progress":item.examName+" · Starts "+displayDate(item.startDate),"info"));
+              return make("div", { class: "student-row" }, make("span", { class: "student-name" }, student.name,...reminderBadges),
                 make("div", { class: "marks", role: "group", "aria-label": student.name }, markButtons));
               });
               section.replaceChildren(make("div", { class: "class-head" }, make("h2", {}, className+" class - No. of students "+students.length),
@@ -1144,8 +1153,11 @@
     }
 
     async function removeStaffSignIn(role, record) {
-      const name=role==="teacher"?record.name:record.name;
-      if(!window.confirm(`Delete the portal login credentials for ${name}? This removes the username, password hash and active sessions. The profile, attendance history and test results will remain. You can create a new login later.`))return;
+      const name=record.name;
+      const prompt=role==="helper"
+        ? `Delete helper ${name} and their portal account? They will lose access immediately and their active sessions will be removed. This cannot be undone; you can add them again later.`
+        : `Delete the portal login credentials for ${name}? This removes the username, password hash and active sessions. The profile, attendance history and test results will remain. You can create a new login later.`;
+      if(!window.confirm(prompt))return;
       try{
         await request("/staff-credentials","PUT",{role,teacherId:record.id,username:record.username});
         await refreshRoster();navigate(role==="teacher"?"teachers":"helpers");
@@ -1176,6 +1188,23 @@
       }catch(error){window.alert(error.message||"The student could not be archived or restored.");}
     }
 
+    async function deleteArchivedStudent(student){
+      if(student.active){window.alert("Archive the student first. Permanent deletion is available only in Old students.");return;}
+      const message=`Permanently delete ${student.name}? This removes the student profile and login, guardian contacts, current test marks, documents, messages, reminders, and the student's historical attendance entries. Active finance entries must be resolved first; closed ledger entries are kept but detached from the student. This cannot be undone.`;
+      if(!window.confirm(message))return;
+      try{await request("/students","DELETE",{id:student.id});await refreshRoster();navigate("students");}
+      catch(error){window.alert(error.message||"The student could not be permanently deleted.");}
+    }
+
+    async function deleteArchivedTeacher(teacher){
+      if(teacher.active){window.alert("Archive the teacher first. Permanent deletion is available only in Old teachers.");return;}
+      if(state.roster.students.some(student=>student.teacher_id===teacher.id)){window.alert("Reassign or permanently delete the teacher's archived students first.");return;}
+      const message=`Permanently delete ${teacher.name}? This removes the teacher profile and login, attendance lists and history submitted under this teacher, test-submission attribution, correction requests, and teacher permissions. Student test marks remain. This cannot be undone.`;
+      if(!window.confirm(message))return;
+      try{await request("/teachers","DELETE",{id:teacher.id});await refreshRoster();navigate("teachers");}
+      catch(error){window.alert(error.message||"The teacher could not be permanently deleted.");}
+    }
+
     function renderTeachers() {
       let showOld=false;
       const draw=()=>{
@@ -1193,6 +1222,10 @@
                 disabled:Boolean(teacher.active&&state.roster.students.some(student=>student.active&&student.teacher_id===teacher.id)),
                 title:teacher.active&&state.roster.students.some(student=>student.active&&student.teacher_id===teacher.id)?"Reassign or archive active students first":teacher.active?"Archive teacher and keep history":"Restore teacher"
               }),
+              showOld?button("Delete permanently","small danger",()=>deleteArchivedTeacher(teacher),{
+                disabled:state.roster.students.some(student=>student.teacher_id===teacher.id),
+                title:state.roster.students.some(student=>student.teacher_id===teacher.id)?"Reassign or delete this teacher's archived students first":"Permanently delete this archived teacher and their attendance history"
+              }):null,
               teacher.username?button("Delete credentials","small danger",()=>removeStaffSignIn("teacher",teacher)):null)
           ]),showOld?"No archived teachers.":"No current teachers."));
       };
@@ -1255,7 +1288,8 @@
           student.guardianApproved ? pill("Verified", "good") : pill(student.guardianPhone ? "Unverified" : "No contact"),
           activePill(student.active), make("div",{class:"actions"},
             button("Edit", "small", () => editStudent(student), { "aria-label": "Edit " + student.name }),
-            button(student.active?"Archive":"Restore","small danger",()=>setStudentArchived(student),{ "aria-label":(student.active?"Archive ":"Restore ")+student.name }))
+            button(student.active?"Archive":"Restore","small danger",()=>setStudentArchived(student),{ "aria-label":(student.active?"Archive ":"Restore ")+student.name }),
+            showOld?button("Delete permanently","small danger",()=>deleteArchivedStudent(student),{"aria-label":"Permanently delete "+student.name}):null)
         ]), "No matching students."),listPager(view.length,studentPage,10,next=>{studentPage=next;update();},"students"));
       }
       search.addEventListener("input",()=>update(true));
@@ -1299,7 +1333,7 @@
         table(["Name", "Username", "Status", "Actions"], byName(state.roster.helpers).map(helper => [
           helper.name, helper.username, activePill(helper.active),
           make("div",{class:"actions"},button("Edit", "small", () => editHelper(helper), { "aria-label": "Edit " + helper.name }),
-            button("Delete credentials","small danger",()=>removeStaffSignIn("helper",helper)))
+            button("Delete helper","small danger",()=>removeStaffSignIn("helper",helper),{"aria-label":"Delete helper "+helper.name}))
         ]), "No helper sign-ins yet."));
     }
 
@@ -1963,19 +1997,46 @@
 
     async function renderOwnerActivity(){
       if(!isOwner()){navigate("attendance");return;}
-      const status=note(),filter=dropdown("activityType",[["all","All activity"],["attendance","Attendance"],["test","Test marks and corrections"],["profile","Profile changes"],["message","Messages"]],"all"),list=make("div",{class:"stack"});
-      main.replaceChildren(header("Owner activity","Recent attendance changes, test-mark reviews, profile updates, and message activity."),make("div",{class:"toolbar card"},field("Activity type",filter),button("Refresh","",load)),status,list);
+      const status=note(),date=textInput("activityDate",today(),{type:"date",required:true}),list=make("div",{class:"stack"});
+      main.replaceChildren(header("Owner activity","Review saved changes for one selected date. Teacher and student profile edits show the previous and new values."),make("div",{class:"toolbar card"},field("Activity date",date),button("Load activity","",load)),status,list);
+      const labels={name:"Name",className:"Class",assignedTeacher:"Assigned teacher",active:"Active",phone:"Contact phone",studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone"};
+      function valuesCard(title,values){
+        const entries=Object.entries(values||{}).filter(([key])=>key!=="teacherId");
+        return make("div",{class:"activity-values"},make("strong",{},title),...(entries.length?entries.map(([key,value])=>make("p",{},make("span",{},labels[key]||key),make("b",{},typeof value==="boolean"?(value?"Yes":"No"):String(value||"—")))):[make("p",{class:"muted"},"No prior value") ]));
+      }
+      function eventDetails(row){
+        const info=[];
+        if(row.detail)info.push(row.detail);
+        if(row.type==="test"){
+          if(row.studentName)info.push(row.studentName+" · "+row.className+" · "+row.subjectName+" · Test date "+displayDate(row.date));
+          else if(row.testDate)info.push("Test date "+displayDate(row.testDate)+" · "+row.className+" · "+row.subjectName);
+          if(row.previousValue!==undefined)info.push("Result: "+row.previousValue+" → "+row.newValue+" / "+row.totalMarks);
+          if(row.oldTotal!==undefined)info.push("Total marks: "+row.oldTotal+" → "+row.newTotal);
+          if(row.note)info.push("Teacher reason: "+row.note);
+          if(row.reviewNote)info.push("Owner decision note: "+row.reviewNote);
+        }
+        if(row.type==="attendance")info.push("Teacher: "+(row.teacherName||"Teacher"));
+        if(row.action&&row.type==="attendance")info.push("Change: "+row.action+(row.reason?" · "+row.reason:""));
+        const content=[...info.map(text=>make("p",{},text))];
+        if(row.type==="profile")content.push(make("div",{class:"activity-value-grid"},valuesCard("Previous values",row.previousValues),valuesCard("New values",row.newValues)));
+        if(Array.isArray(row.changes)&&row.changes.length){
+          const heading=row.type==="attendance"?"Student attendance changes":"Student result changes";
+          content.push(make("details",{class:"activity-change-list"},make("summary",{},heading+" · "+row.changes.length),table(["Student","Previous","New"],row.changes.map(change=>[change.studentName,change.previousValue,change.newValue]),"No student-level changes.")));
+        }
+        return content;
+      }
       async function load(){
-        showNote(status,"Loading recent owner activity…");
+        if(!date.value){list.replaceChildren();showNote(status,"Choose a date to load activity.","error");return;}
+        showNote(status,"Loading activity for "+displayDate(date.value)+"…");
         try{
-          const result=await request("/owner-activity"),rows=(result.rows||[]).filter(row=>filter.value==="all"||row.type===filter.value);
+          const result=await request("/owner-activity?date="+encodeURIComponent(date.value)),rows=result.rows||[];
           list.replaceChildren(...(rows.length?rows.map(row=>make("article",{class:"card stack activity-entry"},
             make("div",{class:"actions"},make("strong",{},row.title),pill(row.type)),
-            make("p",{},row.detail||""),make("small",{class:"muted"},displayTimestamp(row.at)+" · "+(row.actor||"System")))):[make("div",{class:"card empty"},"No activity found for this filter.")]));
-          showNote(status,(result.rows||[]).length?"Showing the latest "+(result.rows||[]).length+" events.":"No activity has been recorded yet.","success");
+            ...eventDetails(row),make("small",{class:"muted"},displayTimestamp(row.at)+" · By "+(row.actor||"System")))):[make("div",{class:"card empty"},"No activity was recorded on "+displayDate(date.value)+".")]));
+          showNote(status,rows.length?"Showing "+rows.length+" event"+(rows.length===1?"":"s")+" for "+displayDate(date.value)+".":"No activity was recorded on "+displayDate(date.value)+".","success");
         }catch(error){list.replaceChildren();showNote(status,error.message,"error");}
       }
-      filter.addEventListener("change",()=>void load());void load();
+      date.addEventListener("change",()=>void load());void load();
     }
 
     async function renderLearningAdmin(status,parentId=null){
@@ -2106,6 +2167,118 @@
         };
         showCategory(null);
       }catch(error){showNote(status,error.message,"error");}
+    }
+
+    async function renderStudentDocuments(){
+      const ownerView=isOwner(),helperView=state.user.role==="helper",status=note();
+      let selectedStudent=null,selectedData=null,currentCategory=null,teacherFilter="",classFilter="";
+      main.replaceChildren(header("Student documents","Private student records organized as cards and nested categories."),status);
+      async function loadStudentList(){
+        const query=new URLSearchParams();if(teacherFilter)query.set("teacherId",teacherFilter);
+        const data=await request("/student-documents"+(query.size?"?"+query:""));
+        const students=data.students||[],teachers=data.teachers||[];
+        const teacherSelect=dropdown("documentTeacher",[["","All teachers"],...teachers.map(item=>[item.id,item.name])],teacherFilter);
+        const classSelect=dropdown("documentClass",[["","All classes"],...academyClasses.map(name=>[name,name])],classFilter);
+        const search=textInput("documentSearch","",{type:"search",placeholder:"Find a student"});
+        const grid=make("div",{class:"learning-home-grid"});
+        const toolbar=make("div",{class:"toolbar card"},...(ownerView||helperView?[field("Teacher",teacherSelect)]:[]),...(ownerView?[field("Class",classSelect)]:[]),field("Search",search));
+        function draw(){
+          teacherFilter=teacherSelect.value;classFilter=classSelect.value;
+          const term=search.value.trim().toLowerCase();
+          const matched=students.filter(student=>(!classFilter||student.className===classFilter)&&(!term||[student.name,student.className,student.teacherName].some(value=>String(value||"").toLowerCase().includes(term))));
+          const classes=[...new Set(matched.map(item=>item.className))].sort(collator.compare);
+          grid.replaceChildren(...classes.map(name=>make("section",{class:"document-class-group"},make("h2",{},name+" · "+matched.filter(item=>item.className===name).length+" students"),
+          make("div",{class:"learning-category-grid"},...matched.filter(item=>item.className===name).map(student=>make("article",{class:"learning-category-card"},
+              make("button",{type:"button",class:"document-category-open",onclick:()=>void openStudent(student)},make("span",{class:"learning-category-icon"},iconNode("students")),make("strong",{},student.name),
+                make("span",{class:"category-open"},student.teacherName||teacherName(student.teacherId)||"Assigned teacher"," · Open documents →"))))))));
+          if(!matched.length)grid.replaceChildren(make("div",{class:"card empty"},"No active students match this filter."));
+        }
+        teacherSelect.addEventListener("change",()=>void reloadList());classSelect.addEventListener("change",draw);search.addEventListener("input",draw);
+        main.replaceChildren(header("Student documents",ownerView?"Browse the staff view and manage each student's private document cards.":helperView?"Browse all active students. Filter by teacher to narrow the academy directory.":"Open document cards for students assigned to you."),status,toolbar,grid);
+        draw();
+        async function reloadList(){teacherFilter=teacherSelect.value;await loadStudentList();}
+      }
+      async function openStudent(student){
+        selectedStudent=student;currentCategory=null;
+        try{selectedData=await request("/student-documents?"+new URLSearchParams({studentId:student.id}));drawStudent();}
+        catch(error){showNote(status,error.message,"error");}
+      }
+      function drawStudent(){
+        if(!selectedStudent||!selectedData)return;
+        const data=selectedData,nodes=data.nodes||[],categories=nodes.filter(node=>node.nodeType==="category"&&(node.parentId||null)===(currentCategory||null));
+        const links=nodes.filter(node=>node.nodeType==="link"&&(node.parentId||null)===(currentCategory||null));
+        const category=currentCategory?nodes.find(node=>node.id===currentCategory):null;
+        const trail=[];let parent=category;while(parent){trail.unshift(parent);parent=nodes.find(node=>node.id===parent.parentId)||null;}
+        const crumbs=[button("All students","small",()=>{selectedStudent=null;selectedData=null;void loadStudentList();}),make("span",{},"›"),button(selectedStudent.name,"small",()=>{currentCategory=null;drawStudent();})];
+        trail.forEach((item,index)=>{crumbs.push(make("span",{},"›"),button(item.title,"small",()=>{currentCategory=item.id;drawStudent();}));});
+        const title=make("section",{class:"learning-banner"},make("div",{class:"learning-banner-inner"},make("p",{class:"learning-eyebrow"},"STUDENT RECORDS"),make("h1",{},selectedStudent.name),
+          make("nav",{class:"learning-breadcrumbs","aria-label":"Student document breadcrumb"},...crumbs),make("p",{},selectedStudent.className+" · "+(selectedStudent.teacherName||teacherName(selectedStudent.teacherId)||"Assigned teacher"))));
+        const cards=make("div",{class:"learning-category-grid"},...categories.map(item=>make("article",{class:"learning-category-card"},
+          make("button",{type:"button",class:"document-category-open",onclick:()=>{currentCategory=item.id;drawStudent();}},make("span",{class:"learning-category-icon"},iconNode("learning")),make("strong",{},item.title),make("span",{class:"category-open"},nodes.filter(child=>child.parentId===item.id).length+" items · Open →")),
+          ownerView?make("div",{class:"actions"},button("Edit","small",()=>editNode(item)),button("Delete","small danger",()=>void deleteNode(item))):null)));
+        const resources=make("div",{class:"learning-material-grid"},...links.map(item=>make("article",{class:"learning-resource-card"},make("span",{class:"learning-category-icon"},iconNode("reports")),make("strong",{},item.title),item.description?make("span",{},item.description):null,
+          make("a",{class:"resource-open",href:item.url,target:"_blank",rel:"noopener noreferrer"},"Open document ↗"),ownerView?button("Edit","small",()=>editNode(item)):null,ownerView?button("Delete","small danger",()=>void deleteNode(item)):null)));
+        const controls=[];
+        if(ownerView){
+          controls.push(button("Add nested category","small primary",()=>editNode(null,"category")),button("Add Drive card","small",()=>editNode(null,"link")),button("Teacher access","small",()=>manageTeacherAccess()));
+        }
+        const empty=categories.length||links.length?null:make("div",{class:"card empty"},ownerView?"No categories or document links yet. Add a category or Drive card to begin.":"No documents have been added for this student yet.");
+        main.replaceChildren(title,status,controls.length?make("div",{class:"actions"},...controls):null,cards,resources,empty);
+      }
+      function editNode(node,nodeType=node?.nodeType||"category"){
+        const name=textInput("title",node?.title||"",{required:true,maxlength:nodeType==="category"?"60":"120"});
+        const fields=[field("Card name",name)];
+        if(nodeType==="link")fields.push(field("Google Drive / Docs link",textInput("url",node?.url||"",{type:"url",required:true,placeholder:"https://drive.google.com/..."})),field("Description",textInput("description",node?.description||"",{maxlength:"1000"})));
+        modal(node?(nodeType==="category"?"Edit category":"Edit document card"):nodeType==="category"?"Add category":"Add Drive card",fields,async form=>{
+          await request("/student-documents","PUT",{action:"node",id:node?.id,studentId:selectedStudent.id,parentId:currentCategory,nodeType,title:value(form,"title"),url:value(form,"url"),description:value(form,"description")});
+          selectedData=await request("/student-documents?"+new URLSearchParams({studentId:selectedStudent.id}));drawStudent();
+        });
+      }
+      async function deleteNode(node){
+        if(!window.confirm("Delete “"+node.title+"” and all nested cards beneath it?"))return;
+        try{await request("/student-documents","PUT",{action:"deleteNode",studentId:selectedStudent.id,id:node.id});selectedData=await request("/student-documents?"+new URLSearchParams({studentId:selectedStudent.id}));drawStudent();}
+        catch(error){showNote(status,error.message,"error");}
+      }
+      function manageTeacherAccess(){
+        const extra=(selectedData.teachers||[]).filter(item=>item.id!==selectedStudent.teacherId);
+        const granted=new Set(selectedData.documentAccess||[]);
+        const fields=extra.length?extra.map(item=>tickbox(item.name,"teacher_"+item.id,granted.has(item.id))):[make("p",{class:"muted"},"No additional active teachers are available. The assigned teacher always has access.")];
+        modal("Additional teacher access",[make("p",{class:"muted"},"The assigned teacher always sees this student's documents. Check another teacher to grant document access."),...fields],async form=>{
+          for(const item of extra){const enabled=form.has("teacher_"+item.id);if(enabled!==granted.has(item.id))await request("/student-documents","PUT",{action:"grantTeacher",studentId:selectedStudent.id,teacherId:item.id,enabled});}
+          selectedData=await request("/student-documents?"+new URLSearchParams({studentId:selectedStudent.id}));drawStudent();
+        });
+      }
+      try{await loadStudentList();}catch(error){showNote(status,error.message,"error");}
+    }
+
+    async function renderExamReminders(){
+      if(!isOwner()){navigate("attendance");return;}
+      const status=note(),classFilter=dropdown("examClass",[["","All classes"],...academyClasses.map(name=>[name,name])]);
+      const teacherFilter=dropdown("examTeacher",[["","All teachers"],...teachersFor(true).map(item=>[item.id,item.name])]);
+      const examName=textInput("examName","",{required:true,maxlength:"80",placeholder:"e.g. Midterm examination"});
+      const studentSelect=dropdown("examStudent",[["","Choose a student"],...state.roster.students.filter(item=>item.active).map(item=>[item.id,item.name+" · "+item.class_name])]);
+      const start=textInput("startDate","",{type:"date",required:true}),end=textInput("endDate","",{type:"date",disabled:true});
+      const noteInput=textInput("note","",{maxlength:"300",placeholder:"Optional detail shown to staff"});
+      const form=make("form",{class:"card stack"},make("h2",{},"Create exam reminder"),make("p",{class:"muted"},"Select an exam start date. The end date is optional; if empty, the reminder expires 30 days after the start date."),
+        make("div",{class:"toolbar"},field("Exam name",examName),field("Class filter",classFilter),field("Teacher filter",teacherFilter)),field("Student",studentSelect),
+        make("div",{class:"toolbar"},field("Exam start date",start),field("Exam end date (optional)",end)),field("Note",noteInput),make("button",{type:"submit",class:"button primary"},"Save reminder"));
+      const list=make("div",{class:"stack"});main.replaceChildren(header("Exam reminders","Show a short exam status beside each student's name in attendance for the assigned teacher, helpers, and owner."),status,form,make("h2",{},"Active reminders"),list);
+      function updateStudents(){const choices=state.roster.students.filter(item=>item.active&&(!classFilter.value||item.class_name===classFilter.value)&&(!teacherFilter.value||item.teacher_id===teacherFilter.value));const old=studentSelect.value;studentSelect.replaceChildren(make("option",{value:""},"Choose a student"),...choices.map(item=>make("option",{value:item.id},item.name+" · "+item.class_name)));if(choices.some(item=>item.id===old))studentSelect.value=old;}
+      classFilter.addEventListener("change",updateStudents);teacherFilter.addEventListener("change",updateStudents);
+      start.addEventListener("change",()=>{end.disabled=!start.value;end.min=start.value||"";if(end.value&&end.value<start.value)end.value="";});
+      async function load(){try{
+        const data=await request("/exam-reminders"),rows=data.reminders||[];
+        const rowData=rows.map(item=>[
+          item.studentName,item.className+" · "+(item.teacherName||"Unassigned"),item.examName,displayDate(item.startDate),item.endDate?displayDate(item.endDate):displayDate(offset(item.startDate,30))+" (30-day default)",item.note||"—",
+          make("div",{class:"actions"},button("Edit","small",()=>edit(item)),button("Delete","small danger",async()=>{if(!window.confirm("Delete the reminder for "+item.studentName+"?"))return;try{await request("/exam-reminders","PUT",{action:"delete",id:item.id});await load();}catch(error){showNote(status,error.message,"error");}}))
+        ]);
+        list.replaceChildren(rows.length?table(["Student","Class / teacher","Exam","Start","End / expiry","Note","Actions"],rowData,"No active exam reminders."):make("div",{class:"card empty"},"No active exam reminders."));
+      }catch(error){showNote(status,error.message,"error");}}
+      function edit(item){classFilter.value=item.className||"";teacherFilter.value=item.teacherId||"";updateStudents();examName.value=item.examName;studentSelect.value=item.studentId;start.value=item.startDate;end.disabled=false;end.min=item.startDate;end.value=item.endDate||"";noteInput.value=item.note||"";form.dataset.editId=item.id;form.querySelector("button[type=submit]").textContent="Save changes";form.scrollIntoView({behavior:"smooth",block:"start"});}
+      form.addEventListener("submit",async event=>{event.preventDefault();const submit=form.querySelector("button[type=submit]");submit.disabled=true;try{
+        await request("/exam-reminders","PUT",{action:"save",id:form.dataset.editId||undefined,studentId:studentSelect.value,examName:examName.value,startDate:start.value,endDate:end.value,note:noteInput.value});form.reset();delete form.dataset.editId;end.disabled=true;submit.textContent="Save reminder";await load();showNote(status,"Exam reminder saved.","success");
+      }catch(error){showNote(status,error.message,"error");}finally{submit.disabled=false;}});
+      updateStudents();await load();
     }
 
     async function renderThread(container,studentId,isOwnerView,studentName="",page=1){
@@ -2376,6 +2549,7 @@
           {label:"Test-mark entry",help:"Teachers need individual approval. Helpers can enter and correct marks across classes; the owner controls helper role access.",roles:{teacher:["teacher","tests","Open test marks"],helper:["helper","tests","Open any class and teacher’s test marks"]}},
           {label:"Test reports",help:"Students see their own marks and anonymous class summaries; teachers see reports for students assigned to them.",roles:{teacher:["teacher","results","Assigned student reports"],student:["student","results","View own results"]}},
           {label:"Learning materials",help:"Teachers and students can open class resources through links supplied by the owner. Direct file uploads are disabled.",roles:{teacher:["teacher","learning","Open class learning materials"],student:["student","learning","Open class learning materials"]}},
+          {label:"Student documents",help:"Teachers see students assigned to them or shared by the owner. Helpers can browse all active students and filter by teacher. Cards open owner-provided Drive/Docs links.",roles:{teacher:["teacher","student_documents","Open assigned student documents"],helper:["helper","student_documents","Browse all student documents"]}},
           {label:"Messages with owner",help:"Students can privately message the owner with text and Drive links. Attachments are disabled.",roles:{student:["student","conversation","Message the owner"]}},
           {label:"Profile completion",help:"Teachers and students can request contact-detail corrections. The owner reviews before official records change.",roles:{teacher:["teacher","profile","Submit profile changes"],student:["student","profile","Submit profile changes"]}},
           {label:"Announcements",help:"Teachers, helpers, and students can read notices selected by the owner. Read status is tracked per account.",roles:{teacher:["teacher","announcements","Read announcements"],helper:["helper","announcements","Read announcements"],student:["student","announcements","Read announcements"]}}

@@ -78,5 +78,6 @@ units.push("const {handlePortalLearning,ensurePortalLearningSchema} = (() => {\n
   "\nreturn {handlePortalLearning,ensurePortalLearningSchema};\n})();");
 worker += "\n\nconst landingDocument = " + JSON.stringify(landingHtml) + ";\nconst portalDocument = " + JSON.stringify(portalHtml) + ";\nconst portalCSP = " + JSON.stringify(csp) + ";\n\n" + units.join("\n");
 await fs.mkdir("worker/dist", { recursive: true });
-await fs.writeFile("worker/dist/index.mjs", worker);
-console.log("Built worker/dist/index.mjs with portal UI, API, and D1-backed handlers.");
+const outputPath=process.env.SFA_WORKER_BUILD_OUTPUT||"worker/dist/index.mjs";
+await fs.writeFile(outputPath, worker);
+console.log("Built " + outputPath + " with portal UI, API, and D1-backed handlers.");

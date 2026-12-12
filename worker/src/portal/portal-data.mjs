@@ -23,6 +23,7 @@ let profileWorkflowSchemaReady=false;
 let announcementsSchemaReady=false;
 let financeSchemaReady=false;
 let attendanceAuditSchemaReady=false;
+let examReminderSchemaReady=false;
 const profileFieldCatalog={
   teacher:{phone:"Contact phone"},
   student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone"}
@@ -43,6 +44,21 @@ async function ensureAttendanceAuditSchema(db){
     if(!columns.includes("new_marks_json"))try{await db.prepare("ALTER TABLE sfa_portal_attendance_audit ADD COLUMN new_marks_json TEXT").run();}catch(error){if(!String(error?.message||"").toLowerCase().includes("duplicate column name"))throw error;}
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_attendance_audit_day_id ON sfa_portal_attendance_audit(day,id DESC)").run();
   attendanceAuditSchemaReady=true;
+}
+async function ensureExamReminderSchema(db){
+  if(examReminderSchemaReady)return;
+  await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_exam_reminders (
+    id TEXT PRIMARY KEY,student_id TEXT NOT NULL REFERENCES sfa_students(id) ON DELETE CASCADE,
+    exam_name TEXT NOT NULL,start_date TEXT NOT NULL,end_date TEXT,note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_exam_reminders_student_dates ON sfa_portal_exam_reminders(student_id,start_date,end_date)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_exam_reminder_audit (
+    id INTEGER PRIMARY KEY,reminder_id TEXT NOT NULL,student_id TEXT NOT NULL,student_name TEXT NOT NULL,exam_name TEXT NOT NULL,
+    action TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_exam_reminder_audit_recent ON sfa_portal_exam_reminder_audit(changed_at DESC,id DESC)").run();
+  examReminderSchemaReady=true;
 }
 async function attendancePolicy(db,key,fallback=false){
   await ensureAttendancePolicySchema(db);
@@ -513,6 +529,7 @@ async function getRoster(db, user) {
 }
 
 async function teacherRecord(db, body) {
+  await ensureProfileWorkflowSchema(db);
   const previous = body.id && await bind(db, "SELECT * FROM sfa_teachers WHERE id=?", body.id).first();
   if (body.id && !previous) fail("Teacher not found.", 404);
   const id = previous?.id || idFor("t");
@@ -530,6 +547,11 @@ async function teacherRecord(db, body) {
   const statements = [bind(db, `INSERT INTO sfa_teachers(id,name,phone,active) VALUES(?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name,phone=excluded.phone,active=excluded.active`,
     id, name, number, Number(active))];
+  const oldValues=previous?{name:previous.name,phone:previous.phone||"",active:Boolean(previous.active)}:{};
+  const newValues={name,phone:number,active};
+  if(!previous||JSON.stringify(oldValues)!==JSON.stringify(newValues))statements.push(bind(db,
+    "INSERT INTO sfa_portal_profile_audit(request_id,role,profile_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?,?)",
+    idFor("owner-profile"),"teacher",id,"owner_edit",JSON.stringify(oldValues),JSON.stringify(newValues),"owner"));
 
   if (username) {
     const credential = await prepareCredentialChange(db, {
@@ -546,13 +568,14 @@ async function teacherRecord(db, body) {
 }
 
 async function studentRecord(db, body) {
+  await ensureProfileWorkflowSchema(db);
   const previous = body.id && await bind(db, "SELECT * FROM sfa_students WHERE id=?", body.id).first();
   if (body.id && !previous) fail("Student not found.", 404);
   const id = previous?.id || idFor("s");
   const name = requiredText(body.name, "Student name");
   const className = requiredText(body.class_name, "Class", 60);
   if (!(await portalClassExists(db,className))) fail("Choose a class from the academy class list.");
-  const teacher = await bind(db, "SELECT id,active FROM sfa_teachers WHERE id=?", body.teacher_id ?? "").first();
+  const teacher = await bind(db, "SELECT id,name,active FROM sfa_teachers WHERE id=?", body.teacher_id ?? "").first();
   if (!teacher) fail("Select a teacher.");
   const active = bool(body.active, previous?.active !== 0);
   if (active && !teacher.active && previous?.teacher_id !== teacher.id) fail("Select an active teacher.");
@@ -581,6 +604,17 @@ async function studentRecord(db, body) {
       ON CONFLICT(student_id) DO UPDATE SET student_phone=excluded.student_phone,guardian_name=excluded.guardian_name`,
       id,studentPhone,guardianName));
   }
+  const previousProfile=previous?await bind(db,`SELECT p.student_phone AS studentPhone,p.guardian_name AS guardianName,g.phone AS guardianPhone
+    FROM sfa_students s LEFT JOIN sfa_portal_student_profiles p ON p.student_id=s.id
+    LEFT JOIN sfa_guardians g ON g.student_id=s.id WHERE s.id=?`,id).first():null;
+  const oldTeacherName=previous?(await bind(db,"SELECT name FROM sfa_teachers WHERE id=?",previous.teacher_id).first())?.name||"Former teacher":"";
+  const oldValues=previous?{name:previous.name,className:previous.class_name,assignedTeacher:oldTeacherName,active:Boolean(previous.active),
+    studentPhone:previousProfile?.studentPhone||"",guardianName:previousProfile?.guardianName||"",guardianPhone:previousProfile?.guardianPhone||""}:{};
+  const newValues={name,className,assignedTeacher:teacher.name,active,studentPhone:body.studentPhone===undefined?(previousProfile?.studentPhone||""):phone(body.studentPhone,"Student phone",true),
+    guardianName:body.guardianName===undefined?(previousProfile?.guardianName||""):(typeof body.guardianName==="string"?body.guardianName.trim():""),guardianPhone:number};
+  if(!previous||JSON.stringify(oldValues)!==JSON.stringify(newValues))statements.push(bind(db,
+    "INSERT INTO sfa_portal_profile_audit(request_id,role,profile_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?,?)",
+    idFor("owner-profile"),"student",id,"owner_edit",JSON.stringify(oldValues),JSON.stringify(newValues),"owner"));
   if (!active) {
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_student_users (username TEXT PRIMARY KEY, student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE, salt TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     const login=await bind(db,"SELECT username FROM sfa_portal_student_users WHERE student_id=?",id).first();
@@ -591,6 +625,97 @@ async function studentRecord(db, body) {
   }
   await db.batch(statements);
   return { id, guardianVerified: approve };
+}
+
+async function deleteArchivedStudent(db,body){
+  const id=typeof body?.id==="string"?body.id.trim():"";
+  if(!id||id.length>160)fail("Choose an archived student.");
+  await Promise.all([ensureStudentLeaveSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db),ensureExamReminderSchema(db),ensureFinanceSchema(db),ensureAttendanceAuditSchema(db),ensureAnnouncementsSchema(db)]);
+  const student=await bind(db,"SELECT id,name,active FROM sfa_students WHERE id=?",id).first();
+  if(!student)fail("Student not found.",404);
+  if(student.active)fail("Archive the student before permanently deleting the record.",409);
+  const finance=await bind(db,"SELECT COUNT(*) AS count FROM sfa_portal_finance_entries WHERE student_id=? AND active=1",id).first();
+  if(Number(finance?.count||0))fail("This student has active finance entries. Resolve those entries before permanently deleting the student.",409);
+  const usernames=(await bind(db,"SELECT username FROM sfa_portal_student_users WHERE student_id=?",id).all()).results.map(row=>row.username);
+  const statements=[];
+  if(usernames.length)statements.push(bind(db,"DELETE FROM sfa_portal_sessions WHERE username IN ("+usernames.map(()=>"?").join(",")+")",...usernames));
+  statements.push(
+    bind(db,"UPDATE sfa_portal_finance_entries SET student_id=NULL WHERE student_id=?",id),
+    bind(db,`UPDATE sfa_submissions SET marks_json=COALESCE((SELECT json_group_array(json(value)) FROM json_each(sfa_submissions.marks_json) WHERE json_extract(value,'$[0]')<>?),'[]')
+      WHERE EXISTS(SELECT 1 FROM json_each(sfa_submissions.marks_json) WHERE json_extract(value,'$[0]')=?)`,id,id),
+    bind(db,"DELETE FROM sfa_portal_roster_snapshot WHERE student_id=?",id),
+    bind(db,`UPDATE sfa_portal_attendance_audit SET
+      previous_marks_json=CASE WHEN previous_marks_json IS NULL THEN NULL ELSE COALESCE((SELECT json_group_array(json(value)) FROM json_each(previous_marks_json) WHERE json_extract(value,'$[0]')<>?),'[]') END,
+      new_marks_json=CASE WHEN new_marks_json IS NULL THEN NULL ELSE COALESCE((SELECT json_group_array(json(value)) FROM json_each(new_marks_json) WHERE json_extract(value,'$[0]')<>?),'[]') END
+      WHERE EXISTS(SELECT 1 FROM json_each(COALESCE(new_marks_json,'[]')) WHERE json_extract(value,'$[0]')=?)
+        OR EXISTS(SELECT 1 FROM json_each(COALESCE(previous_marks_json,'[]')) WHERE json_extract(value,'$[0]')=?)`,id,id,id,id),
+    bind(db,`UPDATE sfa_portal_test_submissions SET entries_json=COALESCE((SELECT json_group_array(json(value)) FROM json_each(sfa_portal_test_submissions.entries_json) WHERE json_extract(value,'$.studentId')<>?),'[]')
+      WHERE EXISTS(SELECT 1 FROM json_each(sfa_portal_test_submissions.entries_json) WHERE json_extract(value,'$.studentId')=?)`,id,id),
+    bind(db,`UPDATE sfa_portal_test_correction_requests SET
+      changes_json=json_set(changes_json,
+        '$.changes',json(COALESCE((SELECT json_group_array(json(value)) FROM json_each(COALESCE(json_extract(changes_json,'$.changes'),'[]')) WHERE json_extract(value,'$.studentId')<>?),'[]')),
+        '$.initialEntries',json(COALESCE((SELECT json_group_array(json(value)) FROM json_each(COALESCE(json_extract(changes_json,'$.initialEntries'),'[]')) WHERE json_extract(value,'$.studentId')<>?),'[]'))),
+      status='stale',reviewed_by='owner',reviewed_at=CURRENT_TIMESTAMP,review_note='A student in this request was permanently deleted.'
+      WHERE EXISTS(SELECT 1 FROM json_each(COALESCE(json_extract(changes_json,'$.changes'),'[]')) WHERE json_extract(value,'$.studentId')=?)
+        OR EXISTS(SELECT 1 FROM json_each(COALESCE(json_extract(changes_json,'$.initialEntries'),'[]')) WHERE json_extract(value,'$.studentId')=?)`,id,id,id,id),
+    bind(db,"DELETE FROM sfa_portal_test_marks WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_test_absences WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_test_audit WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_test_status_audit WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_student_subjects WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_student_leaves WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_leave_audit WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_exam_reminders WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_exam_reminder_audit WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_student_document_access WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_student_document_nodes WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_student_document_audit WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_messages WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_conversation_state WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_conversation_audit WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_announcement_reads WHERE role='student' AND user_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_profile_requests WHERE role='student' AND profile_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_profile_audit WHERE role='student' AND profile_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_student_users WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_student_profiles WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_guardians WHERE student_id=?",id),
+    bind(db,"DELETE FROM sfa_students WHERE id=? AND active=0",id)
+  );
+  const result=await db.batch(statements);
+  if(!result.at(-1)?.meta?.changes)fail("The student record changed while it was being deleted. Refresh and try again.",409);
+  return {deleted:true,name:student.name};
+}
+
+async function deleteArchivedTeacher(db,body){
+  const id=typeof body?.id==="string"?body.id.trim():"";
+  if(!id||id.length>160)fail("Choose an archived teacher.");
+  await Promise.all([ensureAttendanceAuditSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db)]);
+  const teacher=await bind(db,"SELECT id,name,active FROM sfa_teachers WHERE id=?",id).first();
+  if(!teacher)fail("Teacher not found.",404);
+  if(teacher.active)fail("Archive the teacher before permanently deleting the record.",409);
+  const assigned=await bind(db,"SELECT COUNT(*) AS count FROM sfa_students WHERE teacher_id=?",id).first();
+  if(Number(assigned?.count||0))fail("Reassign or permanently delete this teacher's archived students first.",409);
+  const usernames=(await bind(db,"SELECT username FROM sfa_portal_users WHERE teacher_id=? AND role='teacher'",id).all()).results.map(row=>row.username);
+  const statements=[];
+  if(usernames.length)statements.push(bind(db,"DELETE FROM sfa_portal_sessions WHERE username IN ("+usernames.map(()=>"?").join(",")+")",...usernames));
+  statements.push(
+    bind(db,"DELETE FROM sfa_submissions WHERE teacher_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_roster_snapshot WHERE teacher_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_attendance_audit WHERE teacher_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_test_submissions WHERE submitted_teacher_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_test_correction_requests WHERE requester_username IN (SELECT username FROM sfa_portal_users WHERE teacher_id=? AND role='teacher')",id),
+    bind(db,"DELETE FROM sfa_portal_profile_requests WHERE role='teacher' AND profile_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_profile_audit WHERE role='teacher' AND profile_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_student_document_access WHERE teacher_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_teacher_permissions WHERE teacher_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_teacher_work_rules WHERE teacher_id=?",id),
+    bind(db,"DELETE FROM sfa_day_controls WHERE target=?",id),
+    bind(db,"DELETE FROM sfa_portal_users WHERE teacher_id=? AND role='teacher'",id),
+    bind(db,"DELETE FROM sfa_teachers WHERE id=? AND active=0",id)
+  );
+  const result=await db.batch(statements);
+  if(!result.at(-1)?.meta?.changes)fail("The teacher record changed while it was being deleted. Refresh and try again.",409);
+  return {deleted:true,name:teacher.name};
 }
 
 async function helperRecord(db, body) {
@@ -656,6 +781,68 @@ function noticeInProgress(db, day) {
     WHERE o.status IN ('accepted','sending','sent','delivered','read','uncertain') OR o.status LIKE 'uncertain_%' LIMIT 1`);
 }
 
+function validExamReminderDate(value,label){
+  if(typeof value!=="string"||!/^20\d\d-\d\d-\d\d$/.test(value))fail("Enter a valid exam "+label+" date.");
+  const parsed=new Date(value+"T00:00:00Z");
+  if(!Number.isFinite(parsed.valueOf())||parsed.toISOString().slice(0,10)!==value)fail("Enter a valid exam "+label+" date.");
+  return value;
+}
+async function examRemindersForAttendance(db,day,teacherId){
+  await ensureExamReminderSchema(db);
+  const rows=await bind(db,`SELECT r.student_id AS studentId,r.id,r.exam_name AS examName,r.start_date AS startDate,r.end_date AS endDate,r.note
+    FROM sfa_portal_exam_reminders r JOIN sfa_students s ON s.id=r.student_id
+    WHERE s.teacher_id=? AND s.active=1 AND ?<=COALESCE(r.end_date,date(r.start_date,'+30 day'))
+    ORDER BY r.start_date,r.exam_name COLLATE NOCASE`,teacherId,day).all();
+  return rows.results;
+}
+async function ownerExamReminders(db,method,params,body,user){
+  if(user.role!=="owner")fail("Only the owner can manage exam reminders.",403);
+  await ensureExamReminderSchema(db);
+  if(method==="GET"){
+    const todayValue=dayInPakistan().slice(0,10);
+    const rows=await bind(db,`SELECT r.id,r.student_id AS studentId,s.name AS studentName,s.class_name AS className,s.teacher_id AS teacherId,t.name AS teacherName,
+      r.exam_name AS examName,r.start_date AS startDate,r.end_date AS endDate,r.note,r.created_at AS createdAt,r.updated_at AS updatedAt
+      FROM sfa_portal_exam_reminders r JOIN sfa_students s ON s.id=r.student_id LEFT JOIN sfa_teachers t ON t.id=s.teacher_id
+      WHERE s.active=1 AND ?<=COALESCE(r.end_date,date(r.start_date,'+30 day'))
+      ORDER BY r.start_date,s.class_name COLLATE NOCASE,s.name COLLATE NOCASE`,todayValue).all();
+    return {reminders:rows.results};
+  }
+  if(method!=="PUT")fail("Method unavailable.",405);
+  const action=body.action,actor=user.username||user.name||"owner";
+  if(action==="delete"){
+    const id=typeof body.id==="string"?body.id:"";
+    const row=await bind(db,`SELECT r.id,r.student_id AS studentId,s.name AS studentName,r.exam_name AS examName
+      FROM sfa_portal_exam_reminders r JOIN sfa_students s ON s.id=r.student_id WHERE r.id=?`,id).first();
+    if(!row)fail("That exam reminder no longer exists.",404);
+    await db.batch([
+      bind(db,"DELETE FROM sfa_portal_exam_reminders WHERE id=?",row.id),
+      bind(db,"INSERT INTO sfa_portal_exam_reminder_audit(reminder_id,student_id,student_name,exam_name,action,changed_by) VALUES(?,?,?,?,?,?)",row.id,row.studentId,row.studentName,row.examName,"delete",actor)
+    ]);
+    return {deleted:true};
+  }
+  if(action!=="save")fail("Choose a valid exam-reminder action.");
+  const studentId=typeof body.studentId==="string"?body.studentId.trim():"";
+  if(!studentId||studentId.length>160)fail("Choose a student for this exam reminder.");
+  const student=await bind(db,"SELECT id,name FROM sfa_students WHERE id=? AND active=1",studentId).first();
+  if(!student)fail("Choose an active student.",404);
+  const examName=typeof body.examName==="string"?body.examName.trim():"";
+  if(!examName||examName.length>80||/[\x00-\x1f\x7f]/.test(examName))fail("Exam name is required and must be 80 characters or fewer.");
+  const startDate=validExamReminderDate(body.startDate,"start"),endDate=body.endDate?validExamReminderDate(body.endDate,"end"):null;
+  if(endDate&&endDate<startDate)fail("Exam end date cannot be before its start date.");
+  const noteText=typeof body.note==="string"?body.note.trim():"";
+  if(noteText.length>300||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(noteText))fail("Reminder note must be 300 characters or fewer.");
+  const id=typeof body.id==="string"&&body.id?body.id:"exam-reminder-"+crypto.randomUUID();
+  const old=body.id?await bind(db,"SELECT id FROM sfa_portal_exam_reminders WHERE id=?",id).first():null;
+  if(body.id&&!old)fail("That exam reminder no longer exists.",404);
+  const now=new Date().toISOString();
+  await db.batch([
+    old?bind(db,`UPDATE sfa_portal_exam_reminders SET student_id=?,exam_name=?,start_date=?,end_date=?,note=?,updated_by=?,updated_at=? WHERE id=?`,student.id,examName,startDate,endDate,noteText,actor,now,id):bind(db,`INSERT INTO sfa_portal_exam_reminders(id,student_id,exam_name,start_date,end_date,note,created_by,updated_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`,id,student.id,examName,startDate,endDate,noteText,actor,actor,now,now),
+    bind(db,"INSERT INTO sfa_portal_exam_reminder_audit(reminder_id,student_id,student_name,exam_name,action,changed_by) VALUES(?,?,?,?,?,?)",id,student.id,student.name,examName,old?"edit":"create",actor)
+  ]);
+  return {saved:true,id};
+}
+
 async function readAttendance(db, user, day, teacherId) {
   if (user.role === "teacher" && day > dayInPakistan().slice(0, 10)) fail("Teachers cannot view future attendance dates.",403);
   const teacher = await authorizeTeacher(db, user, teacherId, true);
@@ -669,6 +856,7 @@ async function readAttendance(db, user, day, teacherId) {
   const visibleMarks=new Map(marks.filter(([,mark])=>mark!=="L"));
   for(const id of leaveIds)visibleMarks.set(id,"L");
   const extras = { marks:[...visibleMarks], leaves, submitted: Boolean(entry) };
+  extras.examReminders=await examRemindersForAttendance(db,day,teacher.id);
   if (entry) {
     const snapshot = await bind(db, `SELECT json_extract(mark.value,'$[0]') AS id,
       COALESCE(saved.student_name,s.name) AS name, COALESCE(saved.class_name,s.class_name) AS class_name,
@@ -982,36 +1170,90 @@ async function ownerAttendanceAudit(db, params) {
   return {from:from.value,to:to.value,rows:query.results.slice(0,500),offset:rawOffset+Math.min(query.results.length,500),hasMore:query.results.length>500};
 }
 
-async function ownerActivity(db){
-  await Promise.all([ensureAttendanceAuditSchema(db),ensureStudentLeaveSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db)]);
-  const [attendance,leaves,marks,statuses,requests,profiles,messages,outbound]=await Promise.all([
-    bind(db,`SELECT 'attendance-'||id AS id,'attendance' AS type,created_at AS at,username AS actor,
-      CASE action WHEN 'submit' THEN 'Attendance submitted' ELSE 'Attendance corrected' END AS title,
-      'Date '||day||' · teacher '||teacher_id AS detail FROM sfa_portal_attendance_audit ORDER BY id DESC LIMIT 25`).all(),
-    bind(db,`SELECT 'leave-'||id AS id,'attendance' AS type,changed_at AS at,changed_by AS actor,
-      'Student leave changed' AS title,student_name||' · '||day||' · '||action AS detail FROM sfa_portal_leave_audit ORDER BY id DESC LIMIT 25`).all(),
-    bind(db,`SELECT 'test-mark-'||id AS id,'test' AS type,changed_at AS at,changed_by AS actor,
-      'Test mark changed' AS title,student_name||' · '||class_name||' · '||subject_name||' · '||COALESCE(CAST(previous_marks AS TEXT),'new')||' → '||new_marks AS detail FROM sfa_portal_test_audit ORDER BY id DESC LIMIT 25`).all(),
-    bind(db,`SELECT 'test-status-'||id AS id,'test' AS type,changed_at AS at,changed_by AS actor,
-      'Test absence changed' AS title,student_name||' · '||class_name||' · '||subject_name||' · '||COALESCE(previous_status,'new')||' → '||new_status AS detail FROM sfa_portal_test_status_audit ORDER BY id DESC LIMIT 25`).all(),
-    bind(db,`SELECT 'correction-'||id AS id,'test' AS type,COALESCE(reviewed_at,created_at) AS at,
-      COALESCE(reviewed_by,requester_name) AS actor,'Test correction '||status AS title,
-      requester_name||' · '||class_name||' · '||subject_name||CASE WHEN review_note<>'' THEN ' · '||review_note ELSE '' END AS detail
-      FROM sfa_portal_test_correction_requests ORDER BY COALESCE(reviewed_at,created_at) DESC LIMIT 25`).all(),
-    bind(db,`SELECT 'profile-'||a.id AS id,'profile' AS type,a.changed_at AS at,a.changed_by AS actor,
-      'Profile changed' AS title,COALESCE(t.name,s.name,a.profile_id)||' · '||a.role||' · '||a.action AS detail
-      FROM sfa_portal_profile_audit a LEFT JOIN sfa_teachers t ON a.role='teacher' AND t.id=a.profile_id
-      LEFT JOIN sfa_students s ON a.role='student' AND s.id=a.profile_id ORDER BY a.id DESC LIMIT 25`).all(),
-    bind(db,`SELECT 'message-'||m.id AS id,'message' AS type,m.created_at AS at,m.sender_username AS actor,
-      CASE m.sender_role WHEN 'student' THEN 'Student sent a message' ELSE 'Owner sent a message' END AS title,
-      COALESCE(s.name,'Student')||' · '||substr(m.message_text,1,120) AS detail FROM sfa_portal_messages m
-      LEFT JOIN sfa_students s ON s.id=m.student_id ORDER BY m.id DESC LIMIT 25`).all(),
-    bind(db,`SELECT 'outbound-'||rowid AS id,'message' AS type,created_at AS at,'System' AS actor,
-      'Automatic message activity' AS title,message_key||' · '||status AS detail FROM sfa_outbound ORDER BY rowid DESC LIMIT 25`).all()
+async function ownerActivity(db,day){
+  await Promise.all([ensureAttendanceAuditSchema(db),ensureStudentLeaveSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db),ensureExamReminderSchema(db)]);
+  const [attendance,leaves,marks,statuses,requests,profiles,documents,exams]=await Promise.all([
+    bind(db,`SELECT 'attendance-'||a.id AS id,'attendance' AS type,a.created_at AS at,
+      CASE WHEN a.username='owner' THEN 'Owner' ELSE COALESCE(actor.name,actor.username,a.username,'System') END AS actor,
+      CASE a.action WHEN 'submit' THEN 'Attendance submitted' ELSE 'Attendance corrected' END AS title,
+      COALESCE(t.name,'Former teacher') AS teacherName,a.day AS date,a.teacher_id AS teacherRef,
+      a.previous_marks_json AS previousJson,a.new_marks_json AS newJson
+      FROM sfa_portal_attendance_audit a LEFT JOIN sfa_teachers t ON t.id=a.teacher_id
+      LEFT JOIN sfa_portal_users actor ON actor.username=a.username
+      WHERE date(a.created_at,'+5 hours')=? ORDER BY a.created_at DESC,a.id DESC`).bind(day).all(),
+    bind(db,`SELECT 'leave-'||id AS id,'attendance' AS type,changed_at AS at,CASE WHEN changed_by='owner' THEN 'Owner' ELSE COALESCE((SELECT name FROM sfa_portal_users WHERE username=changed_by LIMIT 1),changed_by,'Owner') END AS actor,
+      'Student leave changed' AS title,student_name AS studentName,day AS date,action,reason
+      FROM sfa_portal_leave_audit WHERE date(changed_at,'+5 hours')=? ORDER BY changed_at DESC,id DESC`).bind(day).all(),
+    bind(db,`SELECT 'test-mark-'||a.id AS id,'test' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'Owner') END AS actor,
+      'Test marks changed' AS title,student_name AS studentName,class_name AS className,subject_name AS subjectName,test_date AS date,
+      previous_marks AS previousValue,new_marks AS newValue,total_marks AS totalMarks
+      FROM sfa_portal_test_audit a LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
+      WHERE date(a.changed_at,'+5 hours')=? ORDER BY a.changed_at DESC,a.id DESC`).bind(day).all(),
+    bind(db,`SELECT 'test-status-'||a.id AS id,'test' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'Owner') END AS actor,
+      'Test absence changed' AS title,student_name AS studentName,class_name AS className,subject_name AS subjectName,test_date AS date,
+      previous_status AS previousValue,new_status AS newValue,total_marks AS totalMarks
+      FROM sfa_portal_test_status_audit a LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
+      WHERE date(a.changed_at,'+5 hours')=? ORDER BY a.changed_at DESC,a.id DESC`).bind(day).all(),
+    bind(db,`SELECT id,test_date AS testDate,class_name AS className,subject_name AS subjectName,requester_name AS requester,
+      requester_username AS requesterUsername,request_note AS note,old_total AS oldTotal,new_total AS newTotal,
+      changes_json AS changesJson,status,reviewed_by AS reviewedBy,reviewed_at AS reviewedAt,review_note AS reviewNote,created_at AS createdAt
+      FROM sfa_portal_test_correction_requests WHERE date(created_at,'+5 hours')=? OR date(reviewed_at,'+5 hours')=?
+      ORDER BY COALESCE(reviewed_at,created_at) DESC,id DESC`).bind(day,day).all(),
+    bind(db,`SELECT 'profile-'||a.id AS id,'profile' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'Owner') END AS actor,
+      'Teacher profile changed' AS title,t.name AS personName,'teacher' AS role,a.action,a.old_json AS oldJson,a.new_json AS newJson
+      FROM sfa_portal_profile_audit a JOIN sfa_teachers t ON a.role='teacher' AND t.id=a.profile_id LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
+      WHERE a.role='teacher' AND a.action<>'reject' AND date(a.changed_at,'+5 hours')=?
+      UNION ALL SELECT 'profile-'||a.id AS id,'profile' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'Owner') END AS actor,
+      'Student profile changed' AS title,s.name AS personName,'student' AS role,a.action,a.old_json AS oldJson,a.new_json AS newJson
+      FROM sfa_portal_profile_audit a JOIN sfa_students s ON a.role='student' AND s.id=a.profile_id LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
+      WHERE a.role='student' AND a.action<>'reject' AND date(a.changed_at,'+5 hours')=? ORDER BY at DESC`).bind(day,day).all(),
+    bind(db,`SELECT 'document-'||a.id AS id,'documents' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'Owner') END AS actor,
+      'Student documents · '||action AS title,student_name AS studentName,resource_title AS detail
+      FROM sfa_portal_student_document_audit a LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
+      WHERE date(a.changed_at,'+5 hours')=? ORDER BY a.changed_at DESC,a.id DESC`).bind(day).all(),
+    bind(db,`SELECT 'exam-reminder-'||a.id AS id,'exam' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'Owner') END AS actor,
+      'Exam reminder · '||action AS title,student_name AS studentName,exam_name AS detail
+      FROM sfa_portal_exam_reminder_audit a LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
+      WHERE date(a.changed_at,'+5 hours')=? ORDER BY a.changed_at DESC,a.id DESC`).bind(day).all()
   ]);
-  const rows=[attendance,leaves,marks,statuses,requests,profiles,messages,outbound].flatMap(result=>result.results||[])
-    .sort((a,b)=>String(b.at).localeCompare(String(a.at))||String(b.id).localeCompare(String(a.id))).slice(0,50);
-  return {rows};
+  const rows=[attendance,leaves,marks,statuses,profiles,documents,exams].flatMap(result=>result.results||[]);
+  for(const request of requests.results||[]){
+    let parsed={changes:[],initialEntries:[]};try{parsed=JSON.parse(request.changesJson)||parsed;}catch{}
+    const changes=[...(parsed.changes||[]),...(parsed.initialEntries||[])].map(item=>({studentName:item.studentName||"Student",previousValue:item.oldAbsent?"Absent":item.oldObtained==null?"Not entered":item.oldObtained,
+      newValue:item.newAbsent?"Absent":item.obtained??item.newObtained??"Not entered"}));
+    const base={type:"test",testDate:request.testDate,className:request.className,subjectName:request.subjectName,requester:request.requester,
+      note:request.note,oldTotal:request.oldTotal,newTotal:request.newTotal,changes,reviewNote:request.reviewNote};
+    const pakistanDay=value=>{const date=new Date(value+(String(value).endsWith("Z")?"":"Z"));return Number.isNaN(date.getTime())?"":new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);};
+    if(pakistanDay(request.createdAt)===day)
+      rows.push({id:"correction-created-"+request.id,type:"test",at:request.createdAt,actor:request.requester,title:"Test correction requested",...base});
+    if(request.reviewedAt&&pakistanDay(request.reviewedAt)===day)
+      rows.push({id:"correction-reviewed-"+request.id,type:"test",at:request.reviewedAt,actor:request.reviewedBy==="owner"?"Owner":request.reviewedBy||"Owner",title:"Test correction "+request.status,...base});
+  }
+  const parseJson=value=>{try{return JSON.parse(value)||{};}catch{return {};}};
+  const attendanceNames=new Map();
+  if(rows.some(row=>row.type==="attendance")){
+    const students=await bind(db,"SELECT id,name FROM sfa_students").all();
+    for(const item of students.results||[])attendanceNames.set(item.id,item.name);
+  }
+  for(const row of rows){
+    if(row.type==="attendance"){
+      row.detail=(row.teacherName||"Teacher")+" · "+row.date;
+      const oldRows=parseJson(row.previousJson),newRows=parseJson(row.newJson),priorRows=Array.isArray(oldRows)?oldRows:[];
+      row.changes=Array.isArray(newRows)?newRows.map(item=>{
+        const oldStatus=priorRows.find(old=>old[0]===item[0])?.[1];
+        const status=value=>value==="P"?"Present":value==="A"?"Absent":value==="L"?"Leave":"Not entered";
+        return {studentName:attendanceNames.get(item[0])||"Student",previousValue:status(oldStatus),newValue:status(item[1])};
+      }):[];
+      delete row.previousJson;delete row.newJson;delete row.teacherRef;
+    }
+    if(row.type==="profile"){
+      row.previousValues=parseJson(row.oldJson);row.newValues=parseJson(row.newJson);
+      row.detail=(row.personName||"Profile")+" · "+row.role+" · "+row.action;
+      delete row.oldJson;delete row.newJson;
+    }
+  }
+  rows.sort((a,b)=>String(b.at).localeCompare(String(a.at))||String(b.id).localeCompare(String(a.id)));
+  return {date:day,rows};
 }
 
 export async function handlePortalData(request, env, user, body) {
@@ -1023,7 +1265,8 @@ export async function handlePortalData(request, env, user, body) {
     if (!user || !["owner","teacher","helper","student"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
     if(url.pathname==="/portal/api/owner-activity"&&method==="GET"){
       if(user.role!=="owner")return json({error:"Only the owner can review the activity feed."},403);
-      return json(await ownerActivity(db));
+      const day=validDay(url.searchParams.get("date")||dayInPakistan().slice(0,10)).value;
+      return json(await ownerActivity(db,day));
     }
     if(url.pathname==="/portal/api/finance"&&(method==="GET"||method==="PUT")) return json(await ownerFinance(db,method,url.searchParams,body,user));
     if(url.pathname==="/portal/api/profile"&&(method==="GET"||method==="PUT")) return json(await ownProfile(db,user,method,body));
@@ -1032,6 +1275,7 @@ export async function handlePortalData(request, env, user, body) {
       if(user.role!=="owner")return json({error:"Only the owner can review profile requests and configure profile fields."},403);
       return json(await ownerProfiles(db,method,body,user,url.searchParams));
     }
+    if(url.pathname==="/portal/api/exam-reminders"&&(method==="GET"||method==="PUT"))return json(await ownerExamReminders(db,method,url.searchParams,body,user));
     const learning = await handlePortalLearning(request, env, user, body);
     if (learning) return learning;
     const academic = await handlePortalAcademics(request, env, user, body);
@@ -1040,7 +1284,8 @@ export async function handlePortalData(request, env, user, body) {
       return json({error:"The owner has disabled attendance access for your account."},403);
     }
     if (action === "roster" && user.role !== "owner") {
-      const canViewStudents=user.role==="teacher"&&await portalFeatureAllowed(db,user,"students");
+      const canViewStudents=(user.role==="teacher"&&(await portalFeatureAllowed(db,user,"students")||await portalFeatureAllowed(db,user,"student_documents")))||
+        (user.role==="helper"&&await portalFeatureAllowed(db,user,"student_documents"));
       const canTakeAttendance=(user.role==="teacher"||user.role==="helper")&&await portalFeatureAllowed(db,user,"attendance");
       if(!canViewStudents&&!canTakeAttendance)return json({error:"The owner has disabled roster access for your account."},403);
     }
@@ -1062,7 +1307,9 @@ export async function handlePortalData(request, env, user, body) {
     if (action === "attendance" && method === "POST") return json(await saveAttendance(db, user, body));
     if (user.role !== "owner") return json({ error: "Only the owner can use this page." }, 403);
     if (action === "teachers" && method === "PUT") return json(await teacherRecord(db, body));
+    if (action === "teachers" && method === "DELETE") return json(await deleteArchivedTeacher(db,body));
     if (action === "students" && method === "PUT") return json(await studentRecord(db, body));
+    if (action === "students" && method === "DELETE") return json(await deleteArchivedStudent(db,body));
     if (action === "helpers" && method === "PUT") return json(await helperRecord(db, body));
     if (action === "staff-credentials" && method === "PUT") return json(await removeStaffCredentials(db, body));
     if (action === "leaves" && (method === "GET" || method === "PUT")) return json(await ownerLeaves(db,url.searchParams,body,method,user));

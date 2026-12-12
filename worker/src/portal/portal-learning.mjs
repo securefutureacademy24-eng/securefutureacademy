@@ -20,6 +20,24 @@ CREATE TABLE IF NOT EXISTS sfa_portal_learning_items (
   active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS sfa_portal_learning_items_tab ON sfa_portal_learning_items(tab_id,active,title COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS sfa_portal_student_document_nodes (
+  id TEXT PRIMARY KEY,student_id TEXT NOT NULL REFERENCES sfa_students(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES sfa_portal_student_document_nodes(id) ON DELETE CASCADE,
+  node_type TEXT NOT NULL CHECK(node_type IN ('category','link')),title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',url TEXT,
+  position INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CHECK((node_type='category' AND url IS NULL) OR (node_type='link' AND url IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS sfa_portal_student_document_tree ON sfa_portal_student_document_nodes(student_id,parent_id,position,title COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS sfa_portal_student_document_access (
+  student_id TEXT NOT NULL REFERENCES sfa_students(id) ON DELETE CASCADE,teacher_id TEXT NOT NULL REFERENCES sfa_teachers(id) ON DELETE CASCADE,
+  granted_by TEXT NOT NULL,granted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(student_id,teacher_id)
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_student_document_audit (
+  id INTEGER PRIMARY KEY,student_id TEXT NOT NULL,student_name TEXT NOT NULL,node_id TEXT,action TEXT NOT NULL,resource_title TEXT NOT NULL,
+  changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS sfa_portal_student_document_audit_recent ON sfa_portal_student_document_audit(changed_at DESC,id DESC);
 CREATE TABLE IF NOT EXISTS sfa_portal_messages (
   id TEXT PRIMARY KEY,student_id TEXT NOT NULL REFERENCES sfa_students(id) ON DELETE CASCADE,
   sender_role TEXT NOT NULL CHECK(sender_role IN ('owner','student')),sender_username TEXT NOT NULL,message_text TEXT NOT NULL DEFAULT '',
@@ -381,16 +399,126 @@ async function getMessageFile(db,user,url){
   return new Response(row.data,{headers:fileHeaders(row.name,row.type,row.size)});
 }
 
+async function studentDocumentAccess(db,user,studentId){
+  if(owner(user))return true;
+  if(user.role==="helper")return await portalFeatureAllowed(db,user,"student_documents");
+  if(user.role!=="teacher"||!(await portalFeatureAllowed(db,user,"student_documents")))return false;
+  return Boolean(await bind(db,`SELECT 1 FROM sfa_students s WHERE s.id=? AND s.active=1 AND
+    (s.teacher_id=? OR EXISTS(SELECT 1 FROM sfa_portal_student_document_access a WHERE a.student_id=s.id AND a.teacher_id=?))`,studentId,user.teacherId,user.teacherId).first());
+}
+function driveLink(value){
+  if(typeof value!=="string"||value.length>2048)fail("Add a valid Google Drive or Google Docs link.");
+  let url;try{url=new URL(value);}catch{fail("Add a valid Google Drive or Google Docs link.");}
+  if(url.protocol!=="https:"||url.username||url.password||! ["drive.google.com","docs.google.com"].includes(url.hostname.toLowerCase()))fail("Document cards must use secure Google Drive or Google Docs links.");
+  return url.href;
+}
+async function listStudentDocuments(db,user,params){
+  if(!["owner","teacher","helper"].includes(user.role))fail("Student documents are available to academy staff only.",403);
+  if(!owner(user)&&!(await portalFeatureAllowed(db,user,"student_documents")))fail("The owner has disabled student-document access.",403);
+  let teacherFilter=params.get("teacherId")||"";
+  if(user.role==="teacher"&&teacherFilter&&teacherFilter!==user.teacherId)fail("You can only open your own assigned students.",403);
+  if(user.role==="teacher")teacherFilter=user.teacherId;
+  const selectedId=params.get("studentId")||"";
+  if(selectedId){
+    if(selectedId.length>160||!(await studentDocumentAccess(db,user,selectedId)))fail("You do not have access to this student's documents.",403);
+    const student=await bind(db,"SELECT id,name,class_name AS className,teacher_id AS teacherId FROM sfa_students WHERE id=? AND active=1",selectedId).first();
+    if(!student)fail("Student not found or inactive.",404);
+    const nodes=await bind(db,`SELECT id,student_id AS studentId,parent_id AS parentId,node_type AS nodeType,title,description,url,
+      position,active,created_at AS createdAt,updated_at AS updatedAt FROM sfa_portal_student_document_nodes
+      WHERE student_id=? AND active=1 ORDER BY parent_id,position,title COLLATE NOCASE`,student.id).all();
+    const [teachers,access]=owner(user)?await Promise.all([
+      bind(db,"SELECT id,name,active FROM sfa_teachers ORDER BY active DESC,name COLLATE NOCASE").all(),
+      bind(db,"SELECT teacher_id AS teacherId FROM sfa_portal_student_document_access WHERE student_id=?",student.id).all()
+    ]):[{results:[]},{results:[]}];
+    return {owner:owner(user),student,nodes:nodes.results,teachers:teachers.results,documentAccess:access.results.map(item=>item.teacherId)};
+  }
+  let sql=`SELECT s.id,s.name,s.class_name AS className,s.teacher_id AS teacherId,t.name AS teacherName
+    FROM sfa_students s LEFT JOIN sfa_teachers t ON t.id=s.teacher_id WHERE s.active=1`;
+  const values=[];
+  if(user.role==="teacher"){
+    sql+=" AND (s.teacher_id=? OR EXISTS(SELECT 1 FROM sfa_portal_student_document_access a WHERE a.student_id=s.id AND a.teacher_id=?))";
+    values.push(user.teacherId,user.teacherId);
+  }else if(teacherFilter){
+    sql+=" AND s.teacher_id=?";values.push(teacherFilter);
+  }
+  sql+=" ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE";
+  const [students,teachers]=await Promise.all([bind(db,sql,...values).all(),user.role==="helper"||owner(user)?bind(db,"SELECT id,name,active FROM sfa_teachers WHERE active=1 ORDER BY name COLLATE NOCASE").all():Promise.resolve({results:[]})]);
+  return {owner:owner(user),students:students.results,teachers:teachers.results};
+}
+async function saveStudentDocument(db,user,body){
+  if(!owner(user))fail("Only the owner can manage student document cards and teacher access.",403);
+  const actor=user.username||user.name||"owner",studentId=typeof body.studentId==="string"?body.studentId.trim():"";
+  if(!studentId||studentId.length>160)fail("Choose a student.");
+  const student=await bind(db,"SELECT id,name FROM sfa_students WHERE id=? AND active=1",studentId).first();
+  if(!student)fail("Choose an active student.",404);
+  if(body.action==="grantTeacher"){
+    const teacherId=typeof body.teacherId==="string"?body.teacherId:"",enabled=body.enabled===true;
+    const teacher=await bind(db,"SELECT id FROM sfa_teachers WHERE id=? AND active=1",teacherId).first();
+    if(!teacher)fail("Choose an active teacher.");
+    if(enabled)await bind(db,`INSERT INTO sfa_portal_student_document_access(student_id,teacher_id,granted_by) VALUES(?,?,?)
+      ON CONFLICT(student_id,teacher_id) DO UPDATE SET granted_by=excluded.granted_by,granted_at=CURRENT_TIMESTAMP`,student.id,teacher.id,actor).run();
+    else await bind(db,"DELETE FROM sfa_portal_student_document_access WHERE student_id=? AND teacher_id=?",student.id,teacher.id).run();
+    await bind(db,`INSERT INTO sfa_portal_student_document_audit(student_id,student_name,action,resource_title,changed_by)
+      VALUES(?,?,?, ?,?)`,student.id,student.name,enabled?"grant_teacher":"revoke_teacher","Teacher document access",actor).run();
+    return {saved:true};
+  }
+  if(body.action==="deleteNode"){
+    const nodeId=typeof body.id==="string"?body.id.trim():"";
+    const node=await bind(db,"SELECT id,title,node_type AS nodeType FROM sfa_portal_student_document_nodes WHERE id=? AND student_id=?",nodeId,student.id).first();
+    if(!node)fail("That student-document card no longer exists.",404);
+    if(node.nodeType==="category")await bind(db,`WITH RECURSIVE tree(id) AS (
+      SELECT id FROM sfa_portal_student_document_nodes WHERE id=? AND student_id=?
+      UNION ALL SELECT child.id FROM sfa_portal_student_document_nodes child JOIN tree parent ON child.parent_id=parent.id WHERE child.student_id=?
+    ) DELETE FROM sfa_portal_student_document_nodes WHERE id IN (SELECT id FROM tree)`,node.id,student.id,student.id).run();
+    else await bind(db,"DELETE FROM sfa_portal_student_document_nodes WHERE id=? AND student_id=?",node.id,student.id).run();
+    await bind(db,"INSERT INTO sfa_portal_student_document_audit(student_id,student_name,node_id,action,resource_title,changed_by) VALUES(?,?,?,?,?,?)",student.id,student.name,node.id,"delete",node.title,actor).run();
+    return {deleted:true};
+  }
+  if(body.action!=="node")fail("Choose a valid student-document action.");
+  const nodeType=body.nodeType;
+  if(!["category","link"].includes(nodeType))fail("Choose a category or link card.");
+  const title=cleanText(body.title,"Card name",nodeType==="category"?60:120),description=cleanText(body.description,"Description",1000,true);
+  const url=nodeType==="link"?driveLink(body.url):null;
+  const parentId=typeof body.parentId==="string"&&body.parentId.trim()?body.parentId.trim():null;
+  if(parentId){
+    const parent=await bind(db,"SELECT id,node_type AS nodeType FROM sfa_portal_student_document_nodes WHERE id=? AND student_id=?",parentId,student.id).first();
+    if(!parent||parent.nodeType!=="category")fail("Nested cards must be placed inside an existing category.");
+  }
+  const id=typeof body.id==="string"&&body.id.trim()?body.id.trim():idFor("student-doc");
+  const previous=body.id?await bind(db,"SELECT id,node_type AS nodeType,parent_id AS parentId,position,title FROM sfa_portal_student_document_nodes WHERE id=? AND student_id=?",id,student.id).first():null;
+  if(body.id&&!previous)fail("That student-document card no longer exists.",404);
+  if(previous&&previous.nodeType!==nodeType)fail("A card cannot change between category and link types.");
+  if(parentId===id)fail("A category cannot be placed inside itself.");
+  if(previous&&nodeType==="category"&&parentId){
+    const descendant=await bind(db,`WITH RECURSIVE tree(id) AS (SELECT id FROM sfa_portal_student_document_nodes WHERE id=? UNION ALL
+      SELECT child.id FROM sfa_portal_student_document_nodes child JOIN tree parent ON child.parent_id=parent.id)
+      SELECT id FROM tree WHERE id=? LIMIT 1`,id,parentId).first();
+    if(descendant)fail("A category cannot be nested inside one of its own child categories.");
+  }
+  const active=body.active===false?0:1;
+  const position=previous?previous.position:Number((await bind(db,"SELECT COALESCE(MAX(position),0)+1 AS next FROM sfa_portal_student_document_nodes WHERE student_id=? AND parent_id IS ?",student.id,parentId).first())?.next||1);
+  if(previous)await bind(db,`UPDATE sfa_portal_student_document_nodes SET parent_id=?,title=?,description=?,url=?,position=?,active=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND student_id=?`,parentId,title,description,url,position,active,actor,id,student.id).run();
+  else await bind(db,`INSERT INTO sfa_portal_student_document_nodes(id,student_id,parent_id,node_type,title,description,url,position,active,created_by,updated_by)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`,id,student.id,parentId,nodeType,title,description,url,position,active,actor,actor).run();
+  await bind(db,`INSERT INTO sfa_portal_student_document_audit(student_id,student_name,node_id,action,resource_title,changed_by)
+    VALUES(?,?,?,?,?,?)`,student.id,student.name,id,previous?"edit":"create",title,actor).run();
+  return {saved:true,id};
+}
+
 export async function handlePortalLearning(request,env,user,body={}){
   const url=new URL(request.url),path=url.pathname,method=request.method;
   if(["/portal/api/learning/file","/portal/api/learning/upload","/portal/api/messages/file"].includes(path))return json({error:"File attachments and uploads are disabled. Add a secure Drive link instead."},410);
-  if(!["/portal/api/learning","/portal/api/conversations","/portal/api/messages","/portal/api/messages/unread"].includes(path))return null;
+  if(!["/portal/api/learning","/portal/api/student-documents","/portal/api/conversations","/portal/api/messages","/portal/api/messages/unread"].includes(path))return null;
   try{
     await ensureLearningSchema(env.DB);
     await getPortalClasses(env.DB);
     if(path==="/portal/api/learning"){
       if(method==="GET")return json(await listLearning(env.DB,user));
       if(method==="PUT")return json(await saveLearning(env.DB,user,body));
+    }
+    if(path==="/portal/api/student-documents"){
+      if(method==="GET")return json(await listStudentDocuments(env.DB,user,url.searchParams));
+      if(method==="PUT")return json(await saveStudentDocument(env.DB,user,body));
     }
     if(path==="/portal/api/learning/upload"&&method==="POST")return json(await uploadLearning(env.DB,user,body));
     if(path==="/portal/api/learning/file"&&method==="GET")return await getLearningFile(env.DB,user,url);

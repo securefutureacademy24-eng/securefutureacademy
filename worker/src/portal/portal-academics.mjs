@@ -9,7 +9,7 @@ const academicFail = (message, status) => { throw new AcademicError(message, sta
 const academicBind = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const academicJson = (value, status = 200) => Response.json(value, {status, headers:{"Cache-Control":"no-store"}});
 const owner = user => user.role === "owner";
-const roleFeatures = {teacher:["attendance","attendance_insights","tests","results","learning","profile","announcements"],helper:["attendance","tests","announcements"],student:["results","learning","conversation","profile","announcements"]};
+const roleFeatures = {teacher:["attendance","attendance_insights","tests","results","learning","student_documents","profile","announcements"],helper:["attendance","tests","student_documents","announcements"],student:["results","learning","conversation","profile","announcements"]};
 const validDate = value => {
   if (typeof value !== "string" || !/^20\d\d-\d\d-\d\d$/.test(value)) academicFail("Enter a valid test date.");
   const date = new Date(value + "T00:00:00Z");
@@ -149,6 +149,10 @@ INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teac
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('helper','attendance',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('helper','tests',1,'system')
+  ON CONFLICT(role,tab_id) DO NOTHING;
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','student_documents',1,'system')
+  ON CONFLICT(role,tab_id) DO NOTHING;
+INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('helper','student_documents',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('teacher','students',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;

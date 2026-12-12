@@ -7,7 +7,7 @@ import { handlePortalData } from "../worker/src/portal/portal-data.mjs";
 import { handlePortalLearning } from "../worker/src/portal/portal-learning.mjs";
 
 const portalHtml=await readFile(new URL("../worker/src/portal/index.html",import.meta.url),"utf8");
-const bundledWorker=await readFile(new URL("../worker/dist/index.mjs",import.meta.url),"utf8");
+const bundledWorker=await readFile(process.env.SFA_WORKER_BUILD_OUTPUT||new URL("../worker/dist/index.mjs",import.meta.url),"utf8");
 assert.match(bundledWorker,/const \{handlePortalLearning,ensurePortalLearningSchema\} = \(\(\) => \{/,
   "the built Worker exposes the learning-schema initializer to the cross-module Owner activity feed");
 assert.match(portalHtml,/Manage classes/ ,"Owner controls include class management");
@@ -39,20 +39,24 @@ const tabletMedia=portalHtml.match(/@media\(max-width:52rem\)\{([\s\S]*?)\n    \
 assert.match(phoneMedia,/\.toolbar\{display:grid;grid-template-columns:minmax\(0,1fr\)/,"attendance date and teacher fields stack on narrow phones");
 assert.doesNotMatch(tabletMedia,/\.attendance-toolbar\{grid-template-columns:minmax\(0,1fr\)\}/,"attendance date and teacher fields remain in one row on tablets");
 assert.match(portalHtml,/body\.portal-shell \.nav-wrap\{[^}]*scrollbar-width:none/,"sidebar scrollbar is visually hidden while its menu remains scrollable");
+assert.match(portalHtml,/body\.portal-shell \.nav-wrap\{[^}]*height:calc\(100dvh - 5\.6rem\)[^}]*overscroll-behavior-y:contain[^}]*-webkit-overflow-scrolling:touch/ ,"desktop sidebar fits below the header and scrolls smoothly inside its own visible area");
 assert.match(portalHtml,/body\.portal-shell \.nav-wrap::-webkit-scrollbar\{display:none/,"sidebar scrollbar is also hidden in Chromium browsers");
 assert.match(portalHtml,/body\.portal-shell \.nav\{[^}]*overflow:visible/,"sidebar links do not create a second nested scroller");
 assert.match(portalHtml,/navigation\.addEventListener\("pointerenter"/,"sidebar hover state is synchronized for assistive controls");
+assert.match(portalHtml,/let sidebarHover=false,sidebarFocus=false,sidebarCloseTimer=0/ ,"sidebar hover close uses a short debounce to avoid edge flicker");
+assert.match(portalHtml,/function scheduleSidebarClose\(\)\{cancelSidebarClose\(\);sidebarCloseTimer=setTimeout/ ,"sidebar remains expanded briefly while the pointer crosses its moving boundary");
 assert.match(portalHtml,/event\.key==="Escape"[\s\S]{0,220}sidebarToggle\.focus\(\)/,"mobile sidebar closes accessibly with Escape and restores focus");
 assert.match(portalHtml,/@media\(max-width:24rem\)/,"mobile layout includes narrow 320px and smaller screens");
 assert.match(portalHtml,/permission-cards-mobile/ ,"role permissions have a dedicated mobile card layout instead of a clipped wide matrix");
 assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem;width:2\.45rem;height:2\.45rem;padding:0;display:grid;place-items:center/ ,"mobile navigation uses a text-free centered hamburger icon");
-assert.match(portalHtml,/helper\?\["attendance","tests","announcements"\]/,"helpers have a visible test marks navigation entry");
+assert.match(portalHtml,/helper\?\["attendance","tests","student_documents","announcements"\]/,"helpers have test marks and full-roster student documents navigation");
 assert.match(portalHtml,/const rows = students\.map\(student => \{/,"attendance roster renders each student's row as a DOM node");
 assert.doesNotMatch(portalHtml,/Mark unmarked students on this page present|listPager\(students\.length,page,10,next=>\{pageState\.value/,
   "attendance rosters show the full class list without pagination");
 assert.doesNotMatch(portalHtml,/dateInput\.disabled\s*=\s*teacherIsLimitedToToday/,"attendance save cleanup does not reference the removed date-limit variable");
 assert.match(portalHtml,/async function renderTeacherAttendanceInsights\(/,"teachers have a date-filtered attendance analysis dashboard");
-assert.match(portalHtml,/Array\.isArray\(data\?\.days\)/,"teacher insights tolerate an incomplete dashboard response without calling slice on undefined");
+assert.match(portalHtml,/Array\.isArray\(data\?\.rows\)\?data\.rows:\[\]/,"teacher insights safely handle a missing attendance rows array");
+assert.match(portalHtml,/Array\.isArray\(data\?\.students\)\?data\.students:\[\]/,"teacher insights safely handle a missing students array");
 assert.match(portalHtml,/attendance-insights\?/ ,"attendance insights are loaded from the teacher-scoped API");
 assert.match(portalHtml,/button\("Last 7 days"/ ,"teachers can quickly filter attendance insights to the last seven days");
 assert.match(portalHtml,/button\("This month"/ ,"teachers can quickly filter attendance insights to the current month");
@@ -61,6 +65,9 @@ assert.match(portalHtml,/Download filtered attendance CSV/ ,"teachers can export
 assert.match(portalHtml,/Download attendance change audit CSV/ ,"the owner can download attendance change history");
 assert.match(portalHtml,/button\(teacher\.active\?"Archive":"Restore"/ ,"owner can archive and restore teacher profiles without deleting history");
 assert.match(portalHtml,/button\(student\.active\?"Archive":"Restore"/ ,"owner can archive and restore student profiles without deleting history");
+assert.match(portalHtml,/showOld\?button\("Delete permanently","small danger",\(\)=>deleteArchivedTeacher\(teacher\)/,"owner can permanently delete archived teachers from Old teachers");
+assert.match(portalHtml,/showOld\?button\("Delete permanently","small danger",\(\)=>deleteArchivedStudent\(student\)/,"owner can permanently delete archived students from Old students");
+assert.match(portalHtml,/Archive the student first\. Permanent deletion is available only in Old students/,"permanent student deletion is restricted to archived records");
 const testPhone = "+92" + "300" + "000" + "001";
 const studentTestPhone = "+92" + "333" + "111" + "2222";
 const guardianTestPhone = "+92" + "333" + "444" + "5555";
@@ -71,6 +78,8 @@ assert.match(portalHtml,/aria-label":"Search student accounts"/,"owner can searc
 assert.match(portalHtml,/aria-label":"Search test-session students"/,"owner can search test enrollment by student or subject");
 assert.doesNotMatch(portalHtml,/usernameField\(teacher\?\.username,\s*\{\s*readonly:\s*Boolean\(teacher\?\.username\)/,"teacher usernames are editable after sign-in creation");
 assert.match(portalHtml,/Delete credentials/,"owner can clearly delete staff and student credentials without deleting profile history");
+assert.match(portalHtml,/button\("Delete helper","small danger",\(\)=>removeStaffSignIn\("helper",helper\)/,"owner's Helpers page has a clear delete-helper action");
+assert.match(portalHtml,/Delete helper \$\{name\} and their portal account\?/,"helper removal explains that it deletes the helper account and ends sessions");
 assert.match(portalHtml,/async function renderProfile\(\)/,"teachers and students have a profile completion page");
 assert.match(portalHtml,/Profile requests waiting for review/,"owner dashboard includes a profile review queue");
 assert.match(portalHtml,/async function renderAnnouncements\(/,"portal has a staff and student announcement screen");
@@ -90,6 +99,8 @@ assert.match(portalHtml,/save\.textContent=teacherCorrection\?"Request owner app
 assert.match(portalHtml,/return \[student\.id,absent\?0:raw===""\?null:Number\(raw\),absent\]/,"blank marks are sent as unentered rather than silently becoming zero");
 assert.match(portalHtml,/My correction requests/ ,"teachers can review their own correction outcomes");
 assert.match(portalHtml,/async function renderOwnerActivity\(/,"owner has a consolidated recent activity view");
+assert.match(portalHtml,/field\("Activity date",date\)/,"owner activity requires one selected date instead of loading full history");
+assert.doesNotMatch(portalHtml,/activityType|\[\["message","Messages"\]\]/,"owner activity has no Messages dropdown or activity filter");
 assert.match(portalHtml,/Database backup and restore/ ,"owner controls include a D1 recovery walkthrough");
 assert.match(portalHtml,/activity:"reports"/ ,"owner activity has a dedicated navigation entry");
 
@@ -246,6 +257,27 @@ assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_session
 assert.equal((await dataCall("teachers","PUT",{id:"t2",name:"Teacher Two",phone:"+92"+"300"+"000"+"002",active:true})).status,200,"owner can restore an archived teacher profile");
 await dataCall("students","PUT",{id:"s2",name:"Student Two",class_name:"9th",teacher_id:"t2",active:true});
 await dataCall("students","PUT",{id:"s5",name:"Extra Student",class_name:"Extra",teacher_id:"t2",active:true});
+const purgeTeacher=await dataCall("teachers","PUT",{name:"Purge Teacher",phone:"+92"+"300"+"000"+"003",active:true});
+assert.equal(purgeTeacher.status,200,"owner can add a teacher record for permanent-deletion checks");
+const purgeStudent=await dataCall("students","PUT",{name:"Purge Student",class_name:"Extra",teacher_id:purgeTeacher.data.id,active:true});
+assert.equal(purgeStudent.status,200);
+assert.equal((await dataCall("students","DELETE",{id:purgeStudent.data.id})).status,409,"active students must be archived before permanent deletion");
+assert.equal((await dataCall("teachers","DELETE",{id:purgeTeacher.data.id})).status,409,"active teachers must be archived before permanent deletion");
+await dataCall("students","PUT",{id:purgeStudent.data.id,name:"Purge Student",class_name:"Extra",teacher_id:purgeTeacher.data.id,active:false});
+await dataCall("teachers","PUT",{id:purgeTeacher.data.id,name:"Purge Teacher",phone:"+92"+"300"+"000"+"003",active:false});
+db.prepare("INSERT INTO sfa_submissions(day,teacher_id,marks_json) VALUES(?,?,?)").bind("2026-12-11",purgeTeacher.data.id,JSON.stringify([[purgeStudent.data.id,"P"]])).run();
+db.prepare("INSERT INTO sfa_portal_roster_snapshot(day,teacher_id,student_id,student_name,class_name,teacher_name) VALUES(?,?,?,?,?,?)")
+  .bind("2026-12-11",purgeTeacher.data.id,purgeStudent.data.id,"Purge Student","Extra","Purge Teacher").run();
+db.prepare("INSERT INTO sfa_portal_attendance_audit(day,teacher_id,username,action,previous_marks_json,new_marks_json) VALUES(?,?,?,?,?,?)")
+  .bind("2026-12-11",purgeTeacher.data.id,"owner","submit",null,JSON.stringify([[purgeStudent.data.id,"P"]])).run();
+assert.equal((await dataCall("teachers","DELETE",{id:purgeTeacher.data.id})).status,409,"an archived teacher cannot be deleted while archived students still point to the record");
+assert.equal((await dataCall("students","DELETE",{id:purgeStudent.data.id})).status,200,"owner can permanently delete an archived student");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_students WHERE id=?").get(purgeStudent.data.id).count,0);
+assert.deepEqual(JSON.parse(db.sqlite.prepare("SELECT marks_json FROM sfa_submissions WHERE teacher_id=?").get(purgeTeacher.data.id).marks_json),[],"permanent student deletion removes only that student's historical attendance entries");
+assert.deepEqual(JSON.parse(db.sqlite.prepare("SELECT new_marks_json FROM sfa_portal_attendance_audit WHERE teacher_id=?").get(purgeTeacher.data.id).new_marks_json),[],"attendance audit rows are retained but scrubbed of the deleted student's identity");
+assert.equal((await dataCall("teachers","DELETE",{id:purgeTeacher.data.id})).status,200,"owner can permanently delete an archived teacher after reassigning or deleting students");
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_teachers WHERE id=?").get(purgeTeacher.data.id).count,0);
+assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_submissions WHERE teacher_id=?").get(purgeTeacher.data.id).count,0,"permanent teacher deletion removes that teacher's attendance submissions");
 const yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);
 const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(yesterday);
 const shiftDay=(value,offset)=>new Date(Date.parse(value+"T00:00:00Z")+offset*86_400_000).toISOString().slice(0,10);
@@ -363,10 +395,10 @@ assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=Extra
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
-assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,results:true,learning:true,profile:true,announcements:true},"teacher access includes owner-published learning materials by default");
+assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,results:true,learning:true,student_documents:true,profile:true,announcements:true},"teacher access includes owner-published learning materials and assigned student documents by default");
 const helper={role:"helper",username:"helper.test"};
 const helperAccess=await call("access","GET",helper);
-assert.deepEqual(helperAccess.data.features,{attendance:true,tests:true,announcements:true},"helpers can work with any teacher's attendance and test marks unless the owner disables either role permission");
+assert.deepEqual(helperAccess.data.features,{attendance:true,tests:true,student_documents:true,announcements:true},"helpers can work with any teacher's attendance and marks and browse all student documents unless the owner disables either role permission");
 const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
 const teacherRosterData=await teacherRoster.json();
 assert.equal(teacherRosterData.students.length,3,"attendance roster remains limited to the signed-in teacher's assigned students");
@@ -745,12 +777,16 @@ assert.equal((await learningCall("messages/unread","GET",studentTwo)).data.unrea
 assert.equal((await learningCall("conversations","GET")).data.conversations.some(item=>item.studentId==="s2"),true,"owner-initiated messages create a visible student inbox conversation");
 db.prepare("INSERT INTO sfa_outbound(message_key,status) VALUES('absence-test-owner-feed','sent')").run();
 const ownerActivity=await profileCall("owner-activity","GET",{role:"owner",username:"owner"});
-assert.equal(ownerActivity.status,200,"owner can load the consolidated activity feed");
+assert.equal(ownerActivity.status,200,"owner can load a date-filtered activity feed");
 assert.ok(ownerActivity.data.rows.some(row=>row.type==="attendance"),"activity feed includes attendance submissions and corrections");
 assert.ok(ownerActivity.data.rows.some(row=>row.type==="test"),"activity feed includes marks and correction review outcomes");
 assert.ok(ownerActivity.data.rows.some(row=>row.type==="profile"),"activity feed includes profile updates");
-assert.ok(ownerActivity.data.rows.some(row=>row.type==="message"&&row.title==="Owner sent a message"),"activity feed includes student conversations");
-assert.ok(ownerActivity.data.rows.some(row=>row.type==="message"&&row.title==="Automatic message activity"),"activity feed includes outbound notification status");
+assert.ok(ownerActivity.data.rows.some(row=>row.type==="profile"&&row.actor==="Owner"&&row.previousValues&&row.newValues),"owner profile edits show the owner and before/after values");
+assert.ok(ownerActivity.data.rows.some(row=>row.type==="profile"&&row.personName==="Student One Updated"),"profile activity is limited to named teacher and student records");
+assert.ok(ownerActivity.data.rows.some(row=>row.type==="profile"&&row.newValues.assignedTeacher==="Teacher One Renamed"),"student profile history records the assigned teacher's name rather than internal ID");
+assert.equal(ownerActivity.data.rows.some(row=>row.type==="message"),false,"owner activity omits message events and the Messages filter");
+assert.equal((await profileCall("owner-activity?date="+shiftDay(pakistanToday,-1),"GET",{role:"owner",username:"owner"})).data.rows.length,0,"the activity endpoint returns only events from the selected Pakistan-local date");
+assert.equal((await profileCall("owner-activity?date=not-a-date","GET",{role:"owner",username:"owner"})).status,400,"the activity endpoint validates its single date filter");
 assert.equal((await profileCall("owner-activity","GET",teacher)).status,403,"teachers cannot access the owner activity feed");
 
 const financeCall=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{

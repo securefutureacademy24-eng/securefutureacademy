@@ -328,14 +328,29 @@ async function sendAbsences(env, day) {
 }
 
 async function scheduledAttendance(controller, env) {
-  if (env.SFA_SEND !== "live" || !env.YCLOUD_API_KEY || !/^\d{4}-\d{2}-\d{2}$/.test(env.SFA_START_DATE || "")) return;
   const {day, weekday, minutes} = pakistanTime(controller.scheduledTime);
+  await expireExamReminders(env.DB,day);
+  if (env.SFA_SEND !== "live" || !env.YCLOUD_API_KEY || !/^\d{4}-\d{2}-\d{2}$/.test(env.SFA_START_DATE || "")) return;
   // Ignore significantly delayed triggers so a stale reminder cannot arrive out of order.
   if (Date.now() - controller.scheduledTime > 5 * 60 * 1000 || day < env.SFA_START_DATE) return;
   if (weekday === 0) return;
   if (await closed(env.DB, day)) return;
   await sendReminders(env, day, minutes);
   await sendAbsences(env, day);
+}
+
+async function expireExamReminders(db,todayValue){
+  try{
+    const exists=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sfa_portal_exam_reminders'").first();
+    if(!exists)return;
+    await db.prepare(`INSERT INTO sfa_portal_exam_reminder_audit(reminder_id,student_id,student_name,exam_name,action,changed_by)
+      SELECT r.id,r.student_id,COALESCE(s.name,'Former student'),r.exam_name,'expire','system'
+      FROM sfa_portal_exam_reminders r LEFT JOIN sfa_students s ON s.id=r.student_id
+      WHERE COALESCE(r.end_date,date(r.start_date,'+30 day'))<?`).bind(todayValue).run();
+    await db.prepare("DELETE FROM sfa_portal_exam_reminders WHERE COALESCE(end_date,date(start_date,'+30 day'))<?").bind(todayValue).run();
+  }catch(error){
+    console.error("SFA exam reminder expiry cleanup failed",String(error?.message||"database error").slice(0,180));
+  }
 }
 
 async function ownerOutboundTest(message, env, event) {
