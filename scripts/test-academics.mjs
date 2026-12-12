@@ -19,8 +19,9 @@ assert.match(portalHtml,/item\.subjectAssignable&&!item\.hasSections/ ,"subject-
 assert.match(portalHtml,/Edit class/ ,"owner can rename classes and control test eligibility");
 assert.match(portalHtml,/Edit subject name/ ,"owner can rename subjects");
 assert.match(portalHtml,/Delete permanently/ ,"owner can delete unused subjects");
-assert.match(portalHtml,/Removing a class is an archive/ ,"class removal preserves history");
+assert.match(portalHtml,/Archive removes an entry from active choices while preserving history/ ,"the class UI explains archival and history retention");
 assert.match(portalHtml,/button\(item\.isSection\?"Restore section":"Restore class"/ ,"removed classes and sections can be restored with distinct labels");
+assert.match(portalHtml,/button\("Delete permanently"/ ,"archived classes and sections have an explicit permanent-delete action");
 assert.match(portalHtml,/sidebar-collapsed\.sidebar-peek \.nav-wrap/,"collapsed desktop navigation expands on hover or keyboard focus");
 assert.match(portalHtml,/function classAccessControl\(selected=\["\*"\]\)/,"owner can select multiple classes for a learning-material section");
 assert.match(portalHtml,/Drive link cards inherit class access from this category/,"Drive links clearly inherit the selected category access");
@@ -223,6 +224,7 @@ assert.equal((await call("owner","PUT",undefined,{action:"classUpdate",oldName:"
 assert.equal(db.sqlite.prepare("SELECT class_name FROM sfa_students WHERE id=?").get(tempSectionStudent.data.id).class_name,"Renamed Campus Class · Evening","parent class rename updates section student assignments");
 assert.equal((await dataCall("students","PUT",{id:tempSectionStudent.data.id,name:"Temporary Section Student",class_name:"Renamed Campus Class · Evening",teacher_id:"t1",active:false})).status,200,"temporary section student can be archived for section archival checks");
 assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"Renamed Campus Class · Evening"})).status,200,"owner can archive a section once its students are archived");
+assert.equal((await call("owner","PUT",undefined,{action:"classDelete",name:"Renamed Campus Class · Evening"})).status,409,"archived sections referenced by archived students cannot be permanently deleted");
 assert.ok((await dataCall("roster","GET")).data.classes.includes("Renamed Campus Class"),"a parent becomes selectable again when no active sections remain");
 assert.equal((await call("owner","PUT",undefined,{action:"classRestore",name:"Renamed Campus Class · Evening"})).status,200,"owner can restore a section while its parent is active");
 assert.equal((await dataCall("roster","GET")).data.classes.includes("Renamed Campus Class"),false,"restoring an active section hides its parent from class filters again");
@@ -239,8 +241,13 @@ assert.ok((await dataCall("roster","GET")).data.classes.includes("Postgrad"),"re
 assert.equal((await dataCall("students","PUT",{id:pgStudent.data.id,name:"Temporary PG Student",class_name:"Postgrad",teacher_id:"t1",active:false})).status,200,"the temporary class student can be archived for the removal check");
 assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"Postgrad"})).status,200,"owner can archive an unused class from active choices");
 assert.equal((await dataCall("roster","GET")).data.classes.includes("Postgrad"),false,"archived classes disappear from active class choices");
+assert.equal((await call("owner","PUT",undefined,{action:"classDelete",name:"Postgrad"})).status,409,"archived classes referenced by student history cannot be permanently deleted");
 assert.equal((await call("owner","PUT",undefined,{action:"classRestore",name:"Postgrad"})).status,200,"owner can restore an archived class without deleting its record");
 assert.ok((await dataCall("roster","GET")).data.classes.includes("Postgrad"),"restored classes return to active class choices");
+assert.equal((await call("owner","PUT",undefined,{action:"classAdd",name:"Unused Archive"})).status,200);
+assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"Unused Archive"})).status,200);
+assert.equal((await call("owner","PUT",undefined,{action:"classDelete",name:"Unused Archive"})).status,200,"owner can permanently delete an archived class with no dependent data");
+assert.equal((await call("owner")).data.classes.some(item=>item.className==="Unused Archive"),false,"permanently deleted classes leave the class list");
 const profileCall=async(path,method,user,body={})=>{
   const response=await handlePortalData(new Request("https://portal.test/portal/api/"+path,{method}),env,user,body);
   return {status:response.status,data:await response.json()};

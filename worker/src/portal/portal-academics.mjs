@@ -206,6 +206,19 @@ export async function getPortalClasses(db,includeInactive=false){
   return result.results;
 }
 export async function getSelectablePortalClasses(db){return (await getPortalClasses(db)).filter(item=>!item.hasSections);}
+async function classDeletionReference(db,className){
+  if(await academicBind(db,"SELECT 1 FROM sfa_portal_classes WHERE parent_class_name=? COLLATE NOCASE LIMIT 1",className).first())return "class sections";
+  const tables=(await academicBind(db,"SELECT name FROM sqlite_master WHERE type='table'").all()).results||[];
+  for(const row of tables){
+    const table=String(row.name||"");
+    if(!table||table==="sfa_portal_classes")continue;
+    const identifier='"'+table.replace(/"/g,'""')+'"';
+    const columns=(await db.prepare("PRAGMA table_info("+identifier+")").all()).results||[];
+    if(columns.some(column=>column.name==="class_name")&&await academicBind(db,"SELECT 1 FROM "+identifier+" WHERE class_name=? COLLATE NOCASE LIMIT 1",className).first())return "saved student or historical records";
+    if(columns.some(column=>column.name==="class_names_json")&&await academicBind(db,"SELECT 1 FROM "+identifier+" row_scope, json_each(CASE WHEN json_valid(row_scope.class_names_json) THEN row_scope.class_names_json ELSE '[]' END) class_scope WHERE class_scope.value=? COLLATE NOCASE LIMIT 1",className).first())return "learning material access settings";
+  }
+  return "";
+}
 async function getTestSessionClasses(db){await ensureSchema(db);return (await academicBind(db,`SELECT c.class_name FROM sfa_portal_classes c WHERE c.active=1 AND c.test_session_enabled=1
   AND NOT EXISTS(SELECT 1 FROM sfa_portal_classes child WHERE child.parent_class_name=c.class_name COLLATE NOCASE AND child.active=1)
   ORDER BY c.position,c.class_name COLLATE NOCASE`).all()).results.map(row=>row.class_name);}
@@ -928,6 +941,16 @@ async function ownerSettings(db, method, body, user) {
     if(!existing)academicFail("That class is not in the archived class list.",404);
     if(existing.parent_class_name&&!await academicBind(db,"SELECT 1 FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE AND active=1",existing.parent_class_name).first())academicFail("Restore the parent class before restoring this section.",409);
     await academicBind(db,"UPDATE sfa_portal_classes SET active=1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",user.username||user.name||"owner",existing.class_name).run();
+    return {saved:true,classes:await getPortalClasses(db,true)};
+  }
+  if(action==="classDelete"){
+    const name=typeof body.name==="string"?body.name.trim():"";
+    const existing=await academicBind(db,"SELECT class_name,active FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",name).first();
+    if(!existing)academicFail("That class or section no longer exists. Refresh the class list.",404);
+    if(Number(existing.active))academicFail("Archive the class or section before deleting it permanently.",409);
+    const reference=await classDeletionReference(db,existing.class_name);
+    if(reference)academicFail("This archived entry is still used by "+reference+". It must stay archived so those records remain intact.",409);
+    await academicBind(db,"DELETE FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE AND active=0",existing.class_name).run();
     return {saved:true,classes:await getPortalClasses(db,true)};
   }
   if(action==="subject"){

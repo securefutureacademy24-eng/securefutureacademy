@@ -2689,14 +2689,21 @@
           if((rows||[]).some(item=>item.active&&!item.isSection&&item.className===selectedParent))sectionParent.value=selectedParent;
           classList.replaceChildren(table(["Class / section","Status","Active students","Test session","Actions"],rows.map(item=>[
           displayClass(item),activePill(Boolean(item.active)),Number(item.activeStudents||0),item.testSession?pill("Enabled"):pill("Off"),
-          make("div",{class:"actions"},button("Edit","small",()=>editClass(item)),item.active?button(item.isSection?"Remove section":"Remove class","small danger",async()=>{
-            if(!window.confirm("Remove "+item.className+" from the active class list? Existing history will be kept."))return;
-            try{const result=await request("/owner","PUT",{action:"classRemove",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class removed from active choices. Its old records are retained.","success");}
+          make("div",{class:"actions"},button("Edit","small",()=>editClass(item)),item.active?button(item.isSection?"Archive section":"Archive class","small danger",async()=>{
+            if(!window.confirm("Archive "+item.className+"? It will leave active choices, while students and history remain saved and can be restored."))return;
+            try{const result=await request("/owner","PUT",{action:"classRemove",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class archived. Student records and history are retained.","success");}
             catch(error){showNote(status,error.message,"error");}
-          }):button(item.isSection?"Restore section":"Restore class","small",async()=>{
-            try{const result=await request("/owner","PUT",{action:"classRestore",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class restored to the active choices.","success");}
-            catch(error){showNote(status,error.message,"error");}
-          }))
+          }):[
+            button(item.isSection?"Restore section":"Restore class","small",async()=>{
+              try{const result=await request("/owner","PUT",{action:"classRestore",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class restored to the active choices.","success");}
+              catch(error){showNote(status,error.message,"error");}
+            }),
+            button("Delete permanently","small danger",async()=>{
+              if(!window.confirm("Permanently delete the archived entry ‘"+item.className+"’? This cannot be undone. Deletion is allowed only when no students, history, child sections or learning-material access settings depend on it."))return;
+              try{const result=await request("/owner","PUT",{action:"classDelete",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Archived class or section permanently deleted.","success");}
+              catch(error){showNote(status,error.message,"error");}
+            })
+          ])
         ]),"No classes have been configured."));
         };
         drawClassList(settings.classes||[]);
@@ -2710,7 +2717,7 @@
           try{const result=await request("/owner","PUT",{action:"classSectionAdd",parentClassName:sectionParent.value,sectionName:sectionNameInput.value});settings.classes=result.classes;sectionNameInput.value="";await refreshRoster();drawClassList(settings.classes);showNote(status,"Class section added. Assign students to it from Students.","success");}
           catch(error){showNote(status,error.message,"error");}finally{submit.disabled=false;}
         });
-        const classManager=make("section",{class:"card stack"},make("h2",{},"Manage classes and sections"),make("p",{class:"muted"},"Create sections under a class (for example, 12th · ICS PHY). When a class has active sections, it becomes a container and only its sections appear in filters. Assign every student to the exact section; move existing students still assigned to the parent class. Removing a class is an archive; removing a section works the same way, and existing records are retained."),classForm,sectionForm,classList);
+        const classManager=make("section",{class:"card stack"},make("h2",{},"Manage classes and sections"),make("p",{class:"muted"},"Create sections under a class (for example, 12th · ICS PHY). When a class has active sections, it becomes a container and only its sections appear in filters. Assign every student to the exact section; move existing students still assigned to the parent class. Archive removes an entry from active choices while preserving history. An archived entry can be permanently deleted only when no student, historical record, child section, or learning-material access setting uses it."),classForm,sectionForm,classList);
         const overview=make("div",{class:"card stack"},classManager,make("h2",{},"Academy class summary"),make("p",{class:"muted"},"Choose whether each active class can use test sessions and student-specific subject assignments."),table(["Class","Active students","Test session","Subject assignments"],(settings.classes||[]).filter(item=>item.active).map(item=>[item.className,Number(item.activeStudents||0),item.testSession?pill("Enabled"):pill("Off"),item.subjectAssignable?pill("Enabled"):pill("Off")]),"No active classes."));
         const passwordForm=make("form",{class:"card stack"},make("h2",{},"Change owner password"),make("p",{class:"muted"},"Password changes are stored as a salted password hash. Saving signs out all owner sessions. If you forget the current password, use the one-time SFA_OWNER_RECOVERY_CODE configured in Cloudflare Worker secrets from the sign-in screen."),
           field("Current password",textInput("currentPassword","",{type:"password",autocomplete:"current-password",required:true})),
