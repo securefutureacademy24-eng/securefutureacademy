@@ -36,7 +36,7 @@
     .nav button[aria-current="page"]{color:var(--accent-dark);border-bottom-color:var(--gold);background:linear-gradient(180deg,#edf3fc,#e5eefb);font-weight:700}
     body.portal-shell{display:grid;grid-template-columns:16rem minmax(0,1fr);grid-template-rows:auto 1fr auto;min-height:100vh}
     body.portal-shell .top{grid-column:1/-1;grid-row:1}
-    body.portal-shell .nav-wrap{position:sticky;top:0;grid-column:1;grid-row:2;align-self:start;height:calc(100vh - 5.6rem);height:calc(100dvh - 5.6rem);max-height:calc(100dvh - 5.6rem);overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:none;-ms-overflow-style:none;background:linear-gradient(180deg,#fff 0%,#f7fafc 100%);border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0}
+    body.portal-shell .nav-wrap{position:sticky;top:0;grid-column:1;grid-row:2;align-self:start;height:100vh;height:100dvh;max-height:100dvh;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:none;-ms-overflow-style:none;background:linear-gradient(180deg,#fff 0%,#f7fafc 100%);border-right:1px solid var(--line);border-bottom:0;box-shadow:4px 0 18px #16365d08;min-width:0}
     body.portal-shell .nav-wrap::-webkit-scrollbar{display:none;width:0;height:0}
     body.portal-shell .nav{display:grid;justify-items:stretch;gap:.22rem;padding:1rem .7rem;max-width:none;overflow:visible}
     body.portal-shell .nav button{text-align:left;border:0;border-radius:10px;padding:.7rem .8rem;white-space:normal}
@@ -51,6 +51,7 @@
     body.portal-shell.sidebar-collapsed .nav button{font-size:0;text-align:center;padding:.68rem .25rem;white-space:nowrap}
     body.portal-shell.sidebar-collapsed .nav button::after{content:none}
     body.portal-shell #main:focus-visible{outline:none}
+    @media(min-width:52.001rem) and (max-height:64rem){body.portal-shell .nav{gap:.08rem;padding:.55rem .55rem}body.portal-shell .nav button,body.portal-shell.sidebar-collapsed.sidebar-peek .nav button{font-size:.86rem;line-height:1.2;padding:.38rem .65rem;border-radius:8px}}
     .sidebar-toggle{background:#fff;color:var(--accent-dark);border-color:#9bb0c7;min-width:2.5rem}
     body.portal-shell .identity .sidebar-toggle{background:#fff;color:#153b83;border-color:#fff}
     body.portal-shell .identity .sidebar-toggle:hover:not(:disabled){background:#eef4fc;color:#153b83;border-color:#d8e4f3}
