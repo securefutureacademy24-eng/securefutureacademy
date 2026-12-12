@@ -208,15 +208,27 @@ export async function getPortalClasses(db,includeInactive=false){
 export async function getSelectablePortalClasses(db){return (await getPortalClasses(db)).filter(item=>!item.hasSections);}
 async function classDeletionReference(db,className){
   if(await academicBind(db,"SELECT 1 FROM sfa_portal_classes WHERE parent_class_name=? COLLATE NOCASE LIMIT 1",className).first())return "class sections";
-  const tables=(await academicBind(db,"SELECT name FROM sqlite_master WHERE type='table'").all()).results||[];
-  for(const row of tables){
-    const table=String(row.name||"");
-    if(!table||table==="sfa_portal_classes")continue;
-    const identifier='"'+table.replace(/"/g,'""')+'"';
-    const columns=(await db.prepare("PRAGMA table_info("+identifier+")").all()).results||[];
-    if(columns.some(column=>column.name==="class_name")&&await academicBind(db,"SELECT 1 FROM "+identifier+" WHERE class_name=? COLLATE NOCASE LIMIT 1",className).first())return "saved student or historical records";
-    if(columns.some(column=>column.name==="class_names_json")&&await academicBind(db,"SELECT 1 FROM "+identifier+" row_scope, json_each(CASE WHEN json_valid(row_scope.class_names_json) THEN row_scope.class_names_json ELSE '[]' END) class_scope WHERE class_scope.value=? COLLATE NOCASE LIMIT 1",className).first())return "learning material access settings";
+  const references=[
+    ["sfa_students","class_name","saved student records"],
+    ["sfa_portal_tests","class_name","test records"],
+    ["sfa_portal_test_audit","class_name","test history"],
+    ["sfa_portal_test_status_audit","class_name","test history"],
+    ["sfa_portal_test_correction_requests","class_name","test correction requests"],
+    ["sfa_portal_roster_snapshot","class_name","attendance history"],
+    ["sfa_portal_announcements","class_name","class-targeted announcements"]
+  ];
+  for(const [table,column,label] of references){
+    try{if(await academicBind(db,"SELECT 1 FROM "+table+" WHERE "+column+"=? COLLATE NOCASE LIMIT 1",className).first())return label;}
+    catch(error){if(!/no such table|no such column/i.test(String(error?.message||error)))throw error;}
   }
+  try{
+    const tabs=(await academicBind(db,"SELECT class_name,class_names_json FROM sfa_portal_learning_tabs").all()).results||[];
+    for(const tab of tabs){
+      if(String(tab.class_name||"").toLocaleLowerCase()===className.toLocaleLowerCase())return "learning-material access settings";
+      let scopes=[];try{scopes=JSON.parse(tab.class_names_json||"[]");}catch{}
+      if(Array.isArray(scopes)&&scopes.some(value=>String(value).toLocaleLowerCase()===className.toLocaleLowerCase()))return "learning-material access settings";
+    }
+  }catch(error){if(!/no such table|no such column/i.test(String(error?.message||error)))throw error;}
   return "";
 }
 async function getTestSessionClasses(db){await ensureSchema(db);return (await academicBind(db,`SELECT c.class_name FROM sfa_portal_classes c WHERE c.active=1 AND c.test_session_enabled=1
