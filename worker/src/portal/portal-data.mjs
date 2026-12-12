@@ -494,7 +494,9 @@ function bind(db, sql, ...args) {
 }
 
 async function getRoster(db, user) {
-  const availableClasses=await getPortalClasses(db);
+  const classCatalog=await getPortalClasses(db);
+  const availableClasses=classCatalog.filter(item=>!item.hasSections);
+  const sectionParents=classCatalog.filter(item=>item.hasSections&&!item.isSection).map(item=>item.className);
   const owner = user.role === "owner";
   if (owner) {
     const [teachers, students, helpers, classes] = await Promise.all([
@@ -510,7 +512,7 @@ async function getRoster(db, user) {
       bind(db, "SELECT name,username,active FROM sfa_portal_users WHERE role='helper' ORDER BY active DESC,name COLLATE NOCASE").all(),
       Promise.resolve({results:availableClasses}),
     ]);
-    return { teachers: teachers.results, students: students.results, helpers: helpers.results,
+    return { teachers: teachers.results, students: students.results, helpers: helpers.results,sectionParents,
       classes:classes.results.map(row=>row.className),testClasses:classes.results.filter(row=>row.testSession).map(row=>row.className),
       subjectClasses:classes.results.filter(row=>row.subjectAssignable).map(row=>row.className) };
   }
@@ -524,7 +526,7 @@ async function getRoster(db, user) {
     FROM sfa_students s JOIN sfa_teachers t ON t.id=s.teacher_id AND t.active=1 WHERE s.active=1`
     + (teacherOnly && !teacherHasDirectory ? " AND s.teacher_id=?" : "") + " ORDER BY s.class_name COLLATE NOCASE,s.name COLLATE NOCASE",
     ...(teacherOnly && !teacherHasDirectory ? [user.teacherId] : [])).all();
-  return { teachers: teachers.results, students: students.results,classes:availableClasses.map(row=>row.className),
+  return { teachers: teachers.results, students: students.results,sectionParents,classes:availableClasses.map(row=>row.className),
     testClasses:availableClasses.filter(row=>row.testSession).map(row=>row.className),subjectClasses:availableClasses.filter(row=>row.subjectAssignable).map(row=>row.className) };
 }
 

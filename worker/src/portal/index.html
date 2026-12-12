@@ -761,7 +761,7 @@
     async function refreshRoster() {
       const data = await request("/roster");
       state.roster = {
-        teachers: data.teachers || [], students: data.students || [], helpers: data.helpers || [],testClasses:data.testClasses||[],subjectClasses:data.subjectClasses||[]
+        teachers: data.teachers || [], students: data.students || [], helpers: data.helpers || [],testClasses:data.testClasses||[],subjectClasses:data.subjectClasses||[],sectionParents:data.sectionParents||[]
       };
       if(Array.isArray(data.classes))academyClasses=data.classes;
     }
@@ -961,7 +961,8 @@
               return make("div", { class: "student-row" }, make("span", { class: "student-name" }, student.name,...reminderBadges),
                 make("div", { class: "marks", role: "group", "aria-label": student.name }, markButtons));
               });
-              section.replaceChildren(make("div", { class: "class-head" }, make("h2", {}, className+" class - No. of students "+students.length),
+              const sectionNotice=state.roster.sectionParents?.includes(className)?" · Section assignment required":"";
+              section.replaceChildren(make("div", { class: "class-head" }, make("h2", {}, className+sectionNotice+" class - No. of students "+students.length),
                 button("Mark unmarked present", "small", () => {
                   students.forEach((student, index) => {
                     if (!selection.has(student.id)) {
@@ -1248,10 +1249,11 @@
         function updateDirectory(){
           const term=search.value.trim().toLowerCase();
           const matches=roster.filter(student=>!term||[student.name,student.class_name,teacherName(student.teacher_id)].some(value=>String(value||"").toLowerCase().includes(term)));
-          const groups=academyClasses.map(className=>[className,matches.filter(student=>student.class_name===className)]).filter(([,students])=>students.length);
+          const groups=[...new Set(matches.map(student=>student.class_name))].sort(collator.compare).map(className=>[className,matches.filter(student=>student.class_name===className)]).filter(([,students])=>students.length);
           rows.replaceChildren(...groups.map(([className,students])=>{
             const pages=Math.max(1,Math.ceil(students.length/10)),page=Math.min(classPages.get(className)||1,pages);classPages.set(className,page);
-            const section=make("section",{class:"card stack"},make("h2",{},className+" · "+students.length+" students"),
+            const sectionNotice=state.roster.sectionParents?.includes(className)?" · Section assignment needed":"";
+            const section=make("section",{class:"card stack"},make("h2",{},className+sectionNotice+" · "+students.length+" students"),
               table(["Student","Assigned teacher"],students.slice((page-1)*10,page*10).map(student=>[student.name,teacherName(student.teacher_id)]),"No students in this class."),
               listPager(students.length,page,10,next=>{classPages.set(className,next);updateDirectory();},"students"));
             return section;
@@ -1289,7 +1291,7 @@
         exportRecords.disabled=!view.length;
         const pageRows=view.slice((studentPage-1)*10,studentPage*10);
         rows.replaceChildren(make("p",{class:"muted"},showOld?"Archived students are kept here with their history. Restore one to return it to active lists.":"Current students appear here. Archiving moves a student to Old students and keeps their history."),table(["Name", "Class", "Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], pageRows.map(student => [
-          student.name, student.class_name, teacherName(student.teacher_id), student.guardianPhone || "—",
+          student.name, student.class_name+(state.roster.sectionParents?.includes(student.class_name)?" · Section required":""), teacherName(student.teacher_id), student.guardianPhone || "—",
           student.guardianApproved ? pill("Verified", "good") : pill(student.guardianPhone ? "Unverified" : "No contact"),
           activePill(student.active), make("div",{class:"actions"},
             button("Edit", "small", () => editStudent(student), { "aria-label": "Edit " + student.name }),
@@ -1309,6 +1311,7 @@
         field("Full name", textInput("name", student?.name, { required: true })),
         field("Class", dropdown("class_name", [["","Choose a class"],...academyClasses.map(name => [name, name])],
           academyClasses.includes(student?.class_name) ? student.class_name : "", { required: true })),
+        ...(student&&state.roster.sectionParents?.includes(student.class_name)?[make("p",{class:"muted"},"This class now has sections. Select the student's correct section before saving.")]:[]),
         field("Assigned teacher", dropdown("teacher_id", teacherOptions(true, "Choose a teacher"), student?.teacher_id, { required: true })),
         phoneField("Student phone", "studentPhone", student?.studentPhone),
         field("Guardian name", textInput("guardianName", student?.guardianName)),
@@ -2580,8 +2583,8 @@
           make("div",{class:"card stack"},make("h3",{},"Owner-only capabilities"),make("p",{class:"muted"},"Only the Owner can use these sensitive controls; staff and student checkboxes cannot grant them."),
             make("ul",{},["Teacher/helper accounts and credentials","Student records, guardian contacts, and enrollment changes","Attendance reports and school-day controls","Parent SMS/WhatsApp settings and outbound activity","Portal permissions, subject lists, student sign-ins, and owner password"].map(item=>make("li",{},item)))));
         const students=settings.students;
-        const testClassNames=(settings.classes||[]).filter(item=>item.testSession).map(item=>item.className);
-        const subjectEnrollmentClasses=(settings.classes||[]).filter(item=>item.subjectAssignable).map(item=>item.className);
+        const testClassNames=(settings.classes||[]).filter(item=>item.testSession&&!item.hasSections).map(item=>item.className);
+        const subjectEnrollmentClasses=(settings.classes||[]).filter(item=>item.subjectAssignable&&!item.hasSections).map(item=>item.className);
         const subjectStudents=students.filter(student=>subjectEnrollmentClasses.includes(student.className));
         const eligibleClassFilter=dropdown("class",[["","All subject-enrolled classes"],...subjectEnrollmentClasses.map(name=>[name,name])]);
         const enrollmentSearch=textInput("search","",{type:"search",placeholder:"Search student or subject", "aria-label":"Search test-session students"});
@@ -2707,7 +2710,7 @@
           try{const result=await request("/owner","PUT",{action:"classSectionAdd",parentClassName:sectionParent.value,sectionName:sectionNameInput.value});settings.classes=result.classes;sectionNameInput.value="";await refreshRoster();drawClassList(settings.classes);showNote(status,"Class section added. Assign students to it from Students.","success");}
           catch(error){showNote(status,error.message,"error");}finally{submit.disabled=false;}
         });
-        const classManager=make("section",{class:"card stack"},make("h2",{},"Manage classes and sections"),make("p",{class:"muted"},"Create sections under a class (for example, 12th · ICS PHY). Assign each student to the exact class or section. Filters and reports use that exact group. Existing student assignments are not guessed. Removing a class is an archive; removing a section works the same way, and existing records are retained."),classForm,sectionForm,classList);
+        const classManager=make("section",{class:"card stack"},make("h2",{},"Manage classes and sections"),make("p",{class:"muted"},"Create sections under a class (for example, 12th · ICS PHY). When a class has active sections, it becomes a container and only its sections appear in filters. Assign every student to the exact section; move existing students still assigned to the parent class. Removing a class is an archive; removing a section works the same way, and existing records are retained."),classForm,sectionForm,classList);
         const overview=make("div",{class:"card stack"},classManager,make("h2",{},"Academy class summary"),make("p",{class:"muted"},"Choose whether each active class can use test sessions and student-specific subject assignments."),table(["Class","Active students","Test session","Subject assignments"],(settings.classes||[]).filter(item=>item.active).map(item=>[item.className,Number(item.activeStudents||0),item.testSession?pill("Enabled"):pill("Off"),item.subjectAssignable?pill("Enabled"):pill("Off")]),"No active classes."));
         const passwordForm=make("form",{class:"card stack"},make("h2",{},"Change owner password"),make("p",{class:"muted"},"Password changes are stored as a salted password hash. Saving signs out all owner sessions. If you forget the current password, use the one-time SFA_OWNER_RECOVERY_CODE configured in Cloudflare Worker secrets from the sign-in screen."),
           field("Current password",textInput("currentPassword","",{type:"password",autocomplete:"current-password",required:true})),

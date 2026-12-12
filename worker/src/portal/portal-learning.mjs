@@ -1,4 +1,4 @@
-import { portalFeatureAllowed, getPortalClasses, portalClasses } from "./portal-academics.mjs";
+import { portalFeatureAllowed, getPortalClasses, getSelectablePortalClasses, portalClasses } from "./portal-academics.mjs";
 
 let learningSchemaReady = false;
 const maxFileBytes=1_000_000;
@@ -88,7 +88,7 @@ function safeLink(value){
 async function classScope(db,value,legacyValue="*"){
   const raw=Array.isArray(value)?value:(typeof value==="string"?[value]:[legacyValue]);
   if(!raw.length)fail("Choose at least one class or select All classes.");
-  const activeClasses=new Set((await getPortalClasses(db)).map(item=>item.className));
+  const activeClasses=new Set((await getSelectablePortalClasses(db)).map(item=>item.className));
   if(raw.some(scope=>typeof scope!=="string"||(scope!=="*"&&!activeClasses.has(scope))))fail("Choose valid academy classes.");
   const classes=[...new Set(raw)];
   if(classes.includes("*"))return {legacy:"*",classes:["*"]};

@@ -199,17 +199,24 @@ export async function getPortalClasses(db,includeInactive=false){
   await ensureSchema(db);
   const result=await academicBind(db,`SELECT c.class_name AS className,c.class_name AS classLabel,c.parent_class_name AS parentClassName,c.section_name AS sectionName,
     CASE WHEN c.parent_class_name IS NULL THEN 0 ELSE 1 END AS isSection,c.active,c.position,c.test_session_enabled AS testSession,c.subject_assignable AS subjectAssignable,
+    CASE WHEN EXISTS(SELECT 1 FROM sfa_portal_classes child WHERE child.parent_class_name=c.class_name COLLATE NOCASE AND child.active=1) THEN 1 ELSE 0 END AS hasSections,
     (SELECT COUNT(*) FROM sfa_students s WHERE s.class_name=c.class_name COLLATE NOCASE AND s.active=1) AS activeStudents
     FROM sfa_portal_classes c ${includeInactive?"":"WHERE c.active=1"} ORDER BY c.position,c.class_name COLLATE NOCASE`).all();
   portalClasses=result.results.filter(row=>Boolean(row.active)).map(row=>row.className);
   return result.results;
 }
-async function getTestSessionClasses(db){await ensureSchema(db);return (await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE active=1 AND test_session_enabled=1 ORDER BY position,class_name COLLATE NOCASE").all()).results.map(row=>row.class_name);}
-async function getSubjectAssignableClasses(db){await ensureSchema(db);return (await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE active=1 AND subject_assignable=1 ORDER BY position,class_name COLLATE NOCASE").all()).results.map(row=>row.class_name);}
+export async function getSelectablePortalClasses(db){return (await getPortalClasses(db)).filter(item=>!item.hasSections);}
+async function getTestSessionClasses(db){await ensureSchema(db);return (await academicBind(db,`SELECT c.class_name FROM sfa_portal_classes c WHERE c.active=1 AND c.test_session_enabled=1
+  AND NOT EXISTS(SELECT 1 FROM sfa_portal_classes child WHERE child.parent_class_name=c.class_name COLLATE NOCASE AND child.active=1)
+  ORDER BY c.position,c.class_name COLLATE NOCASE`).all()).results.map(row=>row.class_name);}
+async function getSubjectAssignableClasses(db){await ensureSchema(db);return (await academicBind(db,`SELECT c.class_name FROM sfa_portal_classes c WHERE c.active=1 AND c.subject_assignable=1
+  AND NOT EXISTS(SELECT 1 FROM sfa_portal_classes child WHERE child.parent_class_name=c.class_name COLLATE NOCASE AND child.active=1)
+  ORDER BY c.position,c.class_name COLLATE NOCASE`).all()).results.map(row=>row.class_name);}
 async function optionalTable(db,name){return Boolean(await academicBind(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",name).first());}
 export async function portalClassExists(db,className,includeInactive=false){
   await ensureSchema(db);
-  return Boolean(await academicBind(db,`SELECT 1 FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE ${includeInactive?"":"AND active=1"}`,className).first());
+  const availability=includeInactive?"":"AND c.active=1 AND NOT EXISTS(SELECT 1 FROM sfa_portal_classes child WHERE child.parent_class_name=c.class_name COLLATE NOCASE AND child.active=1)";
+  return Boolean(await academicBind(db,`SELECT 1 FROM sfa_portal_classes c WHERE c.class_name=? COLLATE NOCASE ${availability}`,className).first());
 }
 const cleanClassPart=(value,label,max)=>{
   const clean=typeof value==="string"?value.trim().replace(/\s+/g," "):"";
