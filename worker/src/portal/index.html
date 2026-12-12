@@ -1961,7 +1961,7 @@
           correctionNoteField.hidden=!teacherCorrection;correctionNote.required=teacherCorrection;
           save.textContent=teacherCorrection?"Request owner approval":"Save test entries";
           roster.replaceChildren(make("div",{class:"card stack"},make("h2",{},"Student marks"),
-            make("p",{class:"muted"},model.students.length+" students · attendance absences for this date are prechecked. Blank entries remain open. A teacher needs owner approval only after this date, subject, and class list is complete."),
+            make("p",{class:"muted"},model.students.length+" students · students marked absent or on leave in attendance are prechecked as absent. Blank entries remain open. A teacher needs owner approval only after this date, subject, and class list is complete."),
             ...model.students.map(student=>{
               const locked=Boolean(model.lockedStudents?.[student.id]);
               const isAbsent=Boolean(model.absences?.[student.id]);
@@ -2664,30 +2664,50 @@
         passForm.addEventListener("submit",async event=>{event.preventDefault();try{const result=await request("/owner","PUT",{action:"passPercent",value:Number(new FormData(passForm).get("value"))});showNote(status,"Student pass threshold set to "+result.passPercent+"%.","success");}catch(error){showNote(status,error.message,"error");}});
         const classNameInput=textInput("name","",{maxlength:"60",required:true,placeholder:"e.g. PG or Matric Evening"});
         const classForm=make("form",{class:"toolbar card"},field("New class",classNameInput),make("button",{type:"submit",class:"button primary"},"Add class"));
+        const sectionParents=(settings.classes||[]).filter(item=>item.active&&!item.isSection);
+        const sectionParent=dropdown("parentClassName",[["","Choose parent class"],...sectionParents.map(item=>[item.className,item.className])]);
+        const sectionNameInput=textInput("sectionName","",{maxlength:"40",required:true,placeholder:"e.g. ICS PHY or ICS Stats"});
+        const sectionForm=make("form",{class:"toolbar card"},field("Parent class",sectionParent),field("New section",sectionNameInput),make("button",{type:"submit",class:"button primary"},"Add section"));
         const classList=make("div",{class:"stack"});
-        const editClass=item=>modal("Edit class",[
+        const editClass=item=>item.isSection?modal("Edit class section",[
+          field("Parent class",make("p",{class:"muted"},item.parentClassName)),
+          field("Section name",textInput("sectionName",item.sectionName,{maxlength:"40",required:true})),
+          tickbox("Allow test-session marks","testSession",Boolean(item.testSession),"This section will appear in test entry and test reports."),
+          tickbox("Allow subject assignments","subjectAssignable",Boolean(item.subjectAssignable),"This section will be available for student-specific test subjects.")
+        ],async form=>{await request("/owner","PUT",{action:"classSectionUpdate",oldName:item.className,sectionName:value(form,"sectionName"),testSession:form.has("testSession"),subjectAssignable:form.has("subjectAssignable")});}):modal("Edit class",[
           field("Class name",textInput("name",item.className,{maxlength:"60",required:true})),
-          tickbox("Allow test-session marks","testSession",Boolean(item.testSession),"This class will appear in test entry and test reports."),
-          tickbox("Allow subject assignments","subjectAssignable",Boolean(item.subjectAssignable),"This class will be available for student-specific test subjects.")
+          tickbox("Allow test-session marks","testSession",Boolean(item.testSession),"This class and its sections will appear in test entry and test reports."),
+          tickbox("Allow subject assignments","subjectAssignable",Boolean(item.subjectAssignable),"This class and its sections will be available for student-specific test subjects.")
         ],async form=>{await request("/owner","PUT",{action:"classUpdate",oldName:item.className,name:value(form,"name"),testSession:form.has("testSession"),subjectAssignable:form.has("subjectAssignable")});});
-        const drawClassList=rows=>classList.replaceChildren(table(["Class","Status","Active students","Test session","Actions"],rows.map(item=>[
-          item.className,activePill(Boolean(item.active)),Number(item.activeStudents||0),item.testSession?pill("Enabled"):pill("Off"),
-          make("div",{class:"actions"},button("Edit","small",()=>editClass(item)),item.active?button("Remove class","small danger",async()=>{
+        const displayClass=item=>item.parentClassName?item.parentClassName+" › "+item.sectionName:item.className;
+        const drawClassList=rows=>{
+          const selectedParent=sectionParent.value;
+          sectionParent.replaceChildren(make("option",{value:""},"Choose parent class"),...(rows||[]).filter(item=>item.active&&!item.isSection).map(item=>make("option",{value:item.className},item.className)));
+          if((rows||[]).some(item=>item.active&&!item.isSection&&item.className===selectedParent))sectionParent.value=selectedParent;
+          classList.replaceChildren(table(["Class / section","Status","Active students","Test session","Actions"],rows.map(item=>[
+          displayClass(item),activePill(Boolean(item.active)),Number(item.activeStudents||0),item.testSession?pill("Enabled"):pill("Off"),
+          make("div",{class:"actions"},button("Edit","small",()=>editClass(item)),item.active?button(item.isSection?"Remove section":"Remove class","small danger",async()=>{
             if(!window.confirm("Remove "+item.className+" from the active class list? Existing history will be kept."))return;
             try{const result=await request("/owner","PUT",{action:"classRemove",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class removed from active choices. Its old records are retained.","success");}
             catch(error){showNote(status,error.message,"error");}
-          }):button("Restore class","small",async()=>{
+          }):button(item.isSection?"Restore section":"Restore class","small",async()=>{
             try{const result=await request("/owner","PUT",{action:"classRestore",name:item.className});settings.classes=result.classes;await refreshRoster();drawClassList(settings.classes);showNote(status,"Class restored to the active choices.","success");}
             catch(error){showNote(status,error.message,"error");}
           }))
         ]),"No classes have been configured."));
+        };
         drawClassList(settings.classes||[]);
         classForm.addEventListener("submit",async event=>{
           event.preventDefault();const submit=classForm.querySelector("button[type=submit]");submit.disabled=true;
           try{const result=await request("/owner","PUT",{action:"classAdd",name:classNameInput.value});settings.classes=result.classes;classNameInput.value="";await refreshRoster();drawClassList(settings.classes);showNote(status,"Class added to the active choices.","success");}
           catch(error){showNote(status,error.message,"error");}finally{submit.disabled=false;}
         });
-        const classManager=make("section",{class:"card stack"},make("h2",{},"Manage classes"),make("p",{class:"muted"},"Edit names to update current students, learning access, announcements, attendance snapshots, and test history together. Removing a class is an archive: move or archive active students first, then restore the class later if needed."),classForm,classList);
+        sectionForm.addEventListener("submit",async event=>{
+          event.preventDefault();const submit=sectionForm.querySelector("button[type=submit]");submit.disabled=true;
+          try{const result=await request("/owner","PUT",{action:"classSectionAdd",parentClassName:sectionParent.value,sectionName:sectionNameInput.value});settings.classes=result.classes;sectionNameInput.value="";await refreshRoster();drawClassList(settings.classes);showNote(status,"Class section added. Assign students to it from Students.","success");}
+          catch(error){showNote(status,error.message,"error");}finally{submit.disabled=false;}
+        });
+        const classManager=make("section",{class:"card stack"},make("h2",{},"Manage classes and sections"),make("p",{class:"muted"},"Create sections under a class (for example, 12th · ICS PHY). Assign each student to the exact class or section. Filters and reports use that exact group. Existing student assignments are not guessed. Removing a class is an archive; removing a section works the same way, and existing records are retained."),classForm,sectionForm,classList);
         const overview=make("div",{class:"card stack"},classManager,make("h2",{},"Academy class summary"),make("p",{class:"muted"},"Choose whether each active class can use test sessions and student-specific subject assignments."),table(["Class","Active students","Test session","Subject assignments"],(settings.classes||[]).filter(item=>item.active).map(item=>[item.className,Number(item.activeStudents||0),item.testSession?pill("Enabled"):pill("Off"),item.subjectAssignable?pill("Enabled"):pill("Off")]),"No active classes."));
         const passwordForm=make("form",{class:"card stack"},make("h2",{},"Change owner password"),make("p",{class:"muted"},"Password changes are stored as a salted password hash. Saving signs out all owner sessions. If you forget the current password, use the one-time SFA_OWNER_RECOVERY_CODE configured in Cloudflare Worker secrets from the sign-in screen."),
           field("Current password",textInput("currentPassword","",{type:"password",autocomplete:"current-password",required:true})),

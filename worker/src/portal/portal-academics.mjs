@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS sfa_portal_classes (
   class_name TEXT PRIMARY KEY COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
   position INTEGER NOT NULL DEFAULT 0, updated_by TEXT NOT NULL DEFAULT 'system', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   test_session_enabled INTEGER NOT NULL DEFAULT 0 CHECK(test_session_enabled IN (0,1)),
-  subject_assignable INTEGER NOT NULL DEFAULT 0 CHECK(subject_assignable IN (0,1))
+  subject_assignable INTEGER NOT NULL DEFAULT 0 CHECK(subject_assignable IN (0,1)),
+  parent_class_name TEXT, section_name TEXT
 );
 CREATE TABLE IF NOT EXISTS sfa_portal_subjects (
   id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -183,6 +184,8 @@ async function ensureSchema(db) {
   const classColumns=(await db.prepare("PRAGMA table_info(sfa_portal_classes)").all()).results.map(column=>column.name);
   if(!classColumns.includes("test_session_enabled"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN test_session_enabled INTEGER NOT NULL DEFAULT 0 CHECK(test_session_enabled IN (0,1))").run();
   if(!classColumns.includes("subject_assignable"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN subject_assignable INTEGER NOT NULL DEFAULT 0 CHECK(subject_assignable IN (0,1))").run();
+  if(!classColumns.includes("parent_class_name"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN parent_class_name TEXT").run();
+  if(!classColumns.includes("section_name"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN section_name TEXT").run();
   for (const [position,className] of classes.entries()) {
     const testEligible=["Pre 9th","9th","10th","11th","12th"].includes(className),subjectAssignable=testEligible||className==="Extra";
     await academicBind(db,"INSERT INTO sfa_portal_classes(class_name,position,updated_by,test_session_enabled,subject_assignable) VALUES(?,?,'system',?,?) ON CONFLICT(class_name) DO NOTHING",className,position,Number(testEligible),Number(subjectAssignable)).run();
@@ -194,7 +197,8 @@ async function ensureSchema(db) {
 }
 export async function getPortalClasses(db,includeInactive=false){
   await ensureSchema(db);
-  const result=await academicBind(db,`SELECT c.class_name AS className,c.active,c.position,c.test_session_enabled AS testSession,c.subject_assignable AS subjectAssignable,
+  const result=await academicBind(db,`SELECT c.class_name AS className,c.class_name AS classLabel,c.parent_class_name AS parentClassName,c.section_name AS sectionName,
+    CASE WHEN c.parent_class_name IS NULL THEN 0 ELSE 1 END AS isSection,c.active,c.position,c.test_session_enabled AS testSession,c.subject_assignable AS subjectAssignable,
     (SELECT COUNT(*) FROM sfa_students s WHERE s.class_name=c.class_name COLLATE NOCASE AND s.active=1) AS activeStudents
     FROM sfa_portal_classes c ${includeInactive?"":"WHERE c.active=1"} ORDER BY c.position,c.class_name COLLATE NOCASE`).all();
   portalClasses=result.results.filter(row=>Boolean(row.active)).map(row=>row.className);
@@ -206,6 +210,53 @@ async function optionalTable(db,name){return Boolean(await academicBind(db,"SELE
 export async function portalClassExists(db,className,includeInactive=false){
   await ensureSchema(db);
   return Boolean(await academicBind(db,`SELECT 1 FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE ${includeInactive?"":"AND active=1"}`,className).first());
+}
+const cleanClassPart=(value,label,max)=>{
+  const clean=typeof value==="string"?value.trim().replace(/\s+/g," "):"";
+  if(!clean||clean.length>max||clean==="*"||/[\x00-\x1f\x7f]/.test(clean))academicFail(label+" is required and must be "+max+" characters or fewer.");
+  return clean;
+};
+const classSectionLabel=(parent,section)=>parent+" · "+section;
+async function renameClassSet(db,changes,actor){
+  const oldNames=changes.map(change=>change.oldName),newNames=changes.map(change=>change.name);
+  const oldKeys=new Set(oldNames.map(name=>name.toLocaleLowerCase()));
+  if(newNames.some(name=>name.length>60)||new Set(newNames.map(name=>name.toLocaleLowerCase())).size!==newNames.length)academicFail("The class and section names would be too long or would collide.",409);
+  for(const change of changes){
+    const conflict=await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",change.name).first();
+    if(conflict&&!oldKeys.has(String(conflict.class_name).toLocaleLowerCase()))academicFail("Another active or archived class already uses that name.",409);
+    if(change.oldName.toLocaleLowerCase()!==change.name.toLocaleLowerCase()&&!oldKeys.has(change.name.toLocaleLowerCase())){
+      const testCollision=await academicBind(db,`SELECT 1 FROM sfa_portal_tests old JOIN sfa_portal_tests renamed
+        ON renamed.test_date=old.test_date AND renamed.subject_id=old.subject_id
+        WHERE old.class_name=? COLLATE NOCASE AND renamed.class_name=? COLLATE NOCASE LIMIT 1`,change.oldName,change.name).first();
+      if(testCollision)academicFail("That name would combine two test records for the same date and subject. Resolve those records before renaming.",409);
+    }
+  }
+  const statements=[];
+  for(const change of changes)statements.push(academicBind(db,`UPDATE sfa_portal_classes SET class_name=?,parent_class_name=?,section_name=?,test_session_enabled=?,subject_assignable=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE`,
+    change.name,change.parentClassName||null,change.sectionName||null,Number(change.testSession),Number(change.subjectAssignable),actor,change.oldName));
+  const updateReferences=async(table,column)=>{
+    if(!(await optionalTable(db,table)))return;
+    for(let start=0;start<changes.length;start+=20){
+      const group=changes.slice(start,start+20),cases=group.map(()=>`WHEN ${column}=? COLLATE NOCASE THEN ?`).join(" "),where=group.map(()=>`${column}=? COLLATE NOCASE`).join(" OR ");
+      statements.push(academicBind(db,`UPDATE ${table} SET ${column}=CASE ${cases} ELSE ${column} END WHERE ${where}`,
+        ...group.flatMap(change=>[change.oldName,change.name]),...group.map(change=>change.oldName)));
+    }
+  };
+  for(const [table,column] of [["sfa_students","class_name"],["sfa_portal_tests","class_name"],["sfa_portal_test_audit","class_name"],
+    ["sfa_portal_test_status_audit","class_name"],["sfa_portal_test_correction_requests","class_name"],["sfa_portal_roster_snapshot","class_name"],["sfa_portal_announcements","class_name"]])
+    await updateReferences(table,column);
+  if(await optionalTable(db,"sfa_portal_learning_tabs")){
+    const tabs=await academicBind(db,"SELECT id,class_name,class_names_json FROM sfa_portal_learning_tabs").all();
+    const names=new Map(changes.map(change=>[change.oldName.toLocaleLowerCase(),change.name]));
+    for(const tab of tabs.results){
+      const updatedClass=names.get(String(tab.class_name||"").toLocaleLowerCase())||tab.class_name;
+      let scopes=null;try{if(tab.class_names_json)scopes=JSON.parse(tab.class_names_json);}catch{}
+      const updatedScopes=Array.isArray(scopes)?scopes.map(name=>names.get(String(name).toLocaleLowerCase())||name):null;
+      if(updatedClass!==tab.class_name||updatedScopes&&JSON.stringify(updatedScopes)!==JSON.stringify(scopes))
+        statements.push(academicBind(db,"UPDATE sfa_portal_learning_tabs SET class_name=?,class_names_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",updatedClass,updatedScopes?JSON.stringify(updatedScopes):tab.class_names_json,tab.id));
+    }
+  }
+  await db.batch(statements);
 }
 const permitted = async (db, user) => {
   if(owner(user))return true;
@@ -243,14 +294,20 @@ async function testRoster(db, className, subjectId) {
     WHERE s.class_name=? COLLATE NOCASE AND s.active=1 AND p.id=? ORDER BY s.name COLLATE NOCASE`, className, subjectId).all()).results;
 }
 async function attendanceAbsencesForTest(db,date,className,subjectId){
-  const rows=await academicBind(db,`SELECT s.id AS studentId,MAX(CASE WHEN json_extract(mark.value,'$[1]')='A' THEN 1 ELSE 0 END) AS absent
+  const leaveJoin=await optionalTable(db,"sfa_portal_student_leaves")
+    ? "LEFT JOIN sfa_portal_student_leaves leave_status ON leave_status.day=? AND leave_status.student_id=s.id"
+    : "";
+  const leaveBinding=leaveJoin?[date]:[];
+  const rows=await academicBind(db,`SELECT s.id AS studentId,MAX(CASE WHEN json_extract(mark.value,'$[1]') IN ('A','L') THEN 1 ELSE 0 END) AS submittedAbsent,
+      MAX(CASE WHEN leave_status.student_id IS NULL THEN 0 ELSE 1 END) AS ownerLeave
     FROM sfa_students s JOIN sfa_portal_student_subjects ss ON ss.student_id=s.id
     JOIN sfa_portal_subjects p ON p.id=ss.subject_id AND p.active=1
-    JOIN sfa_submissions sub ON sub.day=?
-    JOIN json_each(sub.marks_json) mark ON json_extract(mark.value,'$[0]')=s.id
+    LEFT JOIN sfa_submissions sub ON sub.day=?
+    LEFT JOIN json_each(sub.marks_json) mark ON json_extract(mark.value,'$[0]')=s.id
+    ${leaveJoin}
     WHERE s.class_name=? COLLATE NOCASE AND s.active=1 AND p.id=?
-    GROUP BY s.id`,date,className,subjectId).all();
-  return new Set(rows.results.filter(row=>Boolean(row.absent)).map(row=>row.studentId));
+    GROUP BY s.id`,date,...leaveBinding,className,subjectId).all();
+  return new Set(rows.results.filter(row=>Boolean(row.submittedAbsent)||Boolean(row.ownerLeave)).map(row=>row.studentId));
 }
 
 async function getTests(db, url, user) {
@@ -317,7 +374,7 @@ async function getTests(db, url, user) {
         const absent=attendanceAbsent.has(student.id);
         marks[student.id]=absent?0:"";absences[student.id]=absent;
         if(absent&&user.role==="teacher"&&student.assignedTeacherId!==user.teacherId){
-          lockedStudents[student.id]="Marked absent in attendance. Only the assigned main teacher, a helper or the owner can replace this with obtained marks.";
+          lockedStudents[student.id]="Marked absent or on leave in attendance. Only the assigned main teacher, a helper or the owner can replace this with obtained marks.";
         }
       }
     }
@@ -800,39 +857,52 @@ async function ownerSettings(db, method, body, user) {
   if(action==="classAdd"){
     const name=typeof body.name==="string"?body.name.trim().replace(/\s+/g," "):"";
     if(!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||name==="*")academicFail("Class name is required and must be 60 characters or fewer.");
-    const existing=await academicBind(db,"SELECT active FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",name).first();
+    const existing=await academicBind(db,"SELECT active,parent_class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",name).first();
     if(existing?.active)academicFail("That class is already active.",409);
+    if(existing?.parent_class_name)academicFail("That class name already belongs to a section. Use the section controls to restore or rename it.",409);
     if(existing)await academicBind(db,"UPDATE sfa_portal_classes SET active=1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",user.username||user.name||"owner",name).run();
-    else await academicBind(db,"INSERT INTO sfa_portal_classes(class_name,active,position,updated_by) VALUES(?,1,(SELECT COALESCE(MAX(position),-1)+1 FROM sfa_portal_classes),?)",name,user.username||user.name||"owner").run();
+    else await academicBind(db,"INSERT INTO sfa_portal_classes(class_name,active,position,updated_by,parent_class_name,section_name) VALUES(?,1,(SELECT COALESCE(MAX(position),-1)+1 FROM sfa_portal_classes),?,NULL,NULL)",name,user.username||user.name||"owner").run();
+    return {saved:true,classes:await getPortalClasses(db,true)};
+  }
+  if(action==="classSectionAdd"){
+    const parentName=cleanClassPart(body.parentClassName,"Parent class",60),sectionName=cleanClassPart(body.sectionName,"Section name",40);
+    const parent=await academicBind(db,"SELECT class_name,test_session_enabled,subject_assignable FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE AND active=1 AND parent_class_name IS NULL",parentName).first();
+    if(!parent)academicFail("Choose an active parent class, not another section.");
+    const name=classSectionLabel(parent.class_name,sectionName);
+    if(name.length>60)academicFail("The combined class and section name must be 60 characters or fewer.");
+    const existing=await academicBind(db,"SELECT active,parent_class_name,section_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",name).first();
+    if(existing&&String(existing.parent_class_name||"").toLocaleLowerCase()!==String(parent.class_name).toLocaleLowerCase())academicFail("That combined class name already belongs to a different class.",409);
+    if(existing?.active)academicFail("That section already exists for this class.",409);
+    if(existing)await academicBind(db,"UPDATE sfa_portal_classes SET active=1,position=(SELECT position FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE),test_session_enabled=?,subject_assignable=?,section_name=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",
+      parent.class_name,Number(parent.test_session_enabled),Number(parent.subject_assignable),sectionName,user.username||user.name||"owner",name).run();
+    else await academicBind(db,`INSERT INTO sfa_portal_classes(class_name,active,position,updated_by,test_session_enabled,subject_assignable,parent_class_name,section_name)
+      VALUES(?,1,(SELECT position FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE),?,?,?,?,?)`,name,parent.class_name,user.username||user.name||"owner",Number(parent.test_session_enabled),Number(parent.subject_assignable),parent.class_name,sectionName).run();
+    return {saved:true,classes:await getPortalClasses(db,true)};
+  }
+  if(action==="classSectionUpdate"){
+    const oldName=cleanClassPart(body.oldName,"Current section",60),sectionName=cleanClassPart(body.sectionName,"Section name",40);
+    const existing=await academicBind(db,"SELECT class_name,parent_class_name,section_name,test_session_enabled,subject_assignable FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE AND parent_class_name IS NOT NULL",oldName).first();
+    if(!existing)academicFail("That section no longer exists. Refresh the class list.",404);
+    const parent=await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",existing.parent_class_name).first();
+    if(!parent)academicFail("The parent class for this section no longer exists.",409);
+    const name=classSectionLabel(parent.class_name,sectionName);
+    await renameClassSet(db,[{oldName:existing.class_name,name,parentClassName:parent.class_name,sectionName,testSession:body.testSession===undefined?existing.test_session_enabled:body.testSession,subjectAssignable:body.subjectAssignable===undefined?existing.subject_assignable:body.subjectAssignable}],user.username||user.name||"owner");
     return {saved:true,classes:await getPortalClasses(db,true)};
   }
   if(action==="classUpdate"){
     const oldName=typeof body.oldName==="string"?body.oldName.trim():"",name=typeof body.name==="string"?body.name.trim().replace(/\s+/g," "):"";
     if(!oldName||!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||name==="*")academicFail("Enter a class name with 1–60 characters.");
-    const existing=await academicBind(db,"SELECT class_name,test_session_enabled,subject_assignable FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",oldName).first();
+    const existing=await academicBind(db,"SELECT class_name,parent_class_name,section_name,test_session_enabled,subject_assignable FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",oldName).first();
     if(!existing)academicFail("That class no longer exists. Refresh the class list.",404);
-    const conflict=await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE AND class_name<>? COLLATE NOCASE",name,existing.class_name).first();
-    if(conflict)academicFail("Another active or archived class already uses that name.",409);
-    const testCollision=await academicBind(db,`SELECT 1 FROM sfa_portal_tests old
-      JOIN sfa_portal_tests renamed ON renamed.test_date=old.test_date AND renamed.subject_id=old.subject_id
-      WHERE old.class_name=? COLLATE NOCASE AND renamed.class_name=? COLLATE NOCASE LIMIT 1`,existing.class_name,name).first();
-    if(testCollision)academicFail("That class name would combine two test records for the same date and subject. Resolve those records before renaming.",409);
+    if(existing.parent_class_name)academicFail("Rename a section through its section controls so its parent and history stay linked.");
     const testSession=typeof body.testSession==="boolean"?Number(body.testSession):Number(existing.test_session_enabled);
     const subjectAssignable=typeof body.subjectAssignable==="boolean"?Number(body.subjectAssignable):Number(existing.subject_assignable);
-    const statements=[academicBind(db,"UPDATE sfa_portal_classes SET class_name=?,test_session_enabled=?,subject_assignable=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",name,testSession,subjectAssignable,user.username||user.name||"owner",existing.class_name)];
-    if(name!==existing.class_name){
-      for(const [table,column] of [["sfa_students","class_name"],["sfa_portal_tests","class_name"],["sfa_portal_test_audit","class_name"],["sfa_portal_test_status_audit","class_name"],["sfa_portal_test_correction_requests","class_name"],["sfa_portal_roster_snapshot","class_name"],["sfa_portal_announcements","class_name"]])
-        if(await optionalTable(db,table))statements.push(academicBind(db,`UPDATE ${table} SET ${column}=? WHERE ${column}=? COLLATE NOCASE`,name,existing.class_name));
-      if(await optionalTable(db,"sfa_portal_learning_tabs")){
-        const tabs=await academicBind(db,"SELECT id,class_name,class_names_json FROM sfa_portal_learning_tabs").all();
-        for(const tab of tabs.results){
-          let scopes=null;try{if(tab.class_names_json)scopes=JSON.parse(tab.class_names_json);}catch{}
-          if(Array.isArray(scopes)&&scopes.includes(existing.class_name))statements.push(academicBind(db,"UPDATE sfa_portal_learning_tabs SET class_name=CASE WHEN class_name=? COLLATE NOCASE THEN ? ELSE class_name END,class_names_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",existing.class_name,name,JSON.stringify(scopes.map(value=>value===existing.class_name?name:value)),tab.id));
-          else if(tab.class_name.toLocaleLowerCase()===existing.class_name.toLocaleLowerCase())statements.push(academicBind(db,"UPDATE sfa_portal_learning_tabs SET class_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",name,tab.id));
-        }
-      }
-    }
-    await db.batch(statements);
+    const children=(await academicBind(db,"SELECT class_name,section_name,test_session_enabled,subject_assignable FROM sfa_portal_classes WHERE parent_class_name=? COLLATE NOCASE",existing.class_name).all()).results;
+    const changes=[{oldName:existing.class_name,name,parentClassName:null,sectionName:null,testSession,subjectAssignable},...children.map(child=>({
+      oldName:child.class_name,name:classSectionLabel(name,child.section_name),parentClassName:name,sectionName:child.section_name,
+      testSession,subjectAssignable
+    }))];
+    await renameClassSet(db,changes,user.username||user.name||"owner");
     return {saved:true,classes:await getPortalClasses(db,true)};
   }
   if(action==="classRemove"){
@@ -841,13 +911,15 @@ async function ownerSettings(db, method, body, user) {
     if(!existing)academicFail("Choose an active class.",404);
     const activeStudents=await academicBind(db,"SELECT COUNT(*) AS total FROM sfa_students WHERE class_name=? COLLATE NOCASE AND active=1",existing.class_name).first();
     if(Number(activeStudents?.total||0)>0)academicFail("Move or archive all active students from this class before removing it.",409);
+    if(await academicBind(db,"SELECT 1 FROM sfa_portal_classes WHERE parent_class_name=? COLLATE NOCASE AND active=1 LIMIT 1",existing.class_name).first())academicFail("Archive the class sections before removing the parent class.",409);
     await academicBind(db,"UPDATE sfa_portal_classes SET active=0,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",user.username||user.name||"owner",existing.class_name).run();
     return {saved:true,classes:await getPortalClasses(db,true)};
   }
   if(action==="classRestore"){
     const name=typeof body.name==="string"?body.name.trim():"";
-    const existing=await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",name).first();
+    const existing=await academicBind(db,"SELECT class_name,parent_class_name FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE",name).first();
     if(!existing)academicFail("That class is not in the archived class list.",404);
+    if(existing.parent_class_name&&!await academicBind(db,"SELECT 1 FROM sfa_portal_classes WHERE class_name=? COLLATE NOCASE AND active=1",existing.parent_class_name).first())academicFail("Restore the parent class before restoring this section.",409);
     await academicBind(db,"UPDATE sfa_portal_classes SET active=1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE class_name=? COLLATE NOCASE",user.username||user.name||"owner",existing.class_name).run();
     return {saved:true,classes:await getPortalClasses(db,true)};
   }
