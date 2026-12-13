@@ -26,10 +26,11 @@ let attendanceAuditSchemaReady=false;
 let examReminderSchemaReady=false;
 let teacherAttendanceSchemaReady=false;
 const profileFieldCatalog={
-  teacher:{legalName:"Full legal name",phone:"Contact phone",fatherName:"Father name",currentAddress:"Current address",educationQualifications:"Education and qualifications",teachingExperience:"Teaching experience",cnic:"CNIC number",emergencyContact:"Emergency contact",bankName:"Bank name",bankAccountNumber:"Bank account number",bankAccountName:"Bank account name"},
-  student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone",dateOfBirth:"Date of birth",fatherName:"Father name",studentNumber:"Student number",emergencyContactName:"Emergency contact name",emergencyContactPhone:"Emergency contact phone",currentSchool:"Current school",homeAddress:"Home address",marks9:"9th marks",marks10:"10th marks",marks11:"11th marks"}
+  teacher:{legalName:"Full legal name",phone:"Contact phone",fatherName:"Father name",currentAddress:"Current address",educationQualifications:"Previous education details",educationInstitution:"Education institution",educationQualification:"Qualification or program",educationSubject:"Subject or specialization",educationCompletionYear:"Completion year",teachingExperience:"Previous teaching experience",experienceSchool:"Academy or school",experienceRole:"Role",experienceSubjects:"Subjects taught",experienceStartDate:"Start date",experienceEndDate:"End date",experienceLeavingReason:"Reason for leaving",cnic:"CNIC number",emergencyContact:"Emergency contact",bankName:"Bank name",bankAccountNumber:"Bank account number",bankAccountName:"Bank account name"},
+  student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone",dateOfBirth:"Date of birth",fatherName:"Father name",studentNumber:"Student number / ID",emergencyContactName:"Emergency contact name",emergencyContactPhone:"Emergency contact phone",currentSchool:"Current school",homeAddress:"Home address",marks9:"9th marks",marks10:"10th marks",marks11:"11th marks"}
 };
-const profileDefaults={teacher:{legalName:true,fatherName:false,currentAddress:true,educationQualifications:false,teachingExperience:false,cnic:false,emergencyContact:false,bankName:false,bankAccountNumber:false,bankAccountName:false},student:{dateOfBirth:true,fatherName:true,currentSchool:true,homeAddress:true,studentNumber:false,emergencyContactName:false,emergencyContactPhone:false,marks9:false,marks10:false,marks11:false}};
+const profileDefaults={teacher:{legalName:true,fatherName:false,currentAddress:true,educationQualifications:false,educationInstitution:false,educationQualification:false,educationSubject:false,educationCompletionYear:false,teachingExperience:false,experienceSchool:false,experienceRole:false,experienceSubjects:false,experienceStartDate:false,experienceEndDate:false,experienceLeavingReason:false,cnic:false,emergencyContact:false,bankName:false,bankAccountNumber:false,bankAccountName:false},student:{dateOfBirth:true,fatherName:true,currentSchool:true,homeAddress:true,studentNumber:false,emergencyContactName:false,emergencyContactPhone:false,marks9:false,marks10:false,marks11:false}};
+const profileHiddenSelfServiceFields=new Set(["phone","studentPhone","guardianName","guardianPhone","emergencyContact","emergencyContactName","emergencyContactPhone","educationQualifications","teachingExperience"]);
 async function ensureAttendancePolicySchema(db){
   if(attendancePolicySchemaReady)return;
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_policy_settings (setting_key TEXT PRIMARY KEY,setting_value TEXT NOT NULL CHECK(setting_value IN ('0','1')),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -165,6 +166,8 @@ function profileCleanValue(role,key,value,required=false){
   const clean=value.trim().replace(/\s+/g," ");
   if(required&&!clean)fail("Complete the required profile field: "+profileFieldCatalog[role][key]+".");
   if(key==="phone"||key==="studentPhone"||key==="guardianPhone"||key==="emergencyContactPhone")return phone(clean,"Phone number",!required);
+  if(["experienceStartDate","experienceEndDate"].includes(key)&&clean){const date=new Date(clean+"T00:00:00.000Z");if(!/^\d{4}-\d{2}-\d{2}$/.test(clean)||Number.isNaN(date.getTime())||date.toISOString().slice(0,10)!==clean)fail("Enter a valid date for "+profileFieldCatalog[role][key]+".");}
+  if(key==="educationCompletionYear"&&clean&&!/^\d{4}$/.test(clean))fail("Enter the qualification completion year as four digits.");
   if(key==="dateOfBirth"&&clean){
     const date=new Date(clean+"T00:00:00.000Z");
     if(!/^\d{4}-\d{2}-\d{2}$/.test(clean)||Number.isNaN(date.getTime())||date.toISOString().slice(0,10)!==clean)fail("Enter a valid date of birth in the provided date field.");
@@ -178,8 +181,8 @@ async function extendedProfileValues(db,role,id){
   try{return row?JSON.parse(row.detailsJson)||{}:{};}catch{return {};}
 }
 function profileMissing(role,className,values,settings){
-  const enabled=new Set(settings.filter(row=>row.enabled).map(row=>row.fieldKey));
-  const required=new Set(settings.filter(row=>row.enabled&&row.required).map(row=>row.fieldKey));
+  const enabled=new Set(settings.filter(row=>row.enabled&&!profileHiddenSelfServiceFields.has(row.fieldKey)).map(row=>row.fieldKey));
+  const required=new Set(settings.filter(row=>row.enabled&&row.required&&!profileHiddenSelfServiceFields.has(row.fieldKey)).map(row=>row.fieldKey));
   if(role==="teacher")for(const key of ["legalName","currentAddress"])if(enabled.has(key))required.add(key);
   if(role==="student")for(const key of ["dateOfBirth","fatherName","currentSchool","homeAddress"])if(enabled.has(key))required.add(key);
   const grade=String(className||"").trim().toLocaleLowerCase();
@@ -243,12 +246,12 @@ async function ownerProfiles(db,method,body,user,params=new URLSearchParams()){
         LEFT JOIN sfa_students s ON r.role='student' AND s.id=r.profile_id
         WHERE r.status='pending' ORDER BY r.submitted_at,r.id LIMIT 10 OFFSET ?`,(page-1)*10).all()
     ]);
-    return {fields:fields.results.map(row=>({...row,label:profileFieldCatalog[row.role]?.[row.fieldKey]||row.fieldKey})),page,pageSize:10,total:count.total,pages:Math.max(1,Math.ceil(count.total/10)),requests:requests.results.map(row=>({...row,changes:JSON.parse(row.changesJson),fields:Object.entries(JSON.parse(row.changesJson)).map(([key,value])=>({key,label:profileFieldCatalog[row.role]?.[key]||key,value}))}))};
+    return {fields:fields.results.filter(row=>!profileHiddenSelfServiceFields.has(row.fieldKey)).map(row=>({...row,label:profileFieldCatalog[row.role]?.[row.fieldKey]||row.fieldKey})),page,pageSize:10,total:count.total,pages:Math.max(1,Math.ceil(count.total/10)),requests:requests.results.map(row=>({...row,changes:JSON.parse(row.changesJson),fields:Object.entries(JSON.parse(row.changesJson)).map(([key,value])=>({key,label:profileFieldCatalog[row.role]?.[key]||key,value}))}))};
   }
   if(method!=="PUT")fail("Method unavailable.",405);
   if(body.action==="field"){
     const role=body.role,key=body.fieldKey;
-    if(!profileFieldCatalog[role]?.[key]||typeof body.enabled!=="boolean"||typeof body.required!=="boolean")fail("Choose a valid profile field and setting.");
+    if(!profileFieldCatalog[role]?.[key]||profileHiddenSelfServiceFields.has(key)||typeof body.enabled!=="boolean"||typeof body.required!=="boolean")fail("Choose a valid profile field and setting.");
     await bind(db,"INSERT INTO sfa_portal_profile_fields(role,field_key,enabled,required,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(role,field_key) DO UPDATE SET enabled=excluded.enabled,required=excluded.required,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",role,key,Number(body.enabled),Number(body.required),user.username||user.name).run();
     return {saved:true,role,fieldKey:key};
   }
@@ -315,12 +318,12 @@ async function ownProfile(db,user,method,body){
       bind(db,"SELECT id,changes_json AS changesJson,submitted_at AS submittedAt FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status='pending'",user.role,id).first(),
       bind(db,"SELECT id,status,changes_json AS changesJson,submitted_at AS submittedAt,reviewed_at AS reviewedAt,review_note AS reviewNote FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status<>'pending' ORDER BY reviewed_at DESC LIMIT 10",user.role,id).all()
     ]);
-    return {...profile,complete:missing.length===0,missing,fields:settings.map(row=>({...row,enabled:Boolean(row.enabled),required:Boolean(row.required),label:profileFieldCatalog[user.role][row.fieldKey]})).filter(row=>row.enabled),pending:pending?{id:pending.id,changes:JSON.parse(pending.changesJson),submittedAt:pending.submittedAt}:null,recent:recent.results.map(row=>({...row,changes:JSON.parse(row.changesJson)}))};
+    return {...profile,complete:missing.length===0,missing,fields:settings.map(row=>({...row,enabled:Boolean(row.enabled),required:Boolean(row.required),label:profileFieldCatalog[user.role][row.fieldKey]})).filter(row=>row.enabled&&!profileHiddenSelfServiceFields.has(row.fieldKey)),pending:pending?{id:pending.id,changes:JSON.parse(pending.changesJson),submittedAt:pending.submittedAt}:null,recent:recent.results.map(row=>({...row,changes:JSON.parse(row.changesJson)}))};
   }
   if(method!=="PUT")fail("Method unavailable.",405);
   const values=body.values;
   if(!values||typeof values!=="object"||Array.isArray(values))fail("Enter profile details before submitting.");
-  const fieldMap=new Map(settings.map(row=>[row.fieldKey,row]));
+  const fieldMap=new Map(settings.filter(row=>!profileHiddenSelfServiceFields.has(row.fieldKey)).map(row=>[row.fieldKey,row]));
   const changes={};
   for(const [key,value] of Object.entries(values)){
     const setting=fieldMap.get(key);
@@ -351,7 +354,7 @@ async function ownerManagedProfile(db,method,params,body,user){
   const person=role==="teacher"?await bind(db,"SELECT id,name FROM sfa_teachers WHERE id=?",id).first():await bind(db,"SELECT id,name,class_name AS className FROM sfa_students WHERE id=?",id).first();
   if(!person)fail("That person record was not found.",404);
   const profile=await profileValues(db,role,id),settings=(await bind(db,"SELECT field_key AS fieldKey,enabled,required FROM sfa_portal_profile_fields WHERE role=?",role).all()).results;
-  if(method==="GET")return {...profile,role,fields:settings.map(row=>({...row,enabled:Boolean(row.enabled),required:Boolean(row.required),label:profileFieldCatalog[role][row.fieldKey]})),missing:profileMissing(role,profile.className,profile.values,settings)};
+  if(method==="GET")return {...profile,role,fields:settings.filter(row=>!profileHiddenSelfServiceFields.has(row.fieldKey)).map(row=>({...row,enabled:Boolean(row.enabled),required:Boolean(row.required),label:profileFieldCatalog[role][row.fieldKey]})),missing:profileMissing(role,profile.className,profile.values,settings)};
   if(method!=="PUT")fail("Method unavailable.",405);
   if(body.action==="clear"){
     const key=body.fieldKey;if(!profileFieldCatalog[role]?.[key])fail("Choose a valid profile field.");
@@ -1256,6 +1259,70 @@ async function reports(env, params) {
   return data;
 }
 
+async function ownerStudentAttendanceReport(env,params){
+  const db=env.DB;await ensureStudentLeaveSchema(db);
+  const studentId=String(params.get("studentId")||""),className=String(params.get("className")||""),teacherId=String(params.get("teacherId")||"");
+  if(!studentId||studentId.length>160)fail("Choose a student for the attendance report.");
+  const student=await bind(db,"SELECT s.id,s.name,s.class_name AS className,s.teacher_id AS teacherId,t.name AS teacherName FROM sfa_students s LEFT JOIN sfa_teachers t ON t.id=s.teacher_id WHERE s.id=?",studentId).first();
+  if(!student)fail("Choose an existing student.",404);
+  if(className&&student.className.toLocaleLowerCase()!==className.toLocaleLowerCase())fail("The selected student is not in this class.");
+  if(teacherId&&String(student.teacherId||"")!==teacherId)fail("The selected student is not assigned to this teacher.");
+  const today=dayInPakistan().slice(0,10),fromValue=String(params.get("from")||""),toValue=String(params.get("to")||"");
+  let from,to,defaultRange=false;
+  if(!fromValue&&!toValue){to=validDay(today,"End date");from=validDay(new Date(Date.parse(today+"T00:00:00Z")-29*86_400_000).toISOString().slice(0,10),"Start date");defaultRange=true;}
+  else{
+    if(!fromValue||!toValue)fail("Choose both report dates, or leave both empty to show the latest 30 days.");
+    from=validDay(fromValue,"Start date");to=validDay(toValue,"End date");
+  }
+  if(to.time<from.time)fail("End date must be on or after the start date.");
+  if(to.value>today)fail("Attendance reports cannot include future dates.");
+  if(to.time-from.time>29*86_400_000)fail("Choose a date range of 30 days or less.");
+  const values=[studentId,from.value,to.value];
+  const records=await bind(db,`SELECT a.day AS date,COALESCE(snap.class_name,s.class_name) AS className,
+      COALESCE(snap.teacher_name,t.name,'Former teacher') AS teacherName,
+      MAX(CASE json_extract(mark.value,'$[1]') WHEN 'A' THEN 3 WHEN 'L' THEN 2 WHEN 'P' THEN 1 ELSE 0 END) AS statusCode
+    FROM sfa_submissions a JOIN json_each(a.marks_json) mark ON json_extract(mark.value,'$[0]')=?
+    LEFT JOIN sfa_students s ON s.id=json_extract(mark.value,'$[0]')
+    LEFT JOIN sfa_teachers t ON t.id=a.teacher_id
+    LEFT JOIN sfa_portal_roster_snapshot snap ON snap.day=a.day AND snap.teacher_id=a.teacher_id AND snap.student_id=json_extract(mark.value,'$[0]')
+    WHERE a.day BETWEEN ? AND ? AND COALESCE(strftime('%w',a.day),'0')<>'0'
+      AND NOT EXISTS(SELECT 1 FROM sfa_day_controls closed WHERE closed.day=a.day AND closed.target='*' AND closed.enabled=1)
+    GROUP BY a.day,COALESCE(snap.class_name,s.class_name),COALESCE(snap.teacher_name,t.name,'Former teacher')
+    ORDER BY a.day DESC LIMIT 1001`,...values).all();
+  if(records.results.length>1000)fail("This attendance report has too many rows. Narrow its date range.",413);
+  const statusByDate=new Map(records.results.map(row=>[row.date,{date:row.date,className:row.className||student.className,teacherName:row.teacherName||student.teacherName||"—",statusCode:Number(row.statusCode||0)}]));
+  const leaves=await bind(db,`SELECT l.day AS date FROM sfa_portal_student_leaves l WHERE l.student_id=? AND l.day BETWEEN ? AND ?
+    AND COALESCE(strftime('%w',l.day),'0')<>'0' AND NOT EXISTS(SELECT 1 FROM sfa_day_controls closed WHERE closed.day=l.day AND closed.target='*' AND closed.enabled=1)`,studentId,from.value,to.value).all();
+  for(const row of leaves.results)statusByDate.set(row.date,{...(statusByDate.get(row.date)||{date:row.date,className:student.className,teacherName:student.teacherName||"—"}),statusCode:2});
+  const rows=[...statusByDate.values()].filter(row=>row.statusCode>0).sort((a,b)=>b.date.localeCompare(a.date)).map(row=>({
+    ...row,mark:row.statusCode===3?"A":row.statusCode===2?"L":"P",status:row.statusCode===3?"Absent":row.statusCode===2?"Leave":"Present"
+  }));
+  const present=rows.filter(row=>row.mark==="P").length,absent=rows.filter(row=>row.mark==="A").length,leave=rows.filter(row=>row.mark==="L").length;
+  return {student:{id:student.id,name:student.name,className:student.className,teacherName:student.teacherName||"—"},from:from.value,to:to.value,defaultRange,
+    rows,summary:{present,absent,leave,missed:absent+leave}};
+}
+
+async function ownerMissingAttendanceForDate(env,params){
+  const db=env.DB;await ensureStudentLeaveSchema(db);
+  const day=validDay(params.get("date")||"","Attendance date").value,current=dayInPakistan(),today=current.slice(0,10);
+  const cutoff=current.slice(11,16)>="16:30"?today:new Date(Date.parse(today+"T00:00:00Z")-86_400_000).toISOString().slice(0,10);
+  const start=/^20\d{2}-\d{2}-\d{2}$/.test(env.SFA_START_DATE||"")?env.SFA_START_DATE:"2000-01-01";
+  if(day>today)fail("Choose today or a past school date.");
+  if(day>cutoff||day<start||new Date(day+"T12:00:00Z").getUTCDay()===0)return {date:day,rows:[],total:0,notYetDue:day>cutoff};
+  const closed=await bind(db,"SELECT 1 FROM sfa_day_controls WHERE day=? AND target='*' AND enabled=1 LIMIT 1",day).first();
+  if(closed)return {date:day,rows:[],total:0,closed:true};
+  const result=await bind(db,`SELECT t.id AS teacherId,t.name AS teacherName,
+      (SELECT COUNT(*) FROM sfa_students s WHERE s.teacher_id=t.id AND s.active=1
+        AND NOT EXISTS(SELECT 1 FROM sfa_portal_student_leaves l WHERE l.day=? AND l.student_id=s.id)) AS studentCount
+    FROM sfa_teachers t WHERE t.active=1
+      AND EXISTS(SELECT 1 FROM sfa_students s WHERE s.teacher_id=t.id AND s.active=1
+        AND NOT EXISTS(SELECT 1 FROM sfa_portal_student_leaves l WHERE l.day=? AND l.student_id=s.id))
+      AND NOT EXISTS(SELECT 1 FROM sfa_submissions a WHERE a.day=? AND a.teacher_id=t.id)
+    ORDER BY t.name COLLATE NOCASE LIMIT 1001`,day,day,day).all();
+  if(result.results.length>1000)fail("More than 1,000 teachers are missing attendance for this date.",413);
+  return {date:day,rows:result.results.map(row=>({...row,studentCount:Number(row.studentCount||0)})),total:result.results.length};
+}
+
 async function teacherAttendanceInsights(db, user, params) {
   if (user.role !== "teacher" || !(await portalFeatureAllowed(db,user,"attendance_insights"))) {
     fail("The owner has not enabled attendance insights for this teacher.",403);
@@ -1505,6 +1572,8 @@ export async function handlePortalData(request, env, user, body) {
     if (action === "controls" && (method === "GET" || method === "PUT")) {
       return json(await ownerControls(db, url.searchParams, body, method));
     }
+    if(action==="student-attendance-report"&&method==="GET")return json(await ownerStudentAttendanceReport(env,url.searchParams));
+    if(action==="missing-attendance"&&method==="GET")return json(await ownerMissingAttendanceForDate(env,url.searchParams));
     if (action === "reports" && method === "GET") return json(await reports(env, url.searchParams));
     return json({ error: "This page could not be found." }, 404);
   } catch (error) {

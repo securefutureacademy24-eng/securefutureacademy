@@ -238,7 +238,7 @@
     .owner-list-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.65rem;align-items:end}
     .report-preview-list{display:grid;gap:1rem;justify-items:center}
     .academic-report-sheet{position:relative;isolation:isolate;overflow:visible;width:min(100%,820px);min-height:780px;padding:30px 34px 90px;background:#fff;border:1px solid #d6dfeb;box-shadow:0 8px 28px #16365d16;color:#172840}
-    .academic-report-sheet:before{content:"Secure Future Academy (03095219898)";position:absolute;z-index:0;left:0;top:48%;width:100%;text-align:center;color:#153b8324;font-weight:850;font-size:clamp(28px,4vw,42px);letter-spacing:.045em;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}
+    .academic-report-sheet:before{content:"Secure Future Academy (03095219898)";position:absolute;z-index:3;left:0;top:48%;width:100%;text-align:center;color:#153b8324;font-weight:850;font-size:clamp(28px,4vw,42px);letter-spacing:.045em;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}
     .academic-report-head,.academic-report-title,.academic-report-meta,.academic-report-date-list,.academic-report-summary{position:relative;z-index:1}
     .academic-report-watermark{display:none}
     .loading-state{display:flex;align-items:center;gap:.7rem}.loading-logo{width:2rem;height:2rem;border-radius:50%;border:2px solid #d7e4f2;box-shadow:0 0 0 3px #fff;object-fit:cover;animation:logo-pulse 1s ease-in-out infinite alternate}
@@ -269,7 +269,7 @@
     .academic-report-stat span{font-size:10px;color:#cbd5e1;text-transform:uppercase;font-weight:700;line-height:1.25}.academic-report-stat strong{font-size:20px;line-height:1.2}
     .academic-report-stat.pass strong{color:#4ade80}.academic-report-stat.poor strong{color:#fb923c}.academic-report-stat.absent strong{color:#f87171}
     #print-root{display:none}
-    @media print{#print-root.test-review-print-sheet{position:relative!important;isolation:isolate;padding:0!important}#print-root.test-review-print-sheet::before{content:"Secure Future Academy (03095219898)";position:fixed;z-index:0;left:4%;top:46%;width:92%;text-align:center;color:#153b8320;font:800 27pt/1.2 "Segoe UI",system-ui,sans-serif;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}#print-root.test-review-print-sheet>*{position:relative;z-index:1}#print-root.test-review-print-sheet table{width:100%;border-collapse:collapse;white-space:normal;font:8pt/1.35 "Segoe UI",system-ui,sans-serif}#print-root.test-review-print-sheet th,#print-root.test-review-print-sheet td{border:1px solid #cbd5e1;padding:4px 5px;text-align:left;overflow-wrap:anywhere}#print-root.test-review-print-sheet th{background:#e8effb;color:#153b83}#print-root.test-review-print-sheet tbody tr:nth-child(even){background:#f8fafc}}
+    @media print{#print-root.test-review-print-sheet{position:relative!important;isolation:isolate;padding:0!important}#print-root.test-review-print-sheet::before{content:"Secure Future Academy (03095219898)";position:fixed;z-index:3;left:4%;top:46%;width:92%;text-align:center;color:#153b8320;font:800 27pt/1.2 "Segoe UI",system-ui,sans-serif;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}#print-root.test-review-print-sheet>*{position:relative;z-index:1}#print-root.test-review-print-sheet table{width:100%;border-collapse:collapse;white-space:normal;font:8pt/1.35 "Segoe UI",system-ui,sans-serif}#print-root.test-review-print-sheet th,#print-root.test-review-print-sheet td{border:1px solid #cbd5e1;padding:4px 5px;text-align:left;overflow-wrap:anywhere}#print-root.test-review-print-sheet th{background:#e8effb;color:#153b83}#print-root.test-review-print-sheet tbody tr:nth-child(even){background:#f8fafc}}
     @keyframes rise-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
     @keyframes logo-pulse{from{transform:scale(.9) rotate(0);opacity:.7}to{transform:scale(1.08) rotate(12deg);opacity:1}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
@@ -297,6 +297,7 @@
     }
     @media(min-width:39.001rem) and (max-width:52rem){.finance-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
     @media(max-width:52rem){
+      .report-preview-list,.attendance-report-preview{display:none!important}
       body.portal-shell{display:block}
       body.portal-shell .top{position:relative;z-index:32}
       body.portal-shell .top-inner{align-items:center;padding:max(.65rem,env(safe-area-inset-top)) max(.85rem,env(safe-area-inset-left)) .65rem;gap:.55rem}
@@ -705,6 +706,13 @@
 
     function textInput(name, value, options = {}) {
       return make("input", { name, value, ...options });
+    }
+
+    function profileInputOptions(item,managed=false){
+      const key=item.fieldKey,dates=["dateOfBirth","experienceStartDate","experienceEndDate"],phones=["phone","studentPhone","guardianPhone","emergencyContactPhone"];
+      return {type:dates.includes(key)?"date":key==="educationCompletionYear"?"number":phones.includes(key)?"tel":"text",
+        ...(key==="educationCompletionYear"?{min:"1900",max:String(new Date().getFullYear()),step:"1"}:{}),
+        maxlength:key.startsWith("marks")?"40":key==="educationCompletionYear"?"4":"240",required:!managed&&Boolean(item.required),autocomplete:"off"};
     }
 
     function dropdown(name, options, value = "", attrs = {}) {
@@ -1304,8 +1312,8 @@
       const add = button("Add student", "primary", () => editStudent(), { disabled: !teachersFor().length });
       let visibleRoster=[],studentPage=1;
       const exportRecords=button("Download student records CSV","",()=>downloadCsv("Secure-Future-Academy-student-records.csv",
-        ["Student ID","Student","Class","School / college","Assigned teacher","Student phone","Guardian name","Guardian phone","Guardian number verified","Active"],
-        visibleRoster.map(student=>[student.id,student.name,student.class_name,schoolByStudent.get(student.id)||"",teacherName(student.teacher_id),student.studentPhone,student.guardianName,
+        ["Student ID","Student","Class","School / college","Assigned teacher","Guardian WhatsApp","Guardian number verified","Active"],
+        visibleRoster.map(student=>[student.id,student.name,student.class_name,schoolByStudent.get(student.id)||"",teacherName(student.teacher_id),
           student.guardianPhone,student.guardianApproved?"Yes":"No",student.active?"Yes":"No"])),{disabled:true});
       const currentCount=roster.filter(student=>student.active).length,oldCount=roster.length-currentCount;
       const currentListButton=button("Current students · "+currentCount,"small primary",()=>{showOld=false;update(true);},{"aria-pressed":"true"});
@@ -1355,14 +1363,11 @@
           academyClasses.includes(student?.class_name) ? student.class_name : "", { required: true })),
         ...(student&&state.roster.sectionParents?.includes(student.class_name)?[make("p",{class:"muted"},"This class now has sections. Select the student's correct section before saving.")]:[]),
         field("Assigned teacher", dropdown("teacher_id", teacherOptions(true, "Choose a teacher"), student?.teacher_id, { required: true })),
-        phoneField("Student phone", "studentPhone", student?.studentPhone),
-        field("Guardian name", textInput("guardianName", student?.guardianName)),
         field("Guardian WhatsApp number", guardian, "This number will be treated as verified for attendance notices."),
         tickbox("Active student", "active", student ? Boolean(student.active) : true, "Uncheck to archive from active lists, disable student sign-in, and keep attendance/test history.")
       ], form => request("/students", "PUT", {
         ...optional("id", student?.id), name: value(form, "name"), class_name: value(form, "class_name"),
-        teacher_id: value(form, "teacher_id"), active: form.has("active"), guardianPhone: value(form, "guardianPhone"),
-        guardianName: value(form, "guardianName"), studentPhone: value(form, "studentPhone")
+        teacher_id: value(form, "teacher_id"), active: form.has("active"), guardianPhone: value(form, "guardianPhone")
       }));
     }
 
@@ -1388,166 +1393,167 @@
     }
 
     function renderReports() {
-      const end = today();
-      const weekday = new Date(end + "T12:00:00Z").getUTCDay();
-      const start = offset(end, -((weekday + 6) % 7));
-      const from = textInput("from", start, { type: "date", required: true });
-      const to = textInput("to", end, { type: "date", required: true });
-      const students = dropdown("studentId", [["", "All students"], ...byName(state.roster.students).map(student => [
-        student.id, student.name + " (" + student.class_name + " · " + teacherName(student.teacher_id) + ")"
-      ])]);
-      const classes = dropdown("className", [["", "All classes"], ...academyClasses.map(className => [className, className])]);
-      const teachers = dropdown("teacherId", teacherOptions(true, "All teachers"));
-      const form = make("form", { class: "toolbar card" }, field("From", from), field("To", to), field("Student", students),
-        field("Class", classes), field("Teacher", teachers), make("button", { class: "button primary", type: "submit" }, "Apply filters"),
-        button("This week", "", () => {const now=today(),weekday=new Date(now+"T12:00:00Z").getUTCDay();from.value=offset(now,-((weekday+6)%7));to.value=now;form.requestSubmit();}),
-        button("This month", "", () => {const now=today();from.value=now.slice(0,8)+"01";to.value=now;form.requestSubmit();}));
-      const status = note();
-      const results = make("div", { class: "stack" });
-      let reportRows=[],loadedRange={from:start,to:end},activeFilters={};
-      const attendanceExport=isOwner()?button("Download attendance CSV","",async()=>{
-        attendanceExport.disabled=true;showNote(status,"Loading attendance export…");
-        try{const all=[];let page=1,total=0,pageSize=500;do{const params=new URLSearchParams({...activeFilters,page:String(page)});const data=await request("/reports?"+params);total=data.total||0;pageSize=data.pageSize||pageSize;all.push(...(data.rows||[]));page++;if(all.length>100000)throw new Error("This export exceeds 100,000 attendance rows. Narrow the date range and export in smaller parts.");}while((page-1)*pageSize<total);
-          if(!all.length){showNote(status,"No attendance matches these filters.");return;}
-          downloadCsv("Secure-Future-Academy-attendance-"+activeFilters.from+"-to-"+activeFilters.to+".csv",["Date","Student","Class","Teacher","Attendance"],all.map(row=>[row.date,row.studentName,row.className,row.teacherName,row.mark==="A"?"Absent":row.mark==="L"?"Leave":"Present"]));
-          showNote(status,"Downloaded "+all.length+" attendance rows.","success");
-        }catch(error){showNote(status,error.message,"error");}finally{attendanceExport.disabled=false;}
-      },{disabled:true}):null;
-      const attendanceAuditExport=isOwner()?button("Download attendance change audit CSV","",async()=>{
-        if(from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
-        attendanceAuditExport.disabled=true;showNote(status,"Loading the attendance change audit…");
-        try{
-          const auditRows=[];let offsetValue=0,hasMore=true;
-          while(hasMore){
-            const params=new URLSearchParams({from:from.value,to:to.value,teacherId:teachers.value,offset:String(offsetValue)});
-            const data=await request("/attendance-audit?"+params);
-            auditRows.push(...(data.rows||[]));offsetValue=data.offset||0;hasMore=Boolean(data.hasMore);
-            if(auditRows.length>=100000&&hasMore)throw new Error("This audit exceeds 100,000 rows. Narrow the date range and download in smaller parts.");
-          }
-          if(!auditRows.length){showNote(status,"No attendance changes were found for this filter.");return;}
-          downloadCsv("Secure-Future-Academy-attendance-change-audit-"+from.value+"-to-"+to.value+".csv",
-            ["Changed at (Pakistan time)","Attendance date","Teacher","Student","Class","Action","Changed by","Previous status","New status","Details"],
-            auditRows.map(row=>[displayTimestamp(row.changedAt),row.date,row.teacherName,row.studentName,row.className,row.action,row.changedBy,
-              row.previousMark==="P"?"Present":row.previousMark==="A"?"Absent":row.previousMark==="L"?"Leave":"",row.newMark==="P"?"Present":row.newMark==="A"?"Absent":row.newMark==="L"?"Leave":"",row.detailNote]));
-          showNote(status,"Downloaded "+auditRows.length+" attendance change rows.","success");
-        }catch(error){showNote(status,error.message,"error");}
-        finally{attendanceAuditExport.disabled=false;}
-      }):null;
-      main.replaceChildren(header("Reports", "Filter recorded attendance and see which lists are missing.",
-        isOwner() ? button("Test results", "primary", renderTestReports) : null,attendanceExport,attendanceAuditExport),
-        make("div", { class: "stack" }, form, status, results));
-      let requestId = 0;
-      async function load(event) {
-        event?.preventDefault();
-        const token = ++requestId;
-        reportRows=[];
-        if(attendanceExport)attendanceExport.disabled=true;
-        showNote(status, "Loading report…");
-        try {
-          activeFilters=Object.fromEntries([...new FormData(form)].filter(([,input])=>input));
-          if(activeFilters.from>activeFilters.to){showNote(status,"The start date must be on or before the end date.","error");return;}
-          const data = await request("/reports?" + new URLSearchParams({...activeFilters,page:"1",missingPage:"1"}));
-          if (token !== requestId) return;
-          const rows = [...(data.rows||[])];
-          let page=2;
-          while(rows.length<Number(data.total||0)){
-            const next=await request("/reports?"+new URLSearchParams({...activeFilters,page:String(page),missingPage:"1"}));
-            rows.push(...(next.rows||[]));page++;
-            if(rows.length>100000)throw new Error("This filtered view exceeds 100,000 attendance records. Narrow the date range to keep the report manageable.");
-          }
-          const missing=[...(data.missing||[])];
-          let missingPage=2;
-          while(missing.length<Number(data.missingTotal||0)){
-            const next=await request("/reports?"+new URLSearchParams({...activeFilters,page:"1",missingPage:String(missingPage)}));
-            missing.push(...(next.missing||[]));missingPage++;
-            if(missing.length>100000)throw new Error("This filtered view exceeds 100,000 missing attendance records. Narrow the date range to keep the report manageable.");
-          }
-          reportRows=rows;
-          loadedRange={from:activeFilters.from,to:activeFilters.to};
-          if(attendanceExport)attendanceExport.disabled=!rows.length;
-          const rowCounts=rows.reduce((sum,row)=>{sum[row.mark]=(sum[row.mark]||0)+1;return sum;},{P:0,A:0,L:0});
-          const summaryLine=make("p",{class:"muted"},"Showing "+rows.length+" of "+data.total+" attendance records · "+rowCounts.P+" present · "+rowCounts.A+" absent · "+rowCounts.L+" on leave");
-          const missingGroups=new Map();for(const item of missing){const key=item.date;if(!missingGroups.has(key))missingGroups.set(key,[]);missingGroups.get(key).push(item);}
-          const missingDetail=make("details",{class:"card stack"},make("summary",{},"View missing attendance lists · "+Number(data.missingTotal||0)),
-            make("p",{class:"muted"},"A list is missing when a teacher has active students and no attendance submission for that school day."),
-            missing.length?make("div",{class:"missing-groups"},[...missingGroups].map(([day,items])=>make("section",{class:"missing-group"},
-              make("header",{},make("strong",{},displayDate(day)),pill(items.length+" teacher"+(items.length===1?"":"s"))),make("ul",{},items.map(item=>make("li",{},item.teacherName+" · "+item.studentCount+" students")))))):
-              make("p",{class:"empty"},"No missing lists match these filters."));
-          const totals=data.totalsByStudent||[];
-          const summary=make("section",{class:"card stack"},make("h2",{},"Totals by student"),make("p",{class:"muted"},"Filtered by the selected date range, class and teacher."),
-            table(["Student","Class","Teacher","Present","Absent","Leave"],totals.map(total=>[total.studentName,total.className,total.teacherName,total.present,total.absent,total.leaveCount]),"No student totals for this filter."));
-          const records=make("section",{class:"card stack"},make("h2",{},"Attendance records"),
-            table(["Date","Student","Class","Teacher","Attendance"], rows.map(row=>
-              [displayDate(row.date), row.studentName, row.className, row.teacherName,
-                row.mark === "A" ? pill("Absent", "bad") : row.mark === "L" ? pill("Leave","good") : pill("Present", "good")]),
-            "No attendance matches these filters."));
-          results.replaceChildren(summaryLine,missingDetail,summary,records);
-          showNote(status, "");
-        } catch (error) {
-          if (requestId === token) showNote(status, error.message, "error");
-        }
+      const end=today(),testStudents=byName(state.roster.students.filter(student=>student.active));
+      const classes=[...new Set(state.roster.students.filter(student=>student.active).map(student=>student.class_name))].sort(collator.compare);
+      const classFilter=dropdown("attendanceClass",[["","Choose a class"],...classes.map(name=>[name,name])]);
+      const teacherFilter=dropdown("attendanceTeacher",teacherOptions(false,"Choose a teacher"));
+      const studentFilter=dropdown("attendanceStudent",[["","Choose class or teacher first"]]);studentFilter.disabled=true;
+      const from=textInput("from","",{type:"date",max:end}),to=textInput("to","",{type:"date",max:end});
+      const dateHint=make("p",{class:"muted"},"Leave both dates empty to use the latest 30 days. A custom range can include up to 30 days.");
+      const attendanceForm=make("form",{class:"toolbar card report-filter-grid"},field("Class",classFilter),field("Teacher",teacherFilter),field("Student",studentFilter),field("From",from),field("To",to),dateHint,make("button",{type:"submit",class:"button primary"},"Generate report"));
+      const missingDate=textInput("missingDate","",{type:"date",max:end,required:true});
+      const missingForm=make("form",{class:"toolbar card"},field("Attendance date",missingDate),make("button",{type:"submit",class:"button primary"},"Find missed attendance"));
+      const auditFrom=textInput("auditFrom",offset(end,-29),{type:"date",max:end,required:true}),auditTo=textInput("auditTo",end,{type:"date",max:end,required:true});
+      const auditTeacher=dropdown("auditTeacher",teacherOptions(false,"All teachers")),auditStatus=note(),auditResults=make("div",{class:"stack"});
+      const auditForm=make("form",{class:"toolbar card"},field("From",auditFrom),field("To",auditTo),field("Teacher",auditTeacher),make("button",{type:"submit",class:"button primary"},"Load attendance changes"));
+      const auditDownload=button("Download attendance change audit CSV","",()=>downloadCsv("SFA-attendance-change-audit.csv",
+        ["Changed at","Attendance date","Teacher","Class","Student","Action","Changed by","Previous status","New status","Note"],
+        auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.teacherName,row.className,row.studentName,row.action,row.changedBy,row.previousMark,row.newMark,row.detailNote])),{disabled:true});
+      const auditMore=button("Load older changes","small",loadOlderAudit,{disabled:true});
+      const auditActions=make("div",{class:"actions"},auditDownload,auditMore),auditPanel=make("section",{class:"stack",hidden:true},auditForm,auditStatus,auditActions,auditResults);
+      const tabs=make("div",{class:"actions report-tabs"},button("Student attendance","primary",()=>showTab("student")),button("Missing attendance","",()=>showTab("missing")),button("Attendance changes","",()=>showTab("audit")));
+      const status=note(),attendanceResults=make("div",{class:"stack attendance-report-preview"}),missingResults=make("div",{class:"stack"});
+      const download=button("Download PDF","",()=>printAttendanceReport(),{disabled:true}),downloadPng=button("Download PNG","",()=>downloadAttendancePng(),{disabled:true});
+      const attendancePanel=make("section",{class:"stack"},attendanceForm,make("div",{class:"actions end"},download,downloadPng),attendanceResults);
+      const missingPanel=make("section",{class:"stack",hidden:true},missingForm,missingResults);
+      main.replaceChildren(header("Reports","Create student attendance reports, review missed attendance, or export attendance changes.",isOwner()?button("Test results","primary",renderTestReports):null),tabs,status,attendancePanel,missingPanel,auditPanel);
+      function showTab(name){const student=name==="student",missing=name==="missing";attendancePanel.hidden=!student;missingPanel.hidden=!missing;auditPanel.hidden=name!=="audit";tabs.querySelectorAll("button").forEach((item,index)=>item.classList.toggle("primary",index===(student?0:missing?1:2)));}
+      function updateStudents(reset=true){
+        const choices=testStudents.filter(student=>(!classFilter.value||student.class_name.toLocaleLowerCase()===classFilter.value.toLocaleLowerCase())&&(!teacherFilter.value||String(student.teacher_id||"")===teacherFilter.value));
+        const prior=reset?"":studentFilter.value;
+        studentFilter.replaceChildren(make("option",{value:""},choices.length?"Select a student":"No matching active students"),...choices.map(student=>make("option",{value:student.id},student.name+" ("+student.class_name+" · "+teacherName(student.teacher_id)+")")));
+        studentFilter.disabled=!classFilter.value&&!teacherFilter.value;if(prior&&choices.some(student=>student.id===prior))studentFilter.value=prior;
       }
-      form.addEventListener("submit", load);
-      void load();
+      classFilter.addEventListener("change",()=>updateStudents());teacherFilter.addEventListener("change",()=>updateStudents());
+      async function loadAttendance(event){
+        event?.preventDefault();download.disabled=true;downloadPng.disabled=true;attendanceResults.replaceChildren();showNote(status,"Loading the student attendance report…");
+        if(!classFilter.value&&!teacherFilter.value){showNote(status,"Choose a class or teacher first.","error");return;}
+        if(!studentFilter.value){showNote(status,"Choose a student from the filtered list.","error");return;}
+        if(Boolean(from.value)!==Boolean(to.value)){showNote(status,"Choose both dates, or leave both empty for the latest 30 days.","error");return;}
+        if(from.value&&from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
+        try{
+          const query=new URLSearchParams({action:"student-attendance-report",studentId:studentFilter.value});
+          if(classFilter.value)query.set("className",classFilter.value);if(teacherFilter.value)query.set("teacherId",teacherFilter.value);
+          if(from.value){query.set("from",from.value);query.set("to",to.value);}
+          const report=await request("/owner?"+query),rows=report.rows||[],summary=report.summary||{present:0,absent:0,leave:0,missed:0},logo=document.querySelector(".brand img")?.src||"";
+          const body=make("tbody",{},...rows.map(row=>make("tr",{},make("td",{},displayDate(row.date)),make("td",{},row.status))));
+          const sheet=make("article",{class:"academic-report-sheet attendance-report-sheet"},make("header",{class:"academic-report-head"},make("img",{src:logo,alt:"Secure Future Academy emblem"}),make("div",{},make("h1",{},academyInfo.name),make("p",{},"Academy Portal"))),
+            make("h2",{class:"academic-report-title"},"Student Attendance Report"),
+            make("div",{class:"academic-report-meta"},make("span",{},"Student: "+report.student.name),make("span",{},"Class: "+report.student.className),make("span",{},"Teacher: "+report.student.teacherName),make("span",{},"Period: "+displayDate(report.from)+" – "+displayDate(report.to)),make("span",{},"Days: "+rows.length)),
+            make("div",{class:"academic-report-summary"},...[["Present",summary.present,"pass"],["Absent",summary.absent,"absent"],["Leave",summary.leave,"poor"],["Missed days",summary.missed,"absent"]].map(([label,value,style])=>make("div",{class:"academic-report-stat "+style},make("span",{},label),make("strong",{},value)))),
+            make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},...["Date","Status"].map(label=>make("th",{},label)))),body),
+            make("footer",{class:"academic-report-footer"},academyInfo.address+" · "+academyInfo.phone));
+          attendanceResults.replaceChildren(sheet);download.disabled=!rows.length;downloadPng.disabled=!rows.length;showNote(status,rows.length?"Showing "+rows.length+" recorded school days · "+summary.missed+" missed days (absent or leave).":"No submitted attendance records were found in this period.",rows.length?"success":"");
+        }catch(error){attendanceResults.replaceChildren();showNote(status,error.message,"error");}
+      }
+      function printAttendanceReport(){const sheet=attendanceResults.querySelector(".academic-report-sheet");if(!sheet)return;const root=make("div",{id:"print-root"});root.append(sheet.cloneNode(true));document.body.append(root);const cleanup=()=>root.remove();window.addEventListener("afterprint",cleanup,{once:true});window.print();setTimeout(cleanup,1500);}
+      async function downloadAttendancePng(){const sheet=attendanceResults.querySelector(".academic-report-sheet");if(sheet)await downloadReportSheetPng(sheet,"secure-future-academy-student-attendance-report.png",document.querySelector(".brand img")?.src||"");}
+      async function loadMissing(event){
+        event?.preventDefault();missingResults.replaceChildren();showNote(status,"Checking attendance submissions for "+displayDate(missingDate.value)+"…");
+        try{
+          const data=await request("/owner?"+new URLSearchParams({action:"missing-attendance",date:missingDate.value})),rows=data.rows||[];
+          const detail=data.notYetDue?"Attendance is not due yet for this date.":data.closed?"The academy was marked closed on this date.":rows.length?rows.length+" teacher"+(rows.length===1?"":"s")+" did not submit attendance.":"All eligible teachers submitted attendance for this date.";
+          missingResults.replaceChildren(make("section",{class:"card stack"},make("h2",{},"Missed attendance · "+displayDate(data.date)),make("p",{class:"muted"},detail),
+            rows.length?table(["Teacher","Students without leave"],rows.map(row=>[row.teacherName,row.studentCount]),"No teachers missed attendance."):make("div",{class:"empty"},"No missed teacher attendance for this date.")));
+          showNote(status,detail,rows.length?"":"success");
+        }catch(error){showNote(status,error.message,"error");}
+      }
+      let auditRows=[],auditOffset=0,auditHasMore=false;
+      async function loadAttendanceAudit(append=false){
+        if(auditFrom.value>auditTo.value){showNote(auditStatus,"The start date must be on or before the end date.","error");return;}
+        if((Date.parse(auditTo.value+"T00:00:00Z")-Date.parse(auditFrom.value+"T00:00:00Z"))/86400000>5*366){showNote(auditStatus,"Attendance audit exports are limited to five years.","error");return;}
+        if(!append){auditRows=[];auditOffset=0;auditHasMore=false;auditResults.replaceChildren();auditDownload.disabled=true;auditMore.disabled=true;}
+        showNote(auditStatus,"Loading attendance changes…");
+        try{
+          const query=new URLSearchParams({action:"attendance-audit",from:auditFrom.value,to:auditTo.value,offset:String(auditOffset)});if(auditTeacher.value)query.set("teacherId",auditTeacher.value);
+          const result=await request("/owner?"+query),next=result.rows||[];auditRows.push(...next);auditOffset=Number(result.offset||auditOffset);auditHasMore=Boolean(result.hasMore);
+          auditResults.replaceChildren(table(["Changed (Pakistan time)","Attendance date","Teacher","Class","Student","Action","Changed by","Previous","New"],auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.teacherName,row.className,row.studentName||row.detailNote,row.action,row.changedBy,row.previousMark,row.newMark]),"No attendance changes in this period."));
+          auditDownload.disabled=!auditRows.length;auditMore.disabled=!auditHasMore;showNote(auditStatus,auditRows.length+" attendance change rows loaded"+(auditHasMore?" · load older changes to include more":"."),auditRows.length?"success":"");
+        }catch(error){showNote(auditStatus,error.message,"error");}
+      }
+      function loadOlderAudit(){if(auditHasMore)void loadAttendanceAudit(true);}
+      attendanceForm.addEventListener("submit",loadAttendance);missingForm.addEventListener("submit",loadMissing);auditForm.addEventListener("submit",event=>{event.preventDefault();void loadAttendanceAudit();});showTab("student");
     }
 
     function renderTestReports(){renderReportWorkspace("owner")}
     function renderAssignedTeacherReports(){renderReportWorkspace("teacher")}
     function renderReportWorkspace(reportRole){
       const ownerView=reportRole==="owner",end=today(),start=offset(end,-29);
-      const allTime=tickbox("All-time report","allTime",false,"Include all available test dates.");
-      const from=textInput("from",start,{type:"date",max:end,required:true});
-      const to=textInput("to",end,{type:"date",max:end,required:true});
+      const from=textInput("from","",{type:"date",max:end}),to=textInput("to","",{type:"date",max:end});
       const mode=dropdown("mode",[["individual","Student performance report"],["class","Whole class report"]],"individual");
       const reportClassNames=state.roster.testClasses?.length?state.roster.testClasses:["Pre 9th","9th","10th","11th","12th"];
       const eligibleStudentRows=state.roster.students.filter(item=>item.active&&(ownerView||item.teacher_id===state.user.teacherId)&&reportClassNames.includes(item.class_name));
       const leafChoices=[...new Set(eligibleStudentRows.map(item=>item.class_name))];
       const parentChoices=(state.roster.sectionParents||[]).filter(parent=>eligibleStudentRows.some(item=>item.class_name===parent||item.class_name.startsWith(parent+" ")||item.class_name.startsWith(parent+" ·")));
       const classChoices=[...new Set([...leafChoices,...parentChoices])].sort(collator.compare);
-      const className=dropdown("className",classChoices.map(name=>[name,name]));
+      const className=dropdown("className",[["","Choose class"],...classChoices.map(name=>[name,name])]);
       const classChecks=classChoices.map((name,index)=>make("label",{class:"check"},make("input",{type:"checkbox",name:"reportClasses",value:name,checked:true,id:"report-class-"+index}),make("span",{},name+(parentChoices.includes(name)?" · all sections":""))));
       const classMulti=make("fieldset",{class:"field report-class-picker"},make("legend",{},"Classes to include"),make("p",{class:"muted"},"Choose one or more classes. Each class will have its own report section in the exported PDF."),
         make("label",{class:"check"},make("input",{type:"checkbox",name:"reportClassesAll",checked:true}),make("span",{},"All eligible classes")),make("div",{class:"report-class-options"},...classChecks));
-      const studentRows=byName(state.roster.students.filter(item=>item.active&&(ownerView||item.teacher_id===state.user.teacherId)));
-      const student=dropdown("studentId",[["","Select student"],...studentRows.map(item=>[item.id,item.name+" ("+item.class_name+")"])]);
+      const teacherFilter=ownerView?dropdown("teacherId",[["","Choose a teacher"],...teacherOptions(false,"").filter(item=>item[0]).map(([id,name])=>[id,name])]):null;
+      const student=dropdown("studentId",[["","Choose class or teacher first"]]);student.disabled=true;
       const subject=dropdown("subjectId",[["","All subjects"]]);
-      const fields=[field("Report",mode),ownerView?classMulti:field("Class",className),field("Student",student),field("Subject",subject),field("From",from),field("To",to),make("div",{class:"field"},allTime),make("button",{type:"submit",class:"button primary"},"Apply filters")];
+      const classField=field("Class",className),teacherField=teacherFilter?field("Teacher",teacherFilter):null,studentField=field("Student",student);
+      const fields=[field("Report",mode),ownerView?classMulti:classField,ownerView?classField:null,teacherField,studentField,field("Subject",subject),field("From",from),field("To",to),make("button",{type:"submit",class:"button primary"},"Apply filters")].filter(Boolean);
       const form=make("form",{class:"toolbar card"},...fields),status=note();
-      const tools=make("div",{class:"report-tools"},button("Download PDF","",()=>exportAcademicReport("pdf"),{disabled:true}),ownerView?button("Attendance reports","",renderReports):null);
+      const tools=make("div",{class:"report-tools"},button("Download PDF","",()=>exportAcademicReport("pdf"),{disabled:true}),button("Download PNG","",()=>exportAcademicReport("png"),{disabled:true}),ownerView?button("Attendance reports","",renderReports):null);
       const results=make("div",{class:"stack"});
-      main.replaceChildren(header(ownerView?"Test-session reports":"Assigned student reports",ownerView?"Create student performance and whole-class reports. Results are grouped by test date.":"Download reports for your assigned students. Results are grouped by test date."),form,status,tools,results);
+      main.replaceChildren(header(ownerView?"Test-session reports":"Assigned student reports",ownerView?"Create student performance and whole-class reports for up to 30 days. With no dates selected, the latest 30 days are shown; students are limited to active test-session classes.":"Download reports for your assigned test-session students for up to 30 days. With no dates selected, the latest 30 days are shown."),form,status,tools,results);
       let requestId=0;
-      const classSelectAll=classMulti.querySelector('[name="reportClassesAll"]');
-      const classInputs=[...classMulti.querySelectorAll('[name="reportClasses"]')];
+      const classSelectAll=classMulti.querySelector('[name="reportClassesAll"]'),classInputs=[...classMulti.querySelectorAll('[name="reportClasses"]')];
       classSelectAll.addEventListener("change",()=>classInputs.forEach(input=>input.checked=classSelectAll.checked));
       for(const input of classInputs)input.addEventListener("change",()=>{classSelectAll.checked=classInputs.every(item=>item.checked);classSelectAll.indeterminate=classInputs.some(item=>item.checked)&&!classSelectAll.checked;});
-      const setFilters=()=>{const individual=mode.value==="individual";if(ownerView)classMulti.hidden=individual;else className.closest(".field").hidden=individual;student.closest(".field").hidden=!individual;from.disabled=to.disabled=allTime.querySelector("input").checked;};
-      setFilters();mode.addEventListener("change",setFilters);allTime.querySelector("input").addEventListener("change",()=>{setFilters();form.requestSubmit()});
+      const belongsToClass=(studentClass,filter)=>studentClass.toLocaleLowerCase()===filter.toLocaleLowerCase()||studentClass.toLocaleLowerCase().startsWith(filter.toLocaleLowerCase()+" ")||studentClass.toLocaleLowerCase().startsWith(filter.toLocaleLowerCase()+" ·");
+      function updateStudentChoices(){
+        const eligible=eligibleStudentRows.filter(item=>(!className.value||belongsToClass(item.class_name,className.value))&&(!teacherFilter||!teacherFilter.value||String(item.teacher_id||"")===teacherFilter.value));
+        student.replaceChildren(make("option",{value:""},eligible.length?"Select a student":"No matching test-session students"),...byName(eligible).map(item=>make("option",{value:item.id},item.name+" ("+item.class_name+")")));
+        student.disabled=!className.value&&!(teacherFilter&&teacherFilter.value);
+      }
+      const setFilters=()=>{
+        const individual=mode.value==="individual";
+        if(ownerView){classMulti.hidden=individual;classField.hidden=!individual;if(teacherField)teacherField.hidden=!individual;}
+        else classField.hidden=false;
+        studentField.hidden=!individual;updateStudentChoices();
+      };
+      setFilters();mode.addEventListener("change",setFilters);
+      className.addEventListener("change",updateStudentChoices);teacherFilter?.addEventListener("change",updateStudentChoices);
       async function load(event){
-        event?.preventDefault();if(!allTime.querySelector("input").checked&&from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
-        if(mode.value==="individual"&&!student.value){showNote(status,"Choose a student for an individual report.","error");return;}
+        event?.preventDefault();
+        if(Boolean(from.value)!==Boolean(to.value)){showNote(status,"Choose both start and end dates, or leave both empty for the latest 30 days.","error");return;}
+        if(from.value&&from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
+        if(from.value&&(Date.parse(to.value+"T00:00:00Z")-Date.parse(from.value+"T00:00:00Z"))/86400000>29){showNote(status,"Test reports are limited to 30 days.","error");return;}
+        if(mode.value==="individual"&&!student.value){showNote(status,"Choose a class or teacher, then select a student from the filtered test-session list.","error");return;}
+        if(mode.value==="individual"&&!className.value&&!(teacherFilter&&teacherFilter.value)){showNote(status,"Choose a class or teacher first.","error");return;}
         let selectedClasses=ownerView&&mode.value==="class"?classInputs.filter(input=>input.checked).map(input=>input.value):[className.value];
-        if(ownerView&&mode.value==="class")selectedClasses=selectedClasses.filter(name=>!parentChoices.some(parent=>parent!==name&&name.startsWith(parent+" ·")));
+        if(ownerView&&mode.value==="class")selectedClasses=selectedClasses.filter(name=>!parentChoices.some(parent=>parent!==name&&selectedClasses.includes(parent)&&belongsToClass(name,parent)));
         if(mode.value==="class"&&!selectedClasses.length){showNote(status,"Select at least one class for the whole-class report.","error");return;}
+        if(mode.value==="class"&&!ownerView&&!className.value){showNote(status,"Choose a class for the whole-class report.","error");return;}
         const token=++requestId;tools.querySelector("button")?.setAttribute("disabled","");results.replaceChildren();showNote(status,"Loading test results…");
         try{
-          const loadClass=async selectedClass=>{const params=new URLSearchParams(allTime.querySelector("input").checked?{allTime:"1"}:{from:from.value,to:to.value});if(mode.value==="class")params.set("className",selectedClass);else params.set("studentId",student.value);if(subject.value)params.set("subjectId",subject.value);return {className:selectedClass,data:await request("/tests/report?"+params)};};
+          const loadClass=async selectedClass=>{
+            const params=new URLSearchParams(from.value?{from:from.value,to:to.value}:{});
+            if(mode.value==="class")params.set("className",selectedClass);
+            else {params.set("studentId",student.value);if(className.value)params.set("className",className.value);if(teacherFilter?.value)params.set("teacherId",teacherFilter.value);}
+            if(subject.value)params.set("subjectId",subject.value);
+            return {className:selectedClass,data:await request("/tests/report?"+params)};
+          };
           const reports=mode.value==="class"?await Promise.all(selectedClasses.map(loadClass)):[await loadClass("")];if(token!==requestId)return;
-          const data=reports[0]?.data||{rows:[],tests:[],subjects:[]};
-          const totalRows=reports.reduce((sum,report)=>sum+(report.data.rows||[]).length,0);
-          if(totalRows>10000)throw new Error("This combined report exceeds 10,000 marks. Select fewer classes, a shorter date range, or one subject.");
+          const data=reports[0]?.data||{rows:[],tests:[],subjects:[]},totalRows=reports.reduce((sum,report)=>sum+(report.data.rows||[]).length,0);
+          if(totalRows>10000)throw new Error("This combined report exceeds 10,000 rows. Select fewer classes, a shorter date range, or one subject.");
           const selected=subject.value;subject.replaceChildren(...[["","All subjects"],...(data.subjects||[]).map(item=>[item.id,item.name+(!item.active?" · inactive":"")])].map(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;option.selected=value===selected;return option;}));
-          const effectiveFrom=allTime.querySelector("input").checked?"2000-01-01":from.value,effectiveTo=allTime.querySelector("input").checked?today():to.value;
-          const pages=reports.flatMap(report=>buildAcademicReportPages(report.data,{mode:mode.value,studentId:student.value,className:mode.value==="class"?report.className:className.value,subjectName:subject.selectedOptions[0]?.textContent||"All subjects",from:effectiveFrom,to:effectiveTo}));
-          results.className="report-preview-list";results.replaceChildren(...pages);tools.querySelector("button")?.toggleAttribute("disabled",!pages.length);
+          const effectiveFrom=from.value||offset(today(),-29),effectiveTo=to.value||today();
+          const pages=reports.flatMap(report=>buildAcademicReportPages(report.data,{mode:mode.value,studentId:student.value,className:mode.value==="class"?report.className:(className.value||report.data.rows?.[0]?.className||""),subjectName:subject.selectedOptions[0]?.textContent||"All subjects",from:effectiveFrom,to:effectiveTo}));
+          results.className="report-preview-list";results.replaceChildren(...pages);tools.querySelectorAll("button").forEach((item,index)=>{if(index<2)item.toggleAttribute("disabled",!pages.length);});
           const dateCount=new Set(reports.flatMap(report=>(report.data.tests||[]).map(item=>item.date))).size;
-          showNote(status,pages.length?`${totalRows} mark records · ${reports.reduce((sum,report)=>sum+(report.data.tests||[]).length,0)} tests across ${dateCount} dates · ${mode.value==="class"?selectedClasses.length+" classes":"1 student"}.`:"No marks match these filters.",pages.length?"success":"");
+          const countMessage=totalRows+" submitted-list student rows · "+reports.reduce((sum,report)=>sum+(report.data.tests||[]).length,0)+" tests across "+dateCount+" dates · "+(mode.value==="class"?selectedClasses.length+" classes":"1 student")+".";
+          showNote(status,pages.length?countMessage:"No submitted test lists match these filters.",pages.length?"success":"");
         }catch(error){if(token===requestId)showNote(status,error.message,"error");}
       }
-      form.addEventListener("submit",load);from.addEventListener("change",()=>form.requestSubmit());to.addEventListener("change",()=>form.requestSubmit());subject.addEventListener("change",()=>form.requestSubmit());void load();
+      form.addEventListener("submit",load);from.addEventListener("change",()=>{if(Boolean(from.value)===Boolean(to.value))form.requestSubmit();});to.addEventListener("change",()=>{if(Boolean(from.value)===Boolean(to.value))form.requestSubmit();});subject.addEventListener("change",()=>form.requestSubmit());
+      if(mode.value==="class")void load();else showNote(status,"Choose a class or teacher, then select a student to create a report.");
     }
 
-    const academicReportExportStyle=`*{box-sizing:border-box}body{margin:0;background:#fff;font-family:Arial,sans-serif;color:#172840}.academic-report-sheet{position:relative;isolation:isolate;overflow:visible;width:820px;min-height:780px;padding:34px 38px 40px;background:#fff;color:#172840}.academic-report-sheet:before{content:'Secure Future Academy (03095219898)';position:absolute;z-index:0;left:0;top:48%;width:100%;text-align:center;color:#153b8324;font-weight:850;font-size:42px;letter-spacing:.045em;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}.academic-report-head,.academic-report-title,.academic-report-meta,.academic-report-date-list,.academic-report-summary{position:relative;z-index:1}.academic-report-head{display:grid;justify-items:center;gap:8px;text-align:center;border-bottom:3px solid #c79b26;padding-bottom:18px;margin-bottom:16px;position:relative}.academic-report-head img{width:98px;height:98px;object-fit:cover;border-radius:50%;border:3px solid #c79b26}.academic-report-head h1{font-size:25px;color:#153b83;margin:0}.academic-report-head p{font-size:14px;color:#586b7f;margin:5px 0 0}.academic-report-title{text-align:center;margin:18px 0 12px;font-size:20px}.academic-report-meta{display:flex;gap:8px 22px;flex-wrap:wrap;padding:10px 12px;background:#f5f8fc;border:1px solid #d6dfeb;margin-bottom:14px}.academic-report-table{width:100%;border-collapse:collapse;white-space:normal;font-size:11px}.academic-report-table th,.academic-report-table td{border:1px solid #cbd5e1;padding:7px 8px;text-align:left;overflow-wrap:anywhere}.academic-report-table th{background:#e8effb;color:#153b83}.academic-report-table tbody tr:nth-child(even){background:#f8fafc}.academic-report-note{position:relative;z-index:1;font-size:11px;color:#586b7f;margin-top:12px}.academic-report-date-section{position:relative;z-index:1;margin:18px 0;break-inside:avoid;page-break-inside:avoid}.academic-report-date-section h3{margin:0 0 8px;padding:8px 10px;border-left:4px solid #c79b26;background:#f3f7fc;color:#153b83;font-size:15px}.academic-report-footer{position:relative;z-index:1;margin-top:28px;border-top:1px solid #cbd5e1;padding-top:10px;font-size:11px;color:#586b7f}`;
+    const academicReportExportStyle=`*{box-sizing:border-box}body{margin:0;background:#fff;font-family:Arial,sans-serif;color:#172840}.academic-report-sheet{position:relative;isolation:isolate;overflow:visible;width:820px;min-height:780px;padding:34px 38px 40px;background:#fff;color:#172840}.academic-report-sheet:before{content:'Secure Future Academy (03095219898)';position:absolute;z-index:3;left:0;top:48%;width:100%;text-align:center;color:#153b8324;font-weight:850;font-size:42px;letter-spacing:.045em;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}.academic-report-head,.academic-report-title,.academic-report-meta,.academic-report-date-list,.academic-report-summary{position:relative;z-index:1}.academic-report-head{display:grid;justify-items:center;gap:8px;text-align:center;border-bottom:3px solid #c79b26;padding-bottom:18px;margin-bottom:16px;position:relative}.academic-report-head img{width:98px;height:98px;object-fit:cover;border-radius:50%;border:3px solid #c79b26}.academic-report-head h1{font-size:25px;color:#153b83;margin:0}.academic-report-head p{font-size:14px;color:#586b7f;margin:5px 0 0}.academic-report-title{text-align:center;margin:18px 0 12px;font-size:20px}.academic-report-meta{display:flex;gap:8px 22px;flex-wrap:wrap;padding:10px 12px;background:#f5f8fc;border:1px solid #d6dfeb;margin-bottom:14px}.academic-report-table{width:100%;border-collapse:collapse;white-space:normal;font-size:11px}.academic-report-table th,.academic-report-table td{border:1px solid #cbd5e1;padding:7px 8px;text-align:left;overflow-wrap:anywhere}.academic-report-table th{background:#e8effb;color:#153b83}.academic-report-table tbody tr:nth-child(even){background:#f8fafc}.academic-report-note{position:relative;z-index:1;font-size:11px;color:#586b7f;margin-top:12px}.academic-report-date-section{position:relative;z-index:1;margin:18px 0;break-inside:avoid;page-break-inside:avoid}.academic-report-date-section h3{margin:0 0 8px;padding:8px 10px;border-left:4px solid #c79b26;background:#f3f7fc;color:#153b83;font-size:15px}.academic-report-footer{position:relative;z-index:1;margin-top:28px;border-top:1px solid #cbd5e1;padding-top:10px;font-size:11px;color:#586b7f}`;
     const academicReportExportExtras=".academic-report-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 4px;position:relative;z-index:1}.academic-report-stat{background:#23272d;color:#fff;border-radius:6px;padding:10px 8px;text-align:center;display:grid;gap:3px;min-height:70px;align-content:center}.academic-report-stat span{font-size:10px;color:#cbd5e1;text-transform:uppercase;font-weight:700;line-height:1.25}.academic-report-stat strong{font-size:20px;line-height:1.2}.academic-report-stat.pass strong{color:#4ade80}.academic-report-stat.poor strong{color:#fb923c}.academic-report-stat.absent strong{color:#f87171}.academic-report-date-entries{display:grid;gap:4px}.academic-report-date-entries>div{font-size:10px;line-height:1.3;overflow-wrap:anywhere}";
 
     function buildAcademicReportPages(data,filters){
@@ -1572,37 +1578,45 @@
         if(filters.mode==="individual"){
           const dates=[...new Set(group.rows.map(row=>row.date))].sort((a,b)=>b.localeCompare(a));
           for(const date of dates){const dateRows=group.rows.filter(row=>row.date===date).sort((a,b)=>a.subjectName.localeCompare(b.subjectName));const columns=["Subject","Obtained","Total","Percentage","Result"];
-            const table=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},...columns.map(label=>make("th",{},label)))),make("tbody",{},...dateRows.map(row=>make("tr",{},make("td",{},row.subjectName),make("td",{},row.absent?"Absent":String(row.obtained)),make("td",{},row.absent?"—":String(row.totalMarks)),make("td",{},row.absent?"—":(row.obtained/row.totalMarks*100).toFixed(2)+"%"),make("td",{},row.absent?"Absent":row.obtained/row.totalMarks*100>=Number(data.passPercent||50)?"Passed":"Below threshold")))));
+            const table=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},...columns.map(label=>make("th",{},label)))),make("tbody",{},...dateRows.map(row=>make("tr",{},make("td",{},row.subjectName),make("td",{},row.absent?"Absent":row.status==="blank"?"Not entered":String(row.obtained)),make("td",{},row.absent||row.status==="blank"?"—":String(row.totalMarks)),make("td",{},row.absent||row.status==="blank"?"—":(row.obtained/row.totalMarks*100).toFixed(2)+"%"),make("td",{},row.absent?"Missed":row.status==="blank"?"Not entered":row.obtained/row.totalMarks*100>=Number(data.passPercent||50)?"Passed":"Below threshold")))));
             body.append(make("section",{class:"academic-report-date-section"},make("h3",{},reportDate(date)),table));}
         }else if(filters.mode==="class-summary"){
           const dates=[...new Set(classReportSummaries.map(item=>item.date))].sort((a,b)=>b.localeCompare(a));
-          for(const date of dates){const dateRows=classReportSummaries.filter(item=>item.date===date).sort((a,b)=>a.subjectName.localeCompare(b.subjectName));const dayAttendance=(data.classAttendanceSummary||[]).find(item=>item.date===date)||{absent:0,leave:0,present:0};
+          for(const date of dates){const dateRows=classReportSummaries.filter(item=>item.date===date).sort((a,b)=>a.subjectName.localeCompare(b.subjectName));
             const table=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},... ["Subject","Students represented","Average","Passed","Below threshold","Absent tests"].map(label=>make("th",{},label)))),make("tbody",{},...dateRows.map(item=>make("tr",{},make("td",{},item.subjectName),make("td",{},String(item.participants)),make("td",{},item.averagePercent===null?"—":item.averagePercent+"%"),make("td",{},String(item.passed)),make("td",{},String(item.belowThreshold)),make("td",{},String(item.absent))))));
-            body.append(make("section",{class:"academic-report-date-section"},make("h3",{},reportDate(date)),table,make("p",{class:"academic-report-note"},"Class attendance totals: "+dayAttendance.present+" present · "+dayAttendance.absent+" absent · "+dayAttendance.leave+" on leave.")));}
+            body.append(make("section",{class:"academic-report-date-section"},make("h3",{},reportDate(date)),table));}
         }else{
           const dates=[...new Set(tests.filter(test=>test.className===filters.className).map(test=>test.date))].sort((a,b)=>b.localeCompare(a));
           const attendance=new Map((data.attendance||[]).map(item=>[item.studentId+"/"+item.date,item.status]));
           for(const date of dates){const dayTests=tests.filter(test=>test.className===filters.className&&test.date===date).sort((a,b)=>a.subjectName.localeCompare(b.subjectName));
             const hasSections=group.students.some(item=>item.sectionName&&item.sectionName!==item.className);
-            const table=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},make("th",{},"Student"),...(hasSections?[make("th",{},"Section")]:[]),make("th",{},"Attendance"),make("th",{},"Test results"))),make("tbody",{},...group.students.map(item=>{
-              const marks=dayTests.map(test=>{const row=group.rows.find(entry=>entry.studentId===item.id&&entry.testId===test.id);return test.subjectName+": "+(row?(row.absent?"Absent":row.obtained+" / "+row.totalMarks):attendance.get(item.id+"/"+date)==="Absent"?"Absent":attendance.get(item.id+"/"+date)==="Leave"?"Leave":"No entry");});
-              return make("tr",{},
-                make("td",{},item.name),...(hasSections?[make("td",{},item.sectionName||"—")]:[]),
-                make("td",{},attendance.get(item.id+"/"+date)||"Not recorded"),
-                make("td",{},make("div",{class:"academic-report-date-entries"},marks.map(entry=>make("div",{},entry))))
-              );
+            const table=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},make("th",{},"Student"),...(hasSections?[make("th",{},"Section")]:[]),make("th",{},"Test results"))),make("tbody",{},...group.students.map(item=>{
+              const marks=dayTests.map(test=>{const row=group.rows.find(entry=>entry.studentId===item.id&&entry.testId===test.id);return test.subjectName+": "+(row?(row.absent?"Absent":row.status==="blank"?"Not entered":row.obtained+" / "+row.totalMarks):"Not enrolled");});
+              return make("tr",{},make("td",{},item.name),...(hasSections?[make("td",{},item.sectionName||"—")]:[]),
+                make("td",{},make("div",{class:"academic-report-date-entries"},marks.map(entry=>make("div",{},entry)))));
             })));
             body.append(make("section",{class:"academic-report-date-section"},make("h3",{},reportDate(date)),table));}
         }
         const footer=make("footer",{class:"academic-report-footer"},academyInfo.address+" · ",make("a",{href:"https://wa.me/923095219898",target:"_blank",rel:"noopener"},academyInfo.phone));
         const summary=group.student?make("div",{class:"academic-report-summary"},[
-          ["Total tests",group.rows.length,""],["Passed tests",group.rows.filter(row=>!row.absent&&row.totalMarks>0&&row.obtained/row.totalMarks*100>=Number(data.passPercent||50)).length,"pass"],
-          ["Below threshold",group.rows.filter(row=>!row.absent&&row.totalMarks>0&&row.obtained/row.totalMarks*100<Number(data.passPercent||50)).length,"poor"],
-          ["Absent tests",group.rows.filter(row=>row.absent).length,"absent"]
+          ["Total tests",group.rows.length,""],["Passed tests",group.rows.filter(row=>!row.absent&&row.obtained!==null&&row.totalMarks>0&&row.obtained/row.totalMarks*100>=Number(data.passPercent||50)).length,"pass"],
+          ["Below threshold",group.rows.filter(row=>!row.absent&&row.obtained!==null&&row.totalMarks>0&&row.obtained/row.totalMarks*100<Number(data.passPercent||50)).length,"poor"],
+          ["Missed tests",group.rows.filter(row=>row.absent).length,"absent"]
         ].map(([label,value,css])=>make("div",{class:"academic-report-stat "+css},make("span",{},label),make("strong",{},value)))):null;
         sheet.append(head,heading,meta,body,summary,make("p",{class:"academic-report-note"},filters.mode==="class-summary"?"Classmate names and individual marks are private. Figures are shown only when at least five students have recorded results for a test. Passed tests meet the academy threshold set by the owner: "+Number(data.passPercent||50)+"%.":"Passed tests meet the academy threshold set by the owner: "+Number(data.passPercent||50)+"%. Absent tests are not counted as below-threshold marks."),footer);
         return sheet;
       })()];
+    }
+
+    async function downloadReportSheetPng(sourceSheet,filename,logoSrc=""){
+      const sheet=sourceSheet.cloneNode(true),image=sheet.querySelector(".academic-report-head img");if(image&&logoSrc)image.src=logoSrc;
+      const width=820,height=Math.max(1120,Math.ceil(sourceSheet.scrollHeight));
+      const xhtml=`<div xmlns="http://www.w3.org/1999/xhtml"><style>${academicReportExportStyle}${academicReportExportExtras}</style>${sheet.outerHTML}</div>`;
+      const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width*2}" height="${height*2}" viewBox="0 0 ${width} ${height}"><foreignObject width="${width}" height="${height}">${xhtml}</foreignObject></svg>`;
+      const url="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
+      await new Promise((resolve,reject)=>{
+        const img=new Image();img.onload=()=>{try{const canvas=document.createElement("canvas");canvas.width=width*2;canvas.height=height*2;canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);canvas.toBlob(blob=>{if(!blob){reject(new Error("PNG export failed."));return;}const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1500);resolve();},"image/png");}catch(error){reject(error);}};img.onerror=()=>reject(new Error("This browser could not render the report image."));img.src=url;
+      });
     }
 
     async function exportAcademicReport(format){
@@ -1612,53 +1626,43 @@
         const root=make("div",{id:"print-root"});root.append(...sheets.map(sheet=>sheet.cloneNode(true)));document.body.append(root);
         const cleanup=()=>root.remove();window.addEventListener("afterprint",cleanup,{once:true});window.print();return;
       }
-      const logoSrc=document.querySelector(".brand img")?.src||"";
-      for(let index=0;index<sheets.length;index++){
-        const sheet=sheets[index].cloneNode(true);const image=sheet.querySelector(".academic-report-head img");if(image)image.src=logoSrc;
-        const watermark=sheet.querySelector(".academic-report-watermark");if(watermark)watermark.src=logoSrc;
-        const width=820,height=Math.max(1120,Math.ceil(sheets[index].scrollHeight));
-        const xhtml=`<div xmlns="http://www.w3.org/1999/xhtml"><style>${academicReportExportStyle}${academicReportExportExtras}</style>${sheet.outerHTML}</div>`;
-        const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width*2}" height="${height*2}" viewBox="0 0 ${width} ${height}"><foreignObject width="${width}" height="${height}">${xhtml}</foreignObject></svg>`;
-        const url="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
-        await new Promise((resolve,reject)=>{
-          const img=new Image();img.onload=()=>{try{const canvas=document.createElement("canvas");canvas.width=width*2;canvas.height=height*2;canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);canvas.toBlob(blob=>{if(!blob){reject(new Error("PNG export failed."));return;}const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download="secure-future-academy-test-report-page-"+(index+1)+".png";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1500);resolve();},"image/png");}catch(error){reject(error);}};img.onerror=()=>reject(new Error("This browser could not render the report image."));img.src=url;
-        });
-      }
+      for(let index=0;index<sheets.length;index++)await downloadReportSheetPng(sheets[index],"secure-future-academy-test-report-page-"+(index+1)+".png",document.querySelector(".brand img")?.src||"");
     }
 
     async function renderStudentResults(){
       const end=today(),start=offset(end,-29);
-      const from=textInput("from",start,{type:"date",max:end,required:true});
-      const to=textInput("to",end,{type:"date",max:end,required:true});
-      const allTime=tickbox("All-time report","allTime",false,"Include all available test dates.");
+      const from=textInput("from","",{type:"date",max:end});
+      const to=textInput("to","",{type:"date",max:end});
       const subject=dropdown("subjectId",[["","All subjects"]]);
       const reportType=dropdown("reportType",[["individual","My student performance report"],...(state.policies?.student_class_results?[["class-summary","Anonymous whole-class report"]]:[])]);
       const studentRecord=state.roster.students.find(item=>item.id===state.user.studentId),studentClass=studentRecord?.class_name||"";
-      const form=make("form",{class:"toolbar card"},field("Report",reportType),field("From",from),field("To",to),field("Subject",subject),make("div",{class:"field"},allTime),make("button",{type:"submit",class:"button primary"},"Apply filters"));
-      const status=note(),metrics=make("div",{class:"metrics"}),tools=make("div",{class:"report-tools"},button("Download my student report PDF","",()=>exportAcademicReport("pdf"),{disabled:true}));
+      const form=make("form",{class:"toolbar card"},field("Report",reportType),field("From",from),field("To",to),field("Subject",subject),make("button",{type:"submit",class:"button primary"},"Apply filters"));
+      const status=note(),metrics=make("div",{class:"metrics"}),tools=make("div",{class:"report-tools"},button("Download my student report PDF","",()=>exportAcademicReport("pdf"),{disabled:true}),button("Download my student report PNG","",()=>exportAcademicReport("png"),{disabled:true}));
       const results=make("div",{class:"stack"});
-      main.replaceChildren(header("My test results","Download your date-filtered or all-time student performance report. Passed tests meet the owner-set academy threshold."),form,status,metrics,tools,results);
+      main.replaceChildren(header("My test results","Download a student performance report for a date range of up to 30 days. With no dates selected, the latest 30 days are shown."),form,status,metrics,tools,results);
       let requestId=0;
-      const updateRange=()=>{from.disabled=to.disabled=allTime.querySelector("input").checked;};updateRange();allTime.querySelector("input").addEventListener("change",()=>{updateRange();form.requestSubmit()});reportType.addEventListener("change",()=>form.requestSubmit());
+      reportType.addEventListener("change",()=>form.requestSubmit());from.addEventListener("change",()=>{if(Boolean(from.value)===Boolean(to.value))form.requestSubmit();});to.addEventListener("change",()=>{if(Boolean(from.value)===Boolean(to.value))form.requestSubmit();});subject.addEventListener("change",()=>form.requestSubmit());
       async function load(event){
         event?.preventDefault();
-        if(!allTime.querySelector("input").checked&&from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
+        if(Boolean(from.value)!==Boolean(to.value)){showNote(status,"Choose both start and end dates, or leave both empty for the latest 30 days.","error");return;}
+        if(from.value&&from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
+        if(from.value&&(Date.parse(to.value+"T00:00:00Z")-Date.parse(from.value+"T00:00:00Z"))/86400000>29){showNote(status,"Test reports are limited to 30 days.","error");return;}
         if(reportType.value==="class-summary"&&!studentClass){showNote(status,"Your class is not available for a class report. Contact the owner.","error");return;}
         const token=++requestId;showNote(status,"Loading your test results…");
         tools.querySelectorAll("button").forEach(item=>item.disabled=true);
         try{
-          const params=new URLSearchParams(allTime.querySelector("input").checked?{allTime:"1"}:{from:from.value,to:to.value});if(subject.value)params.set("subjectId",subject.value);
+          const params=new URLSearchParams(from.value?{from:from.value,to:to.value}:{});if(subject.value)params.set("subjectId",subject.value);
           if(reportType.value==="class-summary"){params.set("reportMode","class");params.set("className",studentClass);}
           const data=await request("/tests/report?"+params);if(token!==requestId)return;
           const selected=subject.value;
           subject.replaceChildren(...[["","All subjects"],...(data.subjects||[]).map(item=>[item.id,item.name])].map(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;option.selected=value===selected;return option;}));
-          const rows=data.rows||[],passPercent=Number(data.passPercent||50),absent=rows.filter(row=>row.absent).length,passed=rows.filter(row=>!row.absent&&row.totalMarks>0&&row.obtained/row.totalMarks*100>=passPercent).length,poor=rows.length-passed-absent;
+          const rows=data.rows||[],passPercent=Number(data.passPercent||50),absent=rows.filter(row=>row.absent).length,passed=rows.filter(row=>!row.absent&&row.obtained!==null&&row.totalMarks>0&&row.obtained/row.totalMarks*100>=passPercent).length,poor=rows.filter(row=>!row.absent&&row.obtained!==null&&row.totalMarks>0&&row.obtained/row.totalMarks*100<passPercent).length;
           const classMode=reportType.value==="class-summary",classRows=data.classReportSummaries||[];
-          const values=classMode?[["Class tests shown",classRows.length],["Dates shown",new Set(classRows.map(row=>row.date)).size],["Minimum group size","5 students"],["Pass threshold",passPercent+"%"]]:[["Total tests",rows.length],["Passed tests",passed],["Poor tests",poor],["Absent / missed",absent],["Pass threshold",passPercent+"%"]];
+          const values=classMode?[["Class tests shown",classRows.length],["Dates shown",new Set(classRows.map(row=>row.date)).size],["Minimum group size","5 students"],["Pass threshold",passPercent+"%"]]:[["Total tests",rows.length],["Passed tests",passed],["Poor tests",poor],["Missed tests",absent],["Pass threshold",passPercent+"%"]];
           const summary=data.classSummary;
           const classMetrics=summary?[["Class average",summary.averagePercent===null?"—":summary.averagePercent+"%"],["Class pass rate",summary.passRate===null?"—":summary.passRate+"%"],["Students represented",summary.participants],["Class test records",summary.testRecords]]:[];
           metrics.replaceChildren(...[...values,...classMetrics].map(([label,value])=>make("div",{class:"metric"},make("strong",{},value),make("span",{},label))));
-          const pages=buildAcademicReportPages(data,{mode:classMode?"class-summary":"individual",studentId:state.user.studentId,className:studentClass,subjectName:subject.selectedOptions[0]?.textContent||"All subjects",from:allTime.querySelector("input").checked?"2000-01-01":from.value,to:allTime.querySelector("input").checked?today():to.value});
+          const pages=buildAcademicReportPages(data,{mode:classMode?"class-summary":"individual",studentId:state.user.studentId,className:studentClass,subjectName:subject.selectedOptions[0]?.textContent||"All subjects",from:from.value||offset(today(),-29),to:to.value||today()});
           results.className="report-preview-list";results.replaceChildren(...pages);tools.querySelectorAll("button").forEach(item=>item.disabled=!pages.length);
           const reportCount=classMode?classRows.length:rows.length;
           showNote(status,reportCount?(classMode?`${reportCount} anonymous class test summaries. Classmates’ names and individual marks are hidden.`:`${rows.length} test result${rows.length===1?"":"s"}. A test is passed at ${passPercent}% or above; anything below is counted as below threshold.`):"No test results match these filters.",reportCount?"success":"");
@@ -1675,6 +1679,7 @@
       const teacher=dropdown("reviewTeacher",teacherView?[[String(state.user.teacherId||""),ownTeacher?.name||state.user.name]]:[["","All teachers"],...teachersFor(true).map(item=>[item.id,item.name+(item.active?"":" (inactive)")])],teacherView?String(state.user.teacherId||""):"");
       if(teacherView)teacher.disabled=true;
       const subjectFilter=dropdown("reviewSubject",[["","All subjects"]]);
+      const showMissingLists=tickbox("Show no-list tables","showMissingLists",false,"Include subjects with no list submitted or no list submitted by the selected teacher.");
       const studentFilter=textInput("reviewStudent","",{type:"search",placeholder:"Find a student",autocomplete:"off"});
       const assignedClassSet=new Set(state.roster.students.filter(student=>student.active&&student.teacher_id===state.user.teacherId).map(student=>String(student.class_name).toLocaleLowerCase()));
       const classes=(state.roster.testClasses||[]).filter(name=>!teacherView||assignedClassSet.has(String(name).toLocaleLowerCase())),allClasses=tickbox(teacherView?"All my test-session classes":"All test-session classes","allClasses",true);
@@ -1687,7 +1692,7 @@
         allClasses,...classInputs.map(item=>item.label));
       allClasses.querySelector("input").addEventListener("change",()=>{for(const item of classInputs)item.input.checked=allClasses.querySelector("input").checked;void load();});
       for(const item of classInputs)item.input.addEventListener("change",()=>{allClasses.querySelector("input").checked=classInputs.every(choice=>choice.input.checked);});
-      const form=make("form",{class:"toolbar card test-review-filters"},field("Test date",date),field(teacherView?"Your lists":"Teacher",teacher),field("Subject",subjectFilter),field("Student",studentFilter),classFilter,
+      const form=make("form",{class:"toolbar card test-review-filters"},field("Test date",date),field(teacherView?"Your lists":"Teacher",teacher),field("Subject",subjectFilter),showMissingLists,field("Student",studentFilter),classFilter,
         button("Apply filters","primary",()=>void load()),button("Show today","",()=>{date.value=today();teacher.value="";allClasses.querySelector("input").checked=true;for(const item of classInputs)item.input.checked=true;void load();}));
       const results=make("div",{class:"stack"}),csvButton=button("Download filtered CSV","",downloadFilteredCsv,{disabled:true}),pdfButton=button("Print / Save class PDF","",printFilteredReport,{disabled:true});
       const exportActions=make("div",{class:"actions end"},csvButton,pdfButton);
@@ -1747,7 +1752,7 @@
                 entry.status==="blank"?"No mark entered":actorName(entry.enteredBy),entry.status==="blank"?"Blank in this list":displayTimestamp(entry.enteredAt)
               ]),"No student matches this filter."));
           });
-          const missing=available.filter(item=>!item.selectedTeacherHasList&&(!subjectFilter.value||item.subjectId===subjectFilter.value)&&item.students.some(student=>studentMatches(student.name)));
+          const missing=showMissingLists.querySelector("input").checked?available.filter(item=>!item.selectedTeacherHasList&&(!subjectFilter.value||item.subjectId===subjectFilter.value)&&item.students.some(student=>studentMatches(student.name))):[];
           for(const item of missing){
             const roster=item.students.filter(student=>studentMatches(student.name));
             const savedByOther=item.hasSavedTest;
@@ -1773,6 +1778,7 @@
           tests.get(record.testId).entries.push(record);
         }
         for(const item of model.availableLists||[]){
+          if(!item.hasSavedTest&&!showMissingLists.querySelector("input").checked)continue;
           if(!item.hasSavedTest){if(!byClass.has(item.className))byClass.set(item.className,new Map());const tests=byClass.get(item.className),key="missing:"+item.subjectId;
             if(!tests.has(key))tests.set(key,{date:date.value,className:item.className,subjectId:item.subjectId,subjectName:item.subjectName,totalMarks:null,entries:[],available:item,notSubmitted:true});}
           else if(!byClass.get(item.className)?.has(item.testId)&&!byClass.get(item.className)?.has(String(item.testId))){
@@ -1836,6 +1842,7 @@
       form.addEventListener("submit",event=>{event.preventDefault();void load();});
       teacher.addEventListener("change",()=>void load());date.addEventListener("change",()=>void load());
       subjectFilter.addEventListener("change",()=>{page=1;renderResults();});
+      showMissingLists.querySelector("input").addEventListener("change",()=>{page=1;renderResults();});
       studentFilter.addEventListener("input",()=>{page=1;renderResults();});
       for(const item of classInputs)item.input.addEventListener("change",()=>void load());
       main.insertBefore(exportActions,results);
@@ -1850,7 +1857,7 @@
       const subjectId = dropdown("subjectId", [["","Loading subjects…"]], "");
       const total = textInput("totalMarks", "100", {type:"number", min:"0.01", max:"100000", step:"any", required:true});
       const roster = make("div", {class:"stack"});
-      const dailySummary=make("section",{class:"card stack"});
+      const dailySummary=make("section",{class:"card stack"},make("p",{class:"muted"},"Choose a date and load the saved marks for that day."));
       const correctionRequests=isOwner()?make("section",{class:"card stack"},make("h2",{},"Teacher correction requests")):null;
       const correctionHistory=state.user?.role==="teacher"?make("section",{class:"card stack"},make("h2",{},"My correction requests")):null;
       const audit = make("div", {class:"stack"});
@@ -1859,7 +1866,7 @@
       correctionNoteField.hidden=true;
       const completeness=make("p",{class:"status",role:"status","aria-live":"polite"});
       const save = make("button", {type:"submit", class:"button primary"}, "Save test marks");
-      let model = {subjects:[],students:[],marks:{},audit:[],dailyMarks:[]};
+      let model = {subjects:[],students:[],marks:{},audit:[],dailyMarks:[]},submittedDailyMarks=[];
       let auditRows=[],auditOffset=0,auditHasMore=false;
       let dailyPage=1;
       const historyActions=isOwner()?make("div",{class:"actions"},button("Download loaded history CSV","",()=>downloadCsv("SFA-test-mark-history.csv",
@@ -1870,8 +1877,13 @@
         model.students.map(student=>{const absent=Boolean(model.absences?.[student.id]);const mark=model.marks?.[student.id];return ["Secure Future Academy",date.value,className.value,subjectId.selectedOptions[0]?.textContent,total.value,student.name,absent?"":mark??"",absent?"":mark==null?"":(Number(mark)/Number(total.value)*100).toFixed(2)+"%",absent?"Absent":"Present"];})),{disabled:true}):null;
       const printButton=isOwner()?button("Print / Save PDF","",()=>printTestResults(model,{date:date.value,className:className.value,subject:subjectId.selectedOptions[0]?.textContent,total:total.value}),{disabled:true}):null;
       const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Maximum marks",total,"The highest score a student can receive for this subject and test. Obtained marks cannot exceed this number.")), correctionNoteField,roster,completeness, save);
-      main.replaceChildren(header("Test session marks", "Record and revise dated subject results. Only enrolled students in the selected class appear.",exportButton,printButton),
-        make("div", {class:"stack"}, status, ...(correctionRequests?[correctionRequests]:[]),...(correctionHistory?[correctionHistory]:[]),dailySummary, form, make("details", {class:"card"},make("summary",{},"Complete change history · loaded 10 rows at a time"),audit,historyActions)));
+      const submittedDate=textInput("submittedMarksDate",today(),{type:"date",max:today(),required:true});
+      const submittedForm=isOwner()?make("form",{class:"toolbar card"},field("Submitted marks date",submittedDate),make("button",{type:"submit",class:"button"},"Load submitted marks")):null;
+      const entryPanel=make("section",{class:"stack"},...(correctionRequests?[correctionRequests]:[]),...(correctionHistory?[correctionHistory]:[]),form,make("details",{class:"card"},make("summary",{},"Complete change history · loaded 10 rows at a time"),audit,historyActions));
+      const submittedPanel=isOwner()?make("section",{class:"stack",hidden:true},submittedForm,dailySummary):null;
+      const markTabs=isOwner()?make("div",{class:"actions"},button("Enter marks","primary",()=>showMarksTab("entry")),button("Submitted marks","",()=>showMarksTab("submitted"))):null;
+      main.replaceChildren(header("Test session marks",isOwner()?"Record dated results or review submitted lists for a selected date.":"Record dated results for your assigned test-session students.",exportButton,printButton),status,...(markTabs?[markTabs]:[]),entryPanel,...(submittedPanel?[submittedPanel]:[]));
+      function showMarksTab(tab){if(!isOwner()||!submittedPanel)return;const entry=tab==="entry";entryPanel.hidden=!entry;submittedPanel.hidden=entry;markTabs.querySelectorAll("button").forEach((item,index)=>item.classList.toggle("primary",index===(entry?0:1)));}
       let loadToken=0;
       let correctionRequestPage=1;
       function updateCompleteness(){
@@ -1911,15 +1923,15 @@
           auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Test marks",row.previousMarks??"New",row.newMarks,row.totalMarks]),"No test mark changes yet."));
         if(historyActions?.lastChild)historyActions.lastChild.disabled=!auditHasMore;
       }
-      function fillDailySummary(){
+      function fillDailySummary(day=submittedDate.value,dailyRows=model.dailyMarks||[]){
         const grouped=new Map();
-        for(const row of model.dailyMarks||[]){
+        for(const row of dailyRows){
           const key=row.className+"/"+row.studentId;
           if(!grouped.has(key))grouped.set(key,{studentId:row.studentId,name:row.studentName,className:row.className,entries:[]});
           grouped.get(key).entries.push(row);
         }
         const students=[...grouped.values()];
-        if(!students.length){dailySummary.replaceChildren(make("h2",{},"Submitted marks for "+displayDate(date.value)),make("p",{class:"muted"},"No test marks have been submitted for this date yet."));return;}
+        if(!students.length){dailySummary.replaceChildren(make("h2",{},"Submitted marks for "+displayDate(day)),make("p",{class:"muted"},"No test marks have been submitted for this date yet."));return;}
         const page=Math.min(dailyPage,Math.max(1,Math.ceil(students.length/10)));dailyPage=page;
         const cards=students.slice((page-1)*10,page*10).map(student=>make("article",{class:"daily-mark-card"},
           make("header",{},make("strong",{},student.name+" · "+student.className),make("span",{class:"subtext"},student.entries.length+" subject"+(student.entries.length===1?"":"s"))),
@@ -1927,12 +1939,20 @@
             make("strong",{},row.subjectName+" "+(row.absent?"Absent":row.obtained+"/"+row.totalMarks)),
             make("small",{},"Entered by "+(row.teacherName||row.editor))))),
           make("div",{class:"actions"},...student.entries.map(row=>button("Open "+row.subjectName,"small",async()=>{
-            className.value=row.className;subjectId.value=row.subjectId;total.value=String(row.totalMarks);await load();form.scrollIntoView({behavior:"smooth",block:"start"});
+            className.value=row.className;subjectId.value=row.subjectId;date.value=submittedDate.value;total.value=String(row.totalMarks);showMarksTab("entry");await load();form.scrollIntoView({behavior:"smooth",block:"start"});
           })) )));
-        dailySummary.replaceChildren(make("h2",{},"Submitted marks for "+displayDate(date.value)),
-          make("p",{class:"muted"},"Subject-by-subject results are grouped by student. Owners and helpers can review all entries; teachers see entries they entered and results for their assigned students."),
-          make("div",{class:"daily-mark-grid"},...cards),listPager(students.length,page,10,next=>{dailyPage=next;fillDailySummary();},"students"));
+        dailySummary.replaceChildren(make("h2",{},"Submitted marks for "+displayDate(day)),
+          make("p",{class:"muted"},"Subject-by-subject results are grouped by student. This owner view includes marks, absences, and blank entries from submitted lists."),
+          make("div",{class:"daily-mark-grid"},...cards),listPager(students.length,page,10,next=>{dailyPage=next;fillDailySummary(submittedDate.value,submittedDailyMarks);},"students"));
       }
+      async function loadSubmittedMarks(){
+        if(!submittedDate.value){showNote(status,"Choose a date to load submitted marks.","error");return;}
+        dailySummary.replaceChildren(make("p",{class:"muted"},"Loading submitted marks…"));
+        try{const query=new URLSearchParams({date:submittedDate.value});const data=await request("/tests?"+query);submittedDailyMarks=data.dailyMarks||[];dailyPage=1;fillDailySummary(submittedDate.value,submittedDailyMarks);}
+        catch(error){dailySummary.replaceChildren(make("p",{class:"status error"},error.message));}
+      }
+      if(submittedForm)submittedForm.addEventListener("submit",event=>{event.preventDefault();void loadSubmittedMarks();});
+      if(isOwner()){showMarksTab("entry");void loadSubmittedMarks();}
       async function loadCorrectionRequests(page=correctionRequestPage){
         if(!correctionRequests)return;
         correctionRequestPage=page;
@@ -1992,7 +2012,7 @@
           className.replaceChildren(...(model.classes||[]).map(name=>make("option",{value:name},name)));
           if((model.classes||[]).includes(selectedClass))className.value=selectedClass;
           else if(model.classes?.length){className.value=model.classes[0];await load();return;}
-          dailyPage=1;fillDailySummary();
+          dailyPage=1;
           auditRows=model.audit||[];auditOffset=model.auditOffset||0;auditHasMore=Boolean(model.auditHasMore);fillAudit();
           const currentSubject=subjectId.value;
           subjectId.replaceChildren(...[["","Select subject"],...(model.subjects||[]).map(item=>[item.id,item.name])]
@@ -2004,7 +2024,6 @@
           if(!model.subjects?.length){showNote(status,"No subjects are active. Ask the owner to add subjects in Owner controls.","error");return;}
           if(!date.value){
             roster.replaceChildren(make("div",{class:"card empty"},"Select a test date to load the student roster and existing entries."));
-            dailySummary.replaceChildren(make("h2",{},"Submitted marks"),make("p",{class:"muted"},"Choose a test date to review marks already saved for that day."));
             completeness.className="status";completeness.textContent="A test date is required before marks can be entered or saved.";
             save.disabled=true;if(exportButton)exportButton.disabled=true;if(printButton)printButton.disabled=true;
             correctionNoteField.hidden=true;correctionNote.required=false;
@@ -2566,20 +2585,20 @@
         const grade=String(profile.className||"").toLocaleLowerCase();
         const visibleFields=profile.fields.filter(item=>!item.fieldKey.startsWith("marks")||grade.includes("10")&&item.fieldKey==="marks9"||grade.includes("11")&&["marks9","marks10"].includes(item.fieldKey)||grade.includes("12")&&["marks9","marks10","marks11"].includes(item.fieldKey));
         const rows=visibleFields.map(item=>{
-          const control=["educationQualifications","teachingExperience"].includes(item.fieldKey)?make("textarea",{name:item.fieldKey,rows:"4",maxlength:"3000",placeholder:item.fieldKey==="educationQualifications"?"Institution · program/subject · completion year (one qualification per line)":"Academy or school · role · subjects · dates · reason for leaving (optional)",...(item.required?{required:true}:{})},profile.values[item.fieldKey]||""):
-            textInput(item.fieldKey,profile.values[item.fieldKey]||"",{type:item.fieldKey==="dateOfBirth"?"date":["phone","studentPhone","guardianPhone","emergencyContactPhone"].includes(item.fieldKey)?"tel":"text",maxlength:["educationQualifications","teachingExperience"].includes(item.fieldKey)?"3000":"240",required:item.required,autocomplete:"off"});
+          const control=textInput(item.fieldKey,profile.values[item.fieldKey]||"",profileInputOptions(item));
           return field(item.label,control,item.required?"Required":"Optional");
         });
         const fieldsByKey=keys=>rows.filter((_,index)=>keys.includes(visibleFields[index].fieldKey));
         const groups=state.user.role==="teacher"?[
-          make("section",{class:"profile-field-group"},make("h3",{},"Personal details"),...fieldsByKey(["fatherName","currentAddress","phone","cnic","emergencyContact"])),
-          make("section",{class:"profile-field-group"},make("h3",{},"Education and experience"),...fieldsByKey(["educationQualifications","teachingExperience"])),
+          make("section",{class:"profile-field-group"},make("h3",{},"Personal details"),...fieldsByKey(["fatherName","currentAddress","cnic"])),
+          make("section",{class:"profile-field-group"},make("h3",{},"Education"),...fieldsByKey(["educationInstitution","educationQualification","educationSubject","educationCompletionYear"])),
+          make("section",{class:"profile-field-group"},make("h3",{},"Teaching experience"),...fieldsByKey(["experienceSchool","experienceRole","experienceSubjects","experienceStartDate","experienceEndDate","experienceLeavingReason"])),
           make("section",{class:"profile-field-group"},make("h3",{},"Bank details"),...fieldsByKey(["bankName","bankAccountName","bankAccountNumber"]))
         ]:[
-          make("section",{class:"profile-field-group"},make("h3",{},"Student and family details"),...fieldsByKey(["dateOfBirth","fatherName","currentSchool","homeAddress","studentNumber","emergencyContactName","emergencyContactPhone","studentPhone","guardianName","guardianPhone"])),
+          make("section",{class:"profile-field-group"},make("h3",{},"Student admission details"),...fieldsByKey(["dateOfBirth","fatherName","currentSchool","homeAddress","studentNumber"])),
           ...(grade.includes("10")||grade.includes("11")||grade.includes("12")?[make("section",{class:"profile-field-group"},make("h3",{},"Previous examination marks"),make("p",{class:"muted"},"Enter the marks from completed school years."),...fieldsByKey(["marks9","marks10","marks11"]))]:[])
         ];
-        const form=make("form",{class:"card stack"},make("h2",{},"Contact and admission details"),make("p",{class:"muted"},profile.complete?"Changes are sent to the owner for review. Your official details change after approval.":"Complete the required details below to open your dashboard."),...groups,
+        const form=make("form",{class:"card stack"},make("h2",{},state.user.role==="teacher"?"Employment details":"Admission details"),make("p",{class:"muted"},profile.complete?"Changes are sent to the owner for review. Your official details change after approval.":"Complete the required details below to open your dashboard."),...groups,
           make("button",{type:"submit",class:"button primary",disabled:!profile.fields.length},profile.pending?"Update pending request":"Request owner review"));
         form.addEventListener("submit",async event=>{
           event.preventDefault();const values=Object.fromEntries(visibleFields.map(item=>[item.fieldKey,String(new FormData(form).get(item.fieldKey)||"")]));
@@ -2917,16 +2936,22 @@
         function updateManagedPeople(){const rows=managedRole.value==="teacher"?state.roster.teachers:state.roster.students;managedPerson.replaceChildren(...[["","Choose a person"],...byName(rows).map(item=>[item.id,item.name+(item.active===false?" · archived":"")])].map(([value,label])=>make("option",{value},label)));managedContent.replaceChildren();}
         async function loadManagedProfile(){if(!managedPerson.value){managedContent.replaceChildren();showNote(managedStatus,"Choose a person first.","error");return;}try{
           const role=managedRole.value,record=await request("/managed-profile?"+new URLSearchParams({role,profileId:managedPerson.value}));
-          const inputs=record.fields.map(item=>{const control=["educationQualifications","teachingExperience"].includes(item.fieldKey)?make("textarea",{name:item.fieldKey,rows:"3",maxlength:"3000",placeholder:item.label},record.values[item.fieldKey]||""):textInput(item.fieldKey,record.values[item.fieldKey]||"",{type:item.fieldKey==="dateOfBirth"?"date":["phone","studentPhone","guardianPhone","emergencyContactPhone"].includes(item.fieldKey)?"tel":"text",maxlength:item.fieldKey.startsWith("marks")?"40":["educationQualifications","teachingExperience"].includes(item.fieldKey)?"3000":"240"});
-            return make("div",{class:"toolbar"},field(item.label,control,item.required?"Required for dashboard access":"Optional"),button("Clear","danger small",async()=>{if(!window.confirm("Clear "+item.label+" for "+record.name+"? This will require the person to enter it again when required."))return;try{await request("/managed-profile","PUT",{action:"clear",role,profileId:record.id,fieldKey:item.fieldKey});await loadManagedProfile();}catch(error){showNote(managedStatus,error.message,"error");}}));});
-          const form=make("form",{class:"stack"},make("h3",{},record.name+(record.className?" · "+record.className:"")),make("p",{class:"muted"},record.missing.length?"Missing required details: "+record.missing.map(key=>record.fields.find(item=>item.fieldKey===key)?.label||key).join(", "):"Required details are complete."),...inputs,make("button",{type:"submit",class:"button primary"},"Save profile"));
+          const inputs=record.fields.map(item=>{const control=textInput(item.fieldKey,record.values[item.fieldKey]||"",profileInputOptions(item,true));
+            return {key:item.fieldKey,node:make("div",{class:"toolbar"},field(item.label,control,item.required?"Required for dashboard access":"Optional"),button("Clear","danger small",async()=>{if(!window.confirm("Clear "+item.label+" for "+record.name+"? This will require the person to enter it again when required."))return;try{await request("/managed-profile","PUT",{action:"clear",role,profileId:record.id,fieldKey:item.fieldKey});await loadManagedProfile();}catch(error){showNote(managedStatus,error.message,"error");}}))};});
+          const pick=keys=>inputs.filter(item=>keys.includes(item.key)).map(item=>item.node),groups=role==="teacher"?[
+            make("section",{class:"profile-field-group"},make("h3",{},"Employment details"),...pick(["legalName","currentAddress","fatherName","cnic"])),
+            make("section",{class:"profile-field-group"},make("h3",{},"Education"),...pick(["educationInstitution","educationQualification","educationSubject","educationCompletionYear"])),
+            make("section",{class:"profile-field-group"},make("h3",{},"Teaching experience"),...pick(["experienceSchool","experienceRole","experienceSubjects","experienceStartDate","experienceEndDate","experienceLeavingReason"])),
+            make("section",{class:"profile-field-group"},make("h3",{},"Bank details"),...pick(["bankName","bankAccountName","bankAccountNumber"]))
+          ]:[make("section",{class:"profile-field-group"},make("h3",{},"Student admission details"),...pick(["dateOfBirth","fatherName","currentSchool","homeAddress","studentNumber","marks9","marks10","marks11"]))];
+          const form=make("form",{class:"stack"},make("h3",{},record.name+(record.className?" · "+record.className:"")),make("p",{class:"muted"},record.missing.length?"Missing required details: "+record.missing.map(key=>record.fields.find(item=>item.fieldKey===key)?.label||key).join(", "):"Required details are complete."),...groups,make("button",{type:"submit",class:"button primary"},"Save profile"));
           form.addEventListener("submit",async event=>{event.preventDefault();const values=Object.fromEntries(record.fields.map(item=>[item.fieldKey,String(new FormData(form).get(item.fieldKey)||"")]));try{const result=await request("/managed-profile","PUT",{action:"save",role,profileId:record.id,values});showNote(managedStatus,result.missing.length?"Saved. Required fields still missing: "+result.missing.join(", "):"Profile saved.",result.missing.length?"":"success");await loadManagedProfile();}catch(error){showNote(managedStatus,error.message,"error");}});
           managedContent.replaceChildren(form);showNote(managedStatus,"");
         }catch(error){showNote(managedStatus,error.message,"error");}}
         managedRole.addEventListener("change",updateManagedPeople);managedPerson.addEventListener("change",()=>void loadManagedProfile());updateManagedPeople();
         const reviewCards=profileSettings.requests.map(item=>{
           const form=make("form",{class:"card stack"},make("h3",{},item.name+" · "+roles[item.role]),make("p",{class:"muted"},"Submitted "+displayTimestamp(item.submittedAt)),
-            ...item.fields.map(fieldInfo=>field(fieldInfo.label,textInput(fieldInfo.key,String(fieldInfo.value||""),{type:/phone/i.test(fieldInfo.label)?"tel":"text",maxlength:"100"}))),
+            ...item.fields.map(fieldInfo=>field(fieldInfo.label,textInput(fieldInfo.key,String(fieldInfo.value||""),profileInputOptions({fieldKey:fieldInfo.key},true)))),
             field("Owner note (optional)",make("textarea",{name:"note",rows:"2",maxlength:"300",placeholder:"Add a note for the person"})),
             make("div",{class:"actions"},make("button",{type:"submit",class:"button primary"},"Approve and save"),make("button",{type:"button",class:"button danger","data-decision":"reject"},"Reject request")));
           const review=async(decision)=>{const values=Object.fromEntries(item.fields.map(fieldInfo=>[fieldInfo.key,String(new FormData(form).get(fieldInfo.key)||"")]));
