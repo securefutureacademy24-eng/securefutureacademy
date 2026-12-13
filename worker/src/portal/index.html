@@ -195,9 +195,13 @@
     .learning-class-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem .7rem;padding-top:.55rem}
     .learning-class-access[aria-disabled="true"]{opacity:.56}
     .class-head{padding:.7rem .95rem;display:flex;justify-content:space-between;align-items:center;gap:.5rem;border-bottom:1px solid var(--line)}
-    .student-row{display:flex;justify-content:space-between;align-items:center;gap:.65rem;padding:.54rem .95rem;border-bottom:1px solid #e4ebe9;min-height:3.25rem}
+    .student-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.65rem;padding:.54rem .95rem;border-bottom:1px solid #e4ebe9;min-height:3.25rem}
     .student-row:last-child{border-bottom:0}
-    .student-name{overflow-wrap:anywhere;font-weight:570}
+    .student-info{display:grid;gap:.28rem;min-width:0}
+    .student-name{display:block;overflow-wrap:anywhere;font-weight:620;line-height:1.3}
+    .attendance-reminders{display:flex;flex-wrap:wrap;align-items:flex-start;gap:.28rem;min-width:0}
+    .attendance-reminders:empty{display:none}
+    .attendance-reminders .pill{display:inline-flex;align-items:center;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
     .marks{display:flex;gap:.3rem;flex:none}
     .marks label{position:relative;display:flex;align-items:center;gap:.25rem}
     .marks input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
@@ -403,10 +407,14 @@
       .class-head{padding:.5rem .65rem;gap:.35rem}
       .class-head h2{font-size:.96rem;line-height:1.25}
       .class-head .button{flex:none}
-      .student-row{gap:.4rem;padding:.38rem .6rem;min-height:2.65rem}
+      .student-row{grid-template-columns:minmax(0,1fr);align-items:stretch;gap:.45rem;padding:.58rem .65rem;min-height:0}
+      .student-info{gap:.3rem}
       .student-name{font-size:.9rem;line-height:1.25}
-      .marks{gap:.24rem}
-      .marks span{min-width:3.15rem;padding:.3rem .26rem;font-size:.74rem}
+      .attendance-reminders .pill{font-size:.75rem;padding:.24rem .48rem}
+      .marks{width:100%;gap:.35rem}
+      .marks label{flex:1;min-width:0}
+      .marks span{width:100%;min-width:0;min-height:2.35rem;display:grid;place-items:center;padding:.32rem .22rem;font-size:.78rem}
+      .marks.attendance-readonly{width:auto;justify-self:start}
       .attendance-toolbar{gap:.6rem}
       .insight-kpis{gap:.4rem}
       .insight-kpi{padding:.58rem}
@@ -441,11 +449,15 @@
       body.portal-shell #identity-actions .button{min-width:2.15rem;min-height:2.15rem;padding-inline:.35rem;font-size:.72rem}
       body.portal-shell .identity .sidebar-toggle{min-width:2.15rem;width:2.15rem;height:2.15rem;min-height:2.15rem;padding:0;font-size:0}
       .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
-      .student-row{flex-direction:row;align-items:center;gap:.35rem;padding-inline:.5rem}
-      .student-name{flex:1 1 5.5rem;min-width:0;font-size:.82rem}
-      .marks{flex:0 0 auto;width:auto;gap:.15rem}
-      .marks label{flex:0 0 auto}
-      .marks span{min-width:0;padding:.27rem .2rem;font-size:.68rem}
+      .class-head{align-items:stretch;flex-direction:column;gap:.45rem}
+      .class-head .button{width:100%;min-height:2.15rem;font-size:.76rem}
+      .student-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:.42rem;padding:.55rem .55rem;min-height:0}
+      .student-name{min-width:0;font-size:.82rem}
+      .attendance-reminders .pill{font-size:.72rem}
+      .marks{flex:0 0 auto;width:100%;gap:.25rem}
+      .marks label{flex:1;min-width:0}
+      .marks span{width:100%;min-width:0;min-height:2.25rem;padding:.27rem .15rem;font-size:.72rem}
+      .marks.attendance-readonly{width:auto}
       .class-head .button{font-size:.7rem;padding:.28rem .38rem;min-height:1.8rem}
       .learning-home-intro h1{font-size:1.28rem}
       .learning-home-intro p{font-size:.82rem}
@@ -948,8 +960,8 @@
             const rows = students.map(student => {
               if(selection.get(student.id)==="L"&&!isOwner()){
                 const leave=prior.leaves?.find(item=>item.studentId===student.id);
-                return make("div",{class:"student-row"},make("span",{class:"student-name"},student.name),
-                  make("div",{class:"marks"},pill("Leave","good"),leave?.reason&&make("small",{class:"subtext"},leave.reason)));
+                return make("div",{class:"student-row"},make("div",{class:"student-info"},make("span",{class:"student-name"},student.name)),
+                  make("div",{class:"marks attendance-readonly"},pill("Leave","good"),leave?.reason&&make("small",{class:"subtext"},leave.reason)));
               }
               const markButtons = [["P", "Present"], ["A", "Absent"], ...(isOwner() ? [["L", "Leave"]] : [])].map(([mark, label]) =>
                 make("label", {}, make("input", {
@@ -958,7 +970,7 @@
                   onchange: () => { selection.set(student.id, mark); count(); }
                 }), make("span", {}, label)));
               const reminderBadges=(prior.examReminders||[]).filter(item=>item.studentId===student.id).map(item=>pill(item.startDate<=showingDate?item.examName+" · Exam in progress":item.examName+" · Starts "+displayDate(item.startDate),"info"));
-              return make("div", { class: "student-row" }, make("span", { class: "student-name" }, student.name,...reminderBadges),
+              return make("div", { class: "student-row" }, make("div",{class:"student-info"},make("span", { class: "student-name" }, student.name),make("div",{class:"attendance-reminders"},reminderBadges)),
                 make("div", { class: "marks", role: "group", "aria-label": student.name }, markButtons));
               });
               const sectionNotice=state.roster.sectionParents?.includes(className)?" · Section assignment required":"";

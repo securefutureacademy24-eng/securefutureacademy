@@ -61,6 +61,11 @@ assert.match(portalHtml,/permission-cards-mobile/ ,"role permissions have a dedi
 assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem;width:2\.45rem;height:2\.45rem;padding:0;display:grid;place-items:center/ ,"mobile navigation uses a text-free centered hamburger icon");
 assert.match(portalHtml,/helper\?\["attendance","tests","student_documents","announcements"\]/,"helpers have test marks and full-roster student documents navigation");
 assert.match(portalHtml,/const rows = students\.map\(student => \{/,"attendance roster renders each student's row as a DOM node");
+assert.match(portalHtml,/class:"attendance-reminders"/,"exam reminders use a separate row region from attendance controls");
+assert.match(portalHtml,/\.student-info\{display:grid;gap:\.28rem;min-width:0\}/,"student name and reminders are grouped without competing with status controls");
+assert.match(portalHtml,/\.attendance-reminders \.pill\{[^}]*white-space:normal;overflow-wrap:anywhere/,"long exam reminders wrap inside their own mobile-safe region");
+assert.match(portalHtml,/\.student-row\{grid-template-columns:minmax\(0,1fr\);align-items:stretch;gap:\.45rem/,"mobile attendance rows stack student details above full-width status controls");
+assert.match(portalHtml,/\.class-head\{align-items:stretch;flex-direction:column;gap:\.45rem\}/,"class headers stack cleanly on the narrowest phones");
 assert.doesNotMatch(portalHtml,/Mark unmarked students on this page present|listPager\(students\.length,page,10,next=>\{pageState\.value/,
   "attendance rosters show the full class list without pagination");
 assert.doesNotMatch(portalHtml,/dateInput\.disabled\s*=\s*teacherIsLimitedToToday/,"attendance save cleanup does not reference the removed date-limit variable");
