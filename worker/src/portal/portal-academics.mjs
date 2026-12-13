@@ -9,7 +9,7 @@ const academicFail = (message, status) => { throw new AcademicError(message, sta
 const academicBind = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const academicJson = (value, status = 200) => Response.json(value, {status, headers:{"Cache-Control":"no-store"}});
 const owner = user => user.role === "owner";
-const roleFeatures = {teacher:["attendance","attendance_insights","tests","test_results","results","learning","student_documents","profile","announcements"],helper:["attendance","tests","test_results","student_documents","announcements"],student:["results","learning","conversation","profile","announcements"]};
+const roleFeatures = {teacher:["attendance","attendance_insights","tests","test_results","results","learning","student_documents","profile","announcements"],helper:["attendance","tests","test_results","student_documents","announcements"],student:["results","learning","student_documents","conversation","profile","announcements","student_class_results"]};
 const validDate = value => {
   if (typeof value !== "string" || !/^20\d\d-\d\d-\d\d$/.test(value)) academicFail("Enter a valid test date.");
   const date = new Date(value + "T00:00:00Z");
@@ -120,6 +120,12 @@ CREATE TABLE IF NOT EXISTS sfa_portal_tab_settings (
   enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(role,tab_id)
 );
+CREATE TABLE IF NOT EXISTS sfa_portal_individual_permissions (
+  role TEXT NOT NULL CHECK(role IN ('teacher','helper','student')), user_key TEXT NOT NULL, permission TEXT NOT NULL,
+  enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(role,user_key,permission)
+);
+CREATE INDEX IF NOT EXISTS sfa_portal_individual_permissions_user ON sfa_portal_individual_permissions(role,user_key,permission);
 CREATE TABLE IF NOT EXISTS sfa_portal_student_users (
   username TEXT PRIMARY KEY, student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE,
   salt TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)),
@@ -300,7 +306,13 @@ export async function portalFeatureAllowed(db,user,tabId){
   await ensureSchema(db);
   if(user.role==="owner")return true;
   if(!roleFeatures[user.role]?.includes(tabId))return false;
+  const userKey=user.role==="teacher"?user.teacherId:user.role==="student"?user.studentId:user.username;
+  if(userKey){
+    const individual=await academicBind(db,"SELECT enabled FROM sfa_portal_individual_permissions WHERE role=? AND user_key=? AND permission=?",user.role,String(userKey),tabId).first();
+    if(individual)return Boolean(individual.enabled);
+  }
   const row=await academicBind(db,"SELECT enabled FROM sfa_portal_tab_settings WHERE role=? AND tab_id=?",user.role,tabId).first();
+  if(!row&&tabId==="student_class_results")return await policyEnabled(db,tabId,false);
   return row?Boolean(row.enabled):Boolean(roleFeatures[user.role]?.includes(tabId));
 }
 async function policyEnabled(db,key,fallback){
@@ -578,16 +590,18 @@ async function reviewCorrectionRequest(db,user,body){
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,"","Test total marks",entryAuthor,Number(request.old_total),Number(request.new_total),Number(request.new_total),now));
   }
   for(const change of changes){
-    statements.push(academicBind(db,"UPDATE sfa_portal_test_marks SET obtained=?,updated_by=?,updated_at=? WHERE test_id=? AND student_id=?",Number(change.newObtained),entryAuthor,now,request.test_id,change.studentId));
-    if(Number(change.oldObtained)!==Number(change.newObtained))statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
+    const clearsEntry=!Boolean(change.newAbsent)&&change.newObtained===null;
+    if(clearsEntry)statements.push(academicBind(db,"DELETE FROM sfa_portal_test_marks WHERE test_id=? AND student_id=?",request.test_id,change.studentId));
+    else statements.push(academicBind(db,"UPDATE sfa_portal_test_marks SET obtained=?,updated_by=?,updated_at=? WHERE test_id=? AND student_id=?",Number(change.newObtained),entryAuthor,now,request.test_id,change.studentId));
+    if(change.oldObtained!==change.newObtained)statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
       (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,change.studentId,change.studentName,entryAuthor,Number(change.oldObtained),Number(change.newObtained),Number(request.new_total),now));
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,change.studentId,change.studentName,entryAuthor,Number(change.oldObtained),clearsEntry?"Blank":Number(change.newObtained),Number(request.new_total),now));
     if(Boolean(change.newAbsent))statements.push(academicBind(db,`INSERT INTO sfa_portal_test_absences(test_id,student_id,marked_by,updated_at) VALUES(?,?,?,?)
       ON CONFLICT(test_id,student_id) DO UPDATE SET marked_by=excluded.marked_by,updated_at=excluded.updated_at`,request.test_id,change.studentId,entryAuthor,now));
     else statements.push(academicBind(db,"DELETE FROM sfa_portal_test_absences WHERE test_id=? AND student_id=?",request.test_id,change.studentId));
     if(Boolean(change.oldAbsent)!==Boolean(change.newAbsent))statements.push(academicBind(db,`INSERT INTO sfa_portal_test_status_audit
       (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_status,new_status,total_marks,changed_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,change.studentId,change.studentName,entryAuthor,change.oldAbsent?"Absent":"Present",change.newAbsent?"Absent":"Present",Number(request.new_total),now));
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,change.studentId,change.studentName,entryAuthor,change.oldAbsent?"Absent":change.oldObtained===null?"Blank":"Present",change.newAbsent?"Absent":clearsEntry?"Blank":"Present",Number(request.new_total),now));
   }
   for(const entry of initialEntries){
     statements.push(academicBind(db,"INSERT INTO sfa_portal_test_marks(test_id,student_id,obtained,updated_by,updated_at) VALUES(?,?,?,?,?)",request.test_id,entry.studentId,Number(entry.obtained),entryAuthor,now));
@@ -601,7 +615,10 @@ async function reviewCorrectionRequest(db,user,body){
   }
   statements.push(academicBind(db,"UPDATE sfa_portal_test_correction_requests SET status='approved',reviewed_by=?,reviewed_at=?,review_note=? WHERE id=? AND status='pending'",reviewer,now,reviewNote,id));
   const approvedMap=new Map(priorMap);
-  for(const change of changes)approvedMap.set(change.studentId,{obtained:Number(change.newObtained),absent:Boolean(change.newAbsent),enteredBy:entryAuthor,enteredAt:now,absentBy:change.newAbsent?entryAuthor:null,absentAt:change.newAbsent?now:null});
+  for(const change of changes){
+    if(!Boolean(change.newAbsent)&&change.newObtained===null)approvedMap.delete(change.studentId);
+    else approvedMap.set(change.studentId,{obtained:Number(change.newObtained),absent:Boolean(change.newAbsent),enteredBy:entryAuthor,enteredAt:now,absentBy:change.newAbsent?entryAuthor:null,absentAt:change.newAbsent?now:null});
+  }
   for(const entry of initialEntries)approvedMap.set(entry.studentId,{obtained:Number(entry.obtained),absent:Boolean(entry.absent),enteredBy:entryAuthor,enteredAt:now,absentBy:entry.absent?entryAuthor:null,absentAt:entry.absent?now:null});
   const approvalEntries=enrolled.map(student=>{
     const entry=approvedMap.get(student.id);
@@ -628,19 +645,26 @@ async function getTestReport(db, url, user) {
   if (!allTime && span > 3660) academicFail("Choose a date range of ten years or less.");
   const className = url.searchParams.get("className") || "";
   const eligibleClasses=await getTestSessionClasses(db);
+  let reportClasses=className&&eligibleClasses.includes(className)?[className]:[];
+  if(className&&!eligibleClasses.includes(className)){
+    const group=(await academicBind(db,`SELECT child.class_name FROM sfa_portal_classes c
+      JOIN sfa_portal_classes child ON child.parent_class_name=c.class_name COLLATE NOCASE AND child.active=1 AND child.test_session_enabled=1
+      WHERE c.class_name=? COLLATE NOCASE AND c.active=1 AND c.test_session_enabled=1 ORDER BY child.position,child.class_name COLLATE NOCASE`,className).all()).results;
+    if(group.length)reportClasses=group.map(row=>row.class_name);
+  }
   const studentClassReport=user.role==="student"&&url.searchParams.get("reportMode")==="class";
   const requestedStudent = url.searchParams.get("studentId") || "";
   if (user.role === "student" && requestedStudent && requestedStudent !== user.studentId) academicFail("You can only view your own marks.",403);
   const studentId = user.role === "student"&&!studentClassReport ? user.studentId : requestedStudent;
   const subjectId = url.searchParams.get("subjectId") || "";
-  if (className && !eligibleClasses.includes(className)) academicFail("Choose an eligible test-session class.");
+  if (className && !reportClasses.length) academicFail("Choose an eligible test-session class.");
   if (studentId.length > 160 || subjectId.length > 160) academicFail("The report filter is invalid.");
   if(studentClassReport){
     const own=await academicBind(db,"SELECT class_name AS className FROM sfa_students WHERE id=? AND active=1",user.studentId).first();
     if(!own?.className||!eligibleClasses.includes(own.className)||className!==own.className)academicFail("You can only request the anonymous report for your own class.",403);
-    if(!(await policyEnabled(db,"student_class_results",false)))academicFail("The owner has not enabled anonymous class result reports.",403);
+    if(!(await portalFeatureAllowed(db,user,"student_class_results")))academicFail("The owner has not enabled anonymous class result reports for this account.",403);
   }
-  const teacherClass=className&&user.role==="teacher"?await academicBind(db,"SELECT 1 FROM sfa_students WHERE active=1 AND class_name=? COLLATE NOCASE AND teacher_id=? LIMIT 1",className,user.teacherId).first():null;
+  const teacherClass=className&&user.role==="teacher"?await academicBind(db,`SELECT 1 FROM sfa_students WHERE active=1 AND class_name IN (${reportClasses.map(()=>"?").join(",")}) AND teacher_id=? LIMIT 1`,...reportClasses,user.teacherId).first():null;
   if(user.role==="teacher"&&className&&!teacherClass)academicFail("Choose a class containing your assigned students.",403);
   if(user.role==="teacher"&&studentId){
     const assigned=await academicBind(db,"SELECT 1 FROM sfa_students WHERE id=? AND active=1 AND teacher_id=?",studentId,user.teacherId).first();
@@ -649,7 +673,7 @@ async function getTestReport(db, url, user) {
 
   const filters = ["t.test_date BETWEEN ? AND ?"];
   const values = [from, to];
-  if (className) { filters.push("t.class_name=? COLLATE NOCASE"); values.push(className); }
+  if (className) { filters.push(`t.class_name IN (${reportClasses.map(()=>"?").join(",")})`); values.push(...reportClasses); }
   if (studentId) { filters.push("m.student_id=?"); values.push(studentId); }
   if (subjectId) { filters.push("t.subject_id=?"); values.push(subjectId); }
   if(user.role==="teacher") { filters.push("s.teacher_id=?"); values.push(user.teacherId); }
@@ -664,10 +688,10 @@ async function getTestReport(db, url, user) {
     ORDER BY t.test_date DESC,t.class_name COLLATE NOCASE,p.name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 10001`, ...values).all();
   if (result.results.length > 10000) academicFail("This report has more than 10,000 mark rows. Narrow the date range or select a class or student.", 413);
   const students = studentClassReport?[]:className&&(owner(user)||user.role==="teacher")
-    ? (await academicBind(db,`SELECT id,name,class_name AS className FROM sfa_students WHERE active=1 AND class_name=? COLLATE NOCASE ${user.role==="teacher"?"AND teacher_id=?":""} ORDER BY name COLLATE NOCASE`,...(user.role==="teacher"?[className,user.teacherId]:[className])).all()).results
+    ? (await academicBind(db,`SELECT id,name,class_name AS sectionName FROM sfa_students WHERE active=1 AND class_name IN (${reportClasses.map(()=>"?").join(",")}) ${user.role==="teacher"?"AND teacher_id=?":""} ORDER BY class_name COLLATE NOCASE,name COLLATE NOCASE`,...(user.role==="teacher"?[...reportClasses,user.teacherId]:reportClasses)).all()).results.map(row=>({...row,className}))
     : [...new Map(result.results.map(row => [row.studentId, {id:row.studentId,name:row.studentName,className:row.className}])).values()]
       .sort((a,b)=>a.className.localeCompare(b.className)||a.name.localeCompare(b.name));
-  const tests = [...new Map(result.results.map(row => [row.testId, {id:row.testId,date:row.date,className:row.className,
+  const tests = [...new Map(result.results.map(row => [row.testId, {id:row.testId,date:row.date,className:className||row.className,
     subjectId:row.subjectId,subjectName:row.subjectName,totalMarks:Number(row.totalMarks)}])).values()]
     .sort((a,b)=>a.date.localeCompare(b.date)||a.subjectName.localeCompare(b.subjectName));
   let attendance=[];
@@ -676,8 +700,8 @@ async function getTestReport(db, url, user) {
       MAX(CASE json_extract(mark.value,'$[1]') WHEN 'A' THEN 3 WHEN 'L' THEN 2 WHEN 'P' THEN 1 ELSE 0 END) AS statusCode
       FROM sfa_students s JOIN sfa_submissions sub ON sub.day BETWEEN ? AND ?
       JOIN json_each(sub.marks_json) mark ON json_extract(mark.value,'$[0]')=s.id
-      WHERE s.active=1 AND s.class_name=? COLLATE NOCASE ${user.role==="teacher"?"AND s.teacher_id=? AND sub.teacher_id=?":""}
-      GROUP BY s.id,sub.day HAVING statusCode>0 LIMIT 20001`,...(user.role==="teacher"?[from,to,className,user.teacherId,user.teacherId]:[from,to,className])).all()).results
+      WHERE s.active=1 AND s.class_name IN (${reportClasses.map(()=>"?").join(",")}) ${user.role==="teacher"?"AND s.teacher_id=? AND sub.teacher_id=?":""}
+      GROUP BY s.id,sub.day HAVING statusCode>0 LIMIT 20001`,...(user.role==="teacher"?[from,to,...reportClasses,user.teacherId,user.teacherId]:[from,to,...reportClasses])).all()).results
       .filter(row=>tests.some(test=>test.date===row.date))
       .map(row=>({studentId:row.studentId,date:row.date,status:Number(row.statusCode)===3?"Absent":Number(row.statusCode)===2?"Leave":"Present"}));
     if(attendance.length>20000)academicFail("This class report has too many attendance statuses. Narrow the date range.",413);
@@ -702,7 +726,7 @@ async function getTestReport(db, url, user) {
     const item=groups[row.date]||{date:row.date,absent:0,leave:0,present:0};item[row.status.toLocaleLowerCase()]++;groups[row.date]=item;return groups;
   },{})).filter(item=>item.absent+item.leave+item.present>=5):[];
   let classSummary=null;
-  if(user.role==="student"&&await policyEnabled(db,"student_class_results",false)){
+  if(user.role==="student"&&await portalFeatureAllowed(db,user,"student_class_results")){
     const own=await academicBind(db,"SELECT class_name AS className FROM sfa_students WHERE id=? AND active=1",studentId).first();
     if(own?.className&&eligibleClasses.includes(own.className)){
       const classFilters=["t.test_date BETWEEN ? AND ?","t.class_name=? COLLATE NOCASE"];
@@ -720,7 +744,7 @@ async function getTestReport(db, url, user) {
         averagePercent:aggregate.averagePercent===null?null:Number(aggregate.averagePercent),passRate:aggregate.passRate===null?null:Number(aggregate.passRate)};
     }
   }
-  const rows=result.results.map(row=>({...row,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained),absent:Boolean(row.absent)}));
+  const rows=result.results.map(row=>({...row,className:className||row.className,totalMarks:Number(row.totalMarks),obtained:Number(row.obtained),absent:Boolean(row.absent)}));
   return {rows:studentClassReport?[]:rows,students,tests:studentClassReport?[]:tests,attendance:studentClassReport?[]:attendance,
     classReportSummaries,classAttendanceSummary,subjects,passPercent,showEditors:false,classSummary};
 }
@@ -768,13 +792,13 @@ async function saveTest(db,user,body) {
     const mainTeacher=assignedTeacherByStudent.get(student.id)===user.teacherId;
     const priorAuthor=baseline.absent?baseline.markedBy:baseline.updatedBy;
     const locked=user.role==="teacher"&&(prior?!mainTeacher&&priorAuthor!==actor:attendedAbsent&&!mainTeacher);
-    const submitted=map.get(student.id);
+    const hasSubmitted=map.has(student.id),submitted=map.get(student.id);
     if(locked){
-      if(submitted&&(submitted.absent!==baseline.absent||!baseline.absent&&submitted.obtained!==baseline.obtained))academicFail("Only the student's assigned main teacher, the entering teacher, a helper or the owner can change this test row.",403);
+      if(hasSubmitted&&(submitted===null?Boolean(prior||attendedAbsent):submitted.absent!==baseline.absent||!baseline.absent&&submitted.obtained!==baseline.obtained))academicFail("Only the student's assigned main teacher, the entering teacher, a helper or the owner can change this test row.",403);
       if(prior)lockedExisting.add(student.id);
       if(prior||attendedAbsent)finalMap.set(student.id,{obtained:baseline.obtained,absent:baseline.absent});
     }else{
-      if(submitted)finalMap.set(student.id,submitted);
+      if(hasSubmitted){if(submitted===null)finalMap.delete(student.id);else finalMap.set(student.id,submitted);}
       else if(prior)finalMap.set(student.id,{obtained:prior.obtained,absent:prior.absent});
     }
   }
@@ -795,10 +819,11 @@ async function saveTest(db,user,body) {
     for(const student of students){
       if(lockedExisting.has(student.id))continue;
       const prior=oldMap.get(student.id),next=finalMap.get(student.id);
-      if(!prior){initialEntries.push({studentId:student.id,studentName:student.name,obtained:next.obtained,absent:next.absent});continue;}
-      if(prior.obtained!==next.obtained||prior.absent!==next.absent)correctionChanges.push({
-        studentId:student.id,studentName:student.name,oldObtained:prior.obtained,newObtained:next.obtained,
-        oldAbsent:prior.absent,newAbsent:next.absent
+      if(!prior){if(next)initialEntries.push({studentId:student.id,studentName:student.name,obtained:next.obtained,absent:next.absent});continue;}
+      const nextObtained=next?next.obtained:null,nextAbsent=Boolean(next?.absent);
+      if(prior.obtained!==nextObtained||prior.absent!==nextAbsent)correctionChanges.push({
+        studentId:student.id,studentName:student.name,oldObtained:prior.obtained,newObtained:nextObtained,
+        oldAbsent:prior.absent,newAbsent:nextAbsent
       });
     }
     const totalChanged=Number(previousTest.total_marks)!==total;
@@ -824,7 +849,20 @@ async function saveTest(db,user,body) {
   for(const student of students){
     if(lockedExisting.has(student.id))continue;
     const entry=finalMap.get(student.id);
-    if(!entry)continue;
+    if(!entry){
+      const previous=oldMap.get(student.id);
+      if(previous){
+        statements.push(academicBind(db,"DELETE FROM sfa_portal_test_marks WHERE test_id=? AND student_id=?",testId,student.id));
+        statements.push(academicBind(db,"DELETE FROM sfa_portal_test_absences WHERE test_id=? AND student_id=?",testId,student.id));
+        if(previous.obtained!==null)statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
+          (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,student.id,student.name,actor,previous.obtained,"Blank",total,now));
+        if(previous.absent)statements.push(academicBind(db,`INSERT INTO sfa_portal_test_status_audit
+          (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_status,new_status,total_marks,changed_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,student.id,student.name,actor,"Absent","Blank",total,now));
+      }
+      continue;
+    }
     const {obtained,absent}=entry;
     const previous=oldMap.get(student.id);
     statements.push(academicBind(db,`INSERT INTO sfa_portal_test_marks(test_id,student_id,obtained,updated_by,updated_at) VALUES(?,?,?,?,?)
@@ -875,7 +913,7 @@ async function saveStudentLogin(db,body) {
 async function ownerSettings(db, method, body, user) {
   if(method==="GET"){
     const classes=await getPortalClasses(db,true);
-    const [subjects,permissions,tabs,students,studentLogins,passSetting,policyRows,teacherWorkRules]=await Promise.all([
+    const [subjects,permissions,tabs,students,studentLogins,passSetting,policyRows,teacherWorkRules,individualPermissions]=await Promise.all([
       academicBind(db,"SELECT id,name,active FROM sfa_portal_subjects ORDER BY active DESC,name COLLATE NOCASE").all(),
       academicBind(db,"SELECT teacher_id AS teacherId,permission FROM sfa_portal_teacher_permissions").all(),
       academicBind(db,"SELECT role,tab_id AS tabId,enabled FROM sfa_portal_tab_settings ORDER BY role,tab_id").all(),
@@ -886,13 +924,14 @@ async function ownerSettings(db, method, body, user) {
       academicBind(db,"SELECT student_id AS studentId,username,active FROM sfa_portal_student_users").all(),
       academicBind(db,"SELECT setting_value FROM sfa_portal_academic_settings WHERE setting_key='pass_percent'").first(),
       academicBind(db,"SELECT setting_key AS key,setting_value AS value FROM sfa_portal_policy_settings").all(),
-      academicBind(db,"SELECT teacher_id AS teacherId,rule_key AS key,enabled FROM sfa_portal_teacher_work_rules").all()
+      academicBind(db,"SELECT teacher_id AS teacherId,rule_key AS key,enabled FROM sfa_portal_teacher_work_rules").all(),
+      academicBind(db,"SELECT role,user_key AS userKey,permission,enabled FROM sfa_portal_individual_permissions ORDER BY role,user_key,permission").all()
     ]);
     const loginMap=new Map(studentLogins.results.map(login=>[login.studentId,login]));
     const policies={teacher_previous_attendance:false,teacher_previous_tests:true,teacher_edit_test_marks:true,student_class_results:false};
     for(const policy of policyRows.results)policies[policy.key]=policy.value==="1";
     const teacherRules={};for(const row of teacherWorkRules.results){if(!teacherRules[row.teacherId])teacherRules[row.teacherId]={};teacherRules[row.teacherId][row.key]=Boolean(row.enabled);}
-    return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,policies,teacherWorkRules:teacherRules,passPercent:Number(passSetting?.setting_value||50),students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[],login:loginMap.get(student.id)||null})),classes};
+    return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,individualPermissions:individualPermissions.results.map(row=>({...row,enabled:Boolean(row.enabled)})),policies,teacherWorkRules:teacherRules,passPercent:Number(passSetting?.setting_value||50),students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[],login:loginMap.get(student.id)||null})),classes};
   }
   const action=body.action;
   if(action==="classAdd"){
@@ -1015,10 +1054,45 @@ async function ownerSettings(db, method, body, user) {
     await academicBind(db,"INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES(?,?,?,?) ON CONFLICT(role,tab_id) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",body.role,body.tabId,Number(body.enabled),user.username||user.name).run();
     return {saved:true};
   }
+  if(action==="individualPermission"){
+    const {role,userKey,permission,enabled,inherit}=body;
+    if(!["teacher","helper","student"].includes(role)||typeof userKey!=="string"||!userKey.trim()||userKey.length>160||!roleFeatures[role]?.includes(permission)||typeof inherit!=="boolean"||(!inherit&&typeof enabled!=="boolean"))academicFail("Choose a valid individual portal permission.");
+    const key=userKey.trim();
+    const exists=role==="teacher"
+      ? await academicBind(db,"SELECT 1 FROM sfa_portal_users WHERE role='teacher' AND teacher_id=? AND active=1 LIMIT 1",key).first()
+      : role==="student"
+        ? await academicBind(db,"SELECT 1 FROM sfa_portal_student_users WHERE student_id=? AND active=1 LIMIT 1",key).first()
+        : await academicBind(db,"SELECT 1 FROM sfa_portal_users WHERE role='helper' AND username=? AND active=1 LIMIT 1",key).first();
+    if(!exists)academicFail("Choose a person with an active portal account.",404);
+    if(inherit)await academicBind(db,"DELETE FROM sfa_portal_individual_permissions WHERE role=? AND user_key=? AND permission=?",role,key,permission).run();
+    else await academicBind(db,"INSERT INTO sfa_portal_individual_permissions(role,user_key,permission,enabled,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(role,user_key,permission) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",role,key,permission,Number(enabled),user.username||user.name).run();
+    return {saved:true,role,userKey:key,permission,inherit};
+  }
+  if(action==="individualPermissions"){
+    const {role,userKey,permissions}=body;
+    if(!["teacher","helper","student"].includes(role)||typeof userKey!=="string"||!userKey.trim()||userKey.length>160||!Array.isArray(permissions)||!permissions.length||permissions.length>40)academicFail("Choose a person and a valid set of permissions.");
+    const key=userKey.trim(),seen=new Set();
+    for(const row of permissions){
+      if(!row||!roleFeatures[role]?.includes(row.permission)||seen.has(row.permission)||typeof row.inherit!=="boolean"||(!row.inherit&&typeof row.enabled!=="boolean"))academicFail("One or more individual permissions are invalid.");
+      seen.add(row.permission);
+    }
+    const exists=role==="teacher"
+      ? await academicBind(db,"SELECT 1 FROM sfa_portal_users WHERE role='teacher' AND teacher_id=? AND active=1 LIMIT 1",key).first()
+      : role==="student"
+        ? await academicBind(db,"SELECT 1 FROM sfa_portal_student_users WHERE student_id=? AND active=1 LIMIT 1",key).first()
+        : await academicBind(db,"SELECT 1 FROM sfa_portal_users WHERE role='helper' AND username=? AND active=1 LIMIT 1",key).first();
+    if(!exists)academicFail("Choose a person with an active portal account.",404);
+    const statements=permissions.map(row=>row.inherit
+      ? academicBind(db,"DELETE FROM sfa_portal_individual_permissions WHERE role=? AND user_key=? AND permission=?",role,key,row.permission)
+      : academicBind(db,"INSERT INTO sfa_portal_individual_permissions(role,user_key,permission,enabled,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(role,user_key,permission) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",role,key,row.permission,Number(row.enabled),user.username||user.name));
+    await db.batch(statements);
+    return {saved:true,role,userKey:key,count:permissions.length};
+  }
   if(action==="policy"){
     const allowed=new Set(["teacher_previous_attendance","teacher_previous_tests","teacher_edit_test_marks","student_class_results"]);
     if(!allowed.has(body.key)||typeof body.enabled!=="boolean")academicFail("Choose a valid teacher work setting.");
     await academicBind(db,"INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES(?,?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",body.key,body.enabled?"1":"0",user.username||user.name).run();
+    if(body.key==="student_class_results")await academicBind(db,"INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('student','student_class_results',?,?) ON CONFLICT(role,tab_id) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",Number(body.enabled),user.username||user.name).run();
     return {saved:true,key:body.key,enabled:body.enabled};
   }
   if(action==="teacherRule"){
@@ -1072,7 +1146,7 @@ export async function handlePortalAcademics(request,env,user,body){
       if(request.method!=="GET")return academicJson({error:"Method unavailable."},405);
       const policies=Object.fromEntries(await Promise.all([
         ["teacher_previous_attendance",false],["teacher_previous_tests",true],["teacher_edit_test_marks",true],["student_class_results",false]
-      ].map(async([key,fallback])=>[key,user.role==="teacher"?await teacherRuleEnabled(env.DB,user.teacherId,key,await policyEnabled(env.DB,key,fallback)):await policyEnabled(env.DB,key,fallback)])));
+      ].map(async([key,fallback])=>[key,key==="student_class_results"?await portalFeatureAllowed(env.DB,user,key):user.role==="teacher"?await teacherRuleEnabled(env.DB,user.teacherId,key,await policyEnabled(env.DB,key,fallback)):await policyEnabled(env.DB,key,fallback)])));
       return academicJson({features:owner(user)?{}:await roleAccess(env.DB,user),owner:owner(user),policies});
     }else if(url.pathname==="/portal/api/tests/review"){
       if(request.method!=="GET")return academicJson({error:"Method unavailable."},405);

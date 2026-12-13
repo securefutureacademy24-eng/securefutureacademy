@@ -62,6 +62,11 @@
     .card{position:relative;background:linear-gradient(155deg,#fff 0%,#fff 72%,#f8fbff 100%);border:1px solid #dbe5f0;border-radius:var(--radius);padding:1.15rem;min-width:0;box-shadow:var(--shadow);animation:rise-in .3s var(--ease) both;transition:box-shadow .2s ease,border-color .2s ease,transform .2s var(--ease)}
     .card:focus-within{border-color:#b9cde5;box-shadow:0 14px 34px #173d6816}
     .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;min-width:0}
+    .profile-field-group{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.75rem;padding:.9rem;border:1px solid var(--line);border-radius:13px;background:linear-gradient(145deg,#fff,#f8fbff)}
+    .profile-field-group>h3,.profile-field-group>p{grid-column:1/-1}
+    .summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+    .summary-card{display:grid;gap:.15rem;padding:.85rem;border-radius:12px;border:1px solid var(--line);background:linear-gradient(145deg,#fff,#eef4fb)}
+    .summary-card>span{color:var(--muted);font-size:.84rem}.summary-card>strong{font-size:1.35rem;color:var(--accent-dark)}
     .grid-two{display:grid;grid-template-columns:minmax(min(100%,15rem),.8fr) minmax(0,1.2fr);gap:1rem;align-items:start}
     .finance-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.75rem}
     .finance-overview-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
@@ -514,10 +519,10 @@
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
       ["tests", "Test marks entry"], ["test_results", "Test marks review"], ["results", "My results"], ["learning", "Learning materials"], ["student_documents", "Student documents"], ["exam_reminders", "Exam reminders"], ["profile", "My profile"],
       ["announcements", "Announcements"], ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"],
-      ["finance", "Finances"], ["activity", "Activity"]
+      ["finance", "Finances"], ["activity", "Activity"], ["staff_attendance", "Staff attendance"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
-    const state = { user: null, view: "attendance", access: {}, policies:{}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today(), unreadCount:0,inboxPage:1 };
+    const state = { user: null, view: "attendance", access: {}, policies:{}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today(), unreadCount:0,inboxPage:1,profileComplete:true,profileMissing:[] };
     const threadPollers=new WeakMap();
     let sidebarCollapsed=localStorage.getItem("sfa-sidebar-collapsed")==="1";
     let sidebarHover=false,sidebarFocus=false,sidebarCloseTimer=0;
@@ -603,7 +608,11 @@
       return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-GB", { timeZone: "Asia/Karachi" });
     }
 
+    const portalGetCache=new Map();
     async function request(path, method = "GET", body) {
+      const cacheKey=method==="GET"&&/^\/(?:roster|access|owner)$/.test(path)?path:"";
+      if(method!=="GET")portalGetCache.clear();
+      if(cacheKey){const cached=portalGetCache.get(cacheKey);if(cached&&cached.expires>Date.now())return cached.value;}
       const options = {
         method, credentials: "same-origin", cache: "no-store",
         ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
@@ -634,7 +643,9 @@
         }
         throw error;
       }
-      return payload || {};
+      const result=payload||{};
+      if(cacheKey)portalGetCache.set(cacheKey,{value:result,expires:Date.now()+15000});
+      return result;
     }
 
     const iconPaths={
@@ -784,6 +795,16 @@
       state.policies=data.policies||{};
     }
 
+    async function loadUserContext(){
+      if(["teacher","student"].includes(state.user.role)){
+        const [,profile]=await Promise.all([refreshAccess(),request("/profile")]);
+        state.profileComplete=Boolean(profile.complete);state.profileMissing=profile.missing||[];
+        if(state.user.role==="teacher"&&state.profileComplete)await refreshRoster();
+      }else{
+        await Promise.all([refreshAccess(),state.user.role!=="student"?refreshRoster():Promise.resolve()]);
+      }
+    }
+
     function showLogin(initialError = "") {
       if(location.pathname!=="/login_page")history.replaceState({view:"login_page"},"","/login_page");
       dialogRoot.replaceChildren();
@@ -820,8 +841,7 @@
           });
           state.user = result.user || (await request("/session")).user;
           if (!state.user) throw new Error("Sign-in did not start a session. Please try again.");
-          await refreshAccess();
-          if(state.user.role!=="student")await refreshRoster();
+          await loadUserContext();
           state.teacherId = state.user.teacherId || "";
           navigate(state.user.role==="student"?"results":"attendance");
         } catch (error) {
@@ -848,8 +868,8 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","attendance_insights","tests","test_results","results","learning","student_documents","profile","announcements"]:helper?["attendance","tests","test_results","student_documents","announcements"]:student?["results","learning","conversation","profile","announcements"]:[];
-      const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile','attendance_insights'].includes(id)) : navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
+      const roleViews=teacher?["attendance","attendance_insights","tests","test_results","results","learning","student_documents","profile","announcements","staff_attendance"]:helper?["attendance","tests","test_results","student_documents","announcements"]:student?["results","learning","student_documents","conversation","profile","announcements"]:[];
+      const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile','attendance_insights'].includes(id)) : !state.profileComplete&&(teacher||student)?navItems.filter(([id])=>id==="profile"):navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
       const route=state.view==="login_page"?"/login_page":"/portal/"+encodeURIComponent(state.view);
@@ -861,7 +881,7 @@
           const navButton=button(navLabel, "", () => {
           document.body.classList.remove("sidebar-open");
           navigate(id);
-          }, { icon:({attendance:"attendance",attendance_insights:"insights",teachers:"teachers",students:"students",helpers:"students",reports:"reports",controls:"controls",messaging:"messages",tests:"reports",test_results:"reports",results:"reports",learning:"learning",student_documents:"learning",exam_reminders:"attendance",profile:"owner",announcements:"messages",conversation:"messages",inbox:"messages",owner:"owner",finance:"finance",activity:"reports"})[id], "aria-current": state.view === id ? "page" : null, "aria-label":navLabel,title:navLabel });
+          }, { icon:({attendance:"attendance",attendance_insights:"insights",teachers:"teachers",students:"students",helpers:"students",reports:"reports",controls:"controls",messaging:"messages",tests:"reports",test_results:"reports",results:"reports",learning:"learning",student_documents:"learning",exam_reminders:"attendance",profile:"owner",announcements:"messages",conversation:"messages",inbox:"messages",owner:"owner",finance:"finance",activity:"reports",staff_attendance:"attendance"})[id], "aria-current": state.view === id ? "page" : null, "aria-label":navLabel,title:navLabel });
           if(id==="inbox"||id==="conversation")navButton.append(make("span",{"class":"nav-unread-count","data-unread-for":id,"aria-label":state.unreadCount+" unread messages",hidden:state.unreadCount===0},state.unreadCount>99?"99+":String(state.unreadCount)));
           return navButton;
         })));
@@ -885,7 +905,7 @@
       ({ attendance: renderAttendance, attendance_insights:renderTeacherAttendanceInsights, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
         tests: renderTests, test_results:renderOwnerTestReview, results: isOwner()?renderTestReports:teacher?renderAssignedTeacherReports:renderStudentResults, learning: renderLearning, student_documents:renderStudentDocuments, exam_reminders:renderExamReminders, profile:renderProfile, announcements:renderAnnouncements, conversation: renderStudentConversation,
-        inbox: renderStudentInbox, owner: renderOwnerControls, finance: renderFinance, activity:renderOwnerActivity }[state.view] || renderAttendance)();
+        inbox: renderStudentInbox, owner: renderOwnerControls, finance: renderFinance, activity:renderOwnerActivity,staff_attendance:renderTeacherAttendance }[state.view] || renderAttendance)();
       main.focus({ preventScroll: true });
     }
 
@@ -1276,13 +1296,16 @@
       }
       const teacher = dropdown("teacherId", teacherOptions(true, "All teachers"));
       const classFilter=dropdown("classFilter",[["","All classes"],...academyClasses.map(name=>[name,name])]);
+      const schoolFilter=dropdown("schoolFilter",[["","All schools / colleges"]]);
+      const schoolByStudent=new Map();
+      const schoolStatus=note();
       const rows = make("div");
       let showOld=false;
       const add = button("Add student", "primary", () => editStudent(), { disabled: !teachersFor().length });
       let visibleRoster=[],studentPage=1;
       const exportRecords=button("Download student records CSV","",()=>downloadCsv("Secure-Future-Academy-student-records.csv",
-        ["Student ID","Student","Class","Assigned teacher","Student phone","Guardian name","Guardian phone","Guardian number verified","Active"],
-        visibleRoster.map(student=>[student.id,student.name,student.class_name,teacherName(student.teacher_id),student.studentPhone,student.guardianName,
+        ["Student ID","Student","Class","School / college","Assigned teacher","Student phone","Guardian name","Guardian phone","Guardian number verified","Active"],
+        visibleRoster.map(student=>[student.id,student.name,student.class_name,schoolByStudent.get(student.id)||"",teacherName(student.teacher_id),student.studentPhone,student.guardianName,
           student.guardianPhone,student.guardianApproved?"Yes":"No",student.active?"Yes":"No"])),{disabled:true});
       const currentCount=roster.filter(student=>student.active).length,oldCount=roster.length-currentCount;
       const currentListButton=button("Current students · "+currentCount,"small primary",()=>{showOld=false;update(true);},{"aria-pressed":"true"});
@@ -1290,20 +1313,20 @@
       const listHeader=header("Students", "Manage class assignments and contacts for absence notices.",
         currentListButton,oldListButton,add,exportRecords);
       main.replaceChildren(listHeader,
-        make("div", { class: "stack" }, make("div", { class: "toolbar card" }, field("Search students", search), field("Class",classFilter),field("Teacher", teacher)), rows));
+        make("div", { class: "stack" },schoolStatus, make("div", { class: "toolbar card" }, field("Search students", search), field("Class",classFilter),field("Teacher", teacher),field("School / college",schoolFilter)), rows));
       function update(resetPage=false) {
         if(resetPage)studentPage=1;
         currentListButton.className="button small"+(showOld?"":" primary");currentListButton.setAttribute("aria-pressed",String(!showOld));
         oldListButton.className="button small"+(showOld?" primary":"");oldListButton.setAttribute("aria-pressed",String(showOld));
         const term = search.value.trim().toLowerCase();
         const view = roster.filter(student => Boolean(student.active)!==showOld&&(!teacher.value || student.teacher_id === teacher.value) &&(!classFilter.value||student.class_name===classFilter.value)&&
-          (!term || [student.name, student.class_name].some(value => value.toLowerCase().includes(term))));
+          (!schoolFilter.value||schoolByStudent.get(student.id)===schoolFilter.value)&&(!term || [student.name, student.class_name,schoolByStudent.get(student.id)].some(value => String(value||"").toLowerCase().includes(term))));
         const pages=Math.max(1,Math.ceil(view.length/10));if(studentPage>pages)studentPage=pages;
         visibleRoster=view;
         exportRecords.disabled=!view.length;
         const pageRows=view.slice((studentPage-1)*10,studentPage*10);
-        rows.replaceChildren(make("p",{class:"muted"},showOld?"Archived students are kept here with their history. Restore one to return it to active lists.":"Current students appear here. Archiving moves a student to Old students and keeps their history."),table(["Name", "Class", "Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], pageRows.map(student => [
-          student.name, student.class_name+(state.roster.sectionParents?.includes(student.class_name)?" · Section required":""), teacherName(student.teacher_id), student.guardianPhone || "—",
+        rows.replaceChildren(make("p",{class:"muted"},showOld?"Archived students are kept here with their history. Restore one to return it to active lists.":"Current students appear here. Archiving moves a student to Old students and keeps their history."),table(["Name", "Class", "School / college","Teacher", "Guardian WhatsApp", "Notices", "Status", "Actions"], pageRows.map(student => [
+          student.name, student.class_name+(state.roster.sectionParents?.includes(student.class_name)?" · Section required":""),schoolByStudent.get(student.id)||"—", teacherName(student.teacher_id), student.guardianPhone || "—",
           student.guardianApproved ? pill("Verified", "good") : pill(student.guardianPhone ? "Unverified" : "No contact"),
           activePill(student.active), make("div",{class:"actions"},
             button("Edit", "small", () => editStudent(student), { "aria-label": "Edit " + student.name }),
@@ -1314,6 +1337,13 @@
       search.addEventListener("input",()=>update(true));
       teacher.addEventListener("change",()=>update(true));
       classFilter.addEventListener("change",()=>update(true));
+      schoolFilter.addEventListener("change",()=>update(true));
+      void request("/students/schools").then(result=>{
+        schoolByStudent.clear();for(const row of result.schools||[])if(row.currentSchool)schoolByStudent.set(row.studentId,row.currentSchool);
+        const options=[...new Set(schoolByStudent.values())].sort(collator.compare);
+        schoolFilter.replaceChildren(make("option",{value:""},"All schools / colleges"),...options.map(value=>make("option",{value},value)));
+        update(true);
+      }).catch(error=>showNote(schoolStatus,error.message,"error"));
       update(true);
     }
 
@@ -1470,9 +1500,12 @@
       const to=textInput("to",end,{type:"date",max:end,required:true});
       const mode=dropdown("mode",[["individual","Student performance report"],["class","Whole class report"]],"individual");
       const reportClassNames=state.roster.testClasses?.length?state.roster.testClasses:["Pre 9th","9th","10th","11th","12th"];
-      const classChoices=[...new Set(state.roster.students.filter(item=>item.active&&(ownerView||item.teacher_id===state.user.teacherId)&&reportClassNames.includes(item.class_name)).map(item=>item.class_name))].sort(collator.compare);
+      const eligibleStudentRows=state.roster.students.filter(item=>item.active&&(ownerView||item.teacher_id===state.user.teacherId)&&reportClassNames.includes(item.class_name));
+      const leafChoices=[...new Set(eligibleStudentRows.map(item=>item.class_name))];
+      const parentChoices=(state.roster.sectionParents||[]).filter(parent=>eligibleStudentRows.some(item=>item.class_name===parent||item.class_name.startsWith(parent+" ")||item.class_name.startsWith(parent+" ·")));
+      const classChoices=[...new Set([...leafChoices,...parentChoices])].sort(collator.compare);
       const className=dropdown("className",classChoices.map(name=>[name,name]));
-      const classChecks=classChoices.map((name,index)=>make("label",{class:"check"},make("input",{type:"checkbox",name:"reportClasses",value:name,checked:true,id:"report-class-"+index}),make("span",{},name)));
+      const classChecks=classChoices.map((name,index)=>make("label",{class:"check"},make("input",{type:"checkbox",name:"reportClasses",value:name,checked:true,id:"report-class-"+index}),make("span",{},name+(parentChoices.includes(name)?" · all sections":""))));
       const classMulti=make("fieldset",{class:"field report-class-picker"},make("legend",{},"Classes to include"),make("p",{class:"muted"},"Choose one or more classes. Each class will have its own report section in the exported PDF."),
         make("label",{class:"check"},make("input",{type:"checkbox",name:"reportClassesAll",checked:true}),make("span",{},"All eligible classes")),make("div",{class:"report-class-options"},...classChecks));
       const studentRows=byName(state.roster.students.filter(item=>item.active&&(ownerView||item.teacher_id===state.user.teacherId)));
@@ -1493,7 +1526,8 @@
       async function load(event){
         event?.preventDefault();if(!allTime.querySelector("input").checked&&from.value>to.value){showNote(status,"The start date must be on or before the end date.","error");return;}
         if(mode.value==="individual"&&!student.value){showNote(status,"Choose a student for an individual report.","error");return;}
-        const selectedClasses=ownerView&&mode.value==="class"?classInputs.filter(input=>input.checked).map(input=>input.value):[className.value];
+        let selectedClasses=ownerView&&mode.value==="class"?classInputs.filter(input=>input.checked).map(input=>input.value):[className.value];
+        if(ownerView&&mode.value==="class")selectedClasses=selectedClasses.filter(name=>!parentChoices.some(parent=>parent!==name&&name.startsWith(parent+" ·")));
         if(mode.value==="class"&&!selectedClasses.length){showNote(status,"Select at least one class for the whole-class report.","error");return;}
         const token=++requestId;tools.querySelector("button")?.setAttribute("disabled","");results.replaceChildren();showNote(status,"Loading test results…");
         try{
@@ -1549,10 +1583,11 @@
           const dates=[...new Set(tests.filter(test=>test.className===filters.className).map(test=>test.date))].sort((a,b)=>b.localeCompare(a));
           const attendance=new Map((data.attendance||[]).map(item=>[item.studentId+"/"+item.date,item.status]));
           for(const date of dates){const dayTests=tests.filter(test=>test.className===filters.className&&test.date===date).sort((a,b)=>a.subjectName.localeCompare(b.subjectName));
-            const table=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},make("th",{},"Student"),make("th",{},"Attendance"),make("th",{},"Test results"))),make("tbody",{},...group.students.map(item=>{
+            const hasSections=group.students.some(item=>item.sectionName&&item.sectionName!==item.className);
+            const table=make("table",{class:"academic-report-table"},make("thead",{},make("tr",{},make("th",{},"Student"),...(hasSections?[make("th",{},"Section")]:[]),make("th",{},"Attendance"),make("th",{},"Test results"))),make("tbody",{},...group.students.map(item=>{
               const marks=dayTests.map(test=>{const row=group.rows.find(entry=>entry.studentId===item.id&&entry.testId===test.id);return test.subjectName+": "+(row?(row.absent?"Absent":row.obtained+" / "+row.totalMarks):attendance.get(item.id+"/"+date)==="Absent"?"Absent":attendance.get(item.id+"/"+date)==="Leave"?"Leave":"No entry");});
               return make("tr",{},
-                make("td",{},item.name),
+                make("td",{},item.name),...(hasSections?[make("td",{},item.sectionName||"—")]:[]),
                 make("td",{},attendance.get(item.id+"/"+date)||"Not recorded"),
                 make("td",{},make("div",{class:"academic-report-date-entries"},marks.map(entry=>make("div",{},entry))))
               );
@@ -1847,11 +1882,11 @@
           return !absent&&(value===""||!Number.isFinite(Number(value))||Number(value)<0||Number(value)>Number(total.value));
         });
         const complete=Boolean(model.test?.complete);
-        completeness.className="status "+(missing.length&&complete?"error":"success");
+        completeness.className="status "+(missing.length&&!complete?"error":"success");
         completeness.textContent=complete
-          ?(missing.length?missing.length+" editable students need a mark or absent status before requesting a correction: "+missing.slice(0,6).map(student=>student.name).join(", ")+(missing.length>6?" and "+(missing.length-6)+" more":"")+".":"This list is complete. Any teacher changes will be sent to the owner for approval.")
+          ?"This test list is already complete. Changes, including clearing a result to blank, will be sent to the owner for approval."
           :((model.students||[]).length-missing.length)+" of "+(model.students||[]).length+" students entered. Blank students stay open and can be filled by another teacher or the assigned teacher; save again any time before the list is complete.";
-        save.disabled=!model.canEdit||Boolean(model.pendingCorrection)||(complete&&missing.length>0&&state.user?.role==="teacher");
+        save.disabled=!model.canEdit||Boolean(model.pendingCorrection);
       }
       async function loadTeacherCorrectionHistory(){
         if(!correctionHistory)return;
@@ -1985,7 +2020,7 @@
             ...model.students.map(student=>{
               const locked=Boolean(model.lockedStudents?.[student.id]);
               const isAbsent=Boolean(model.absences?.[student.id]);
-              const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",required:Boolean(model.test?.complete)&&!isAbsent,disabled:isAbsent||locked||Boolean(model.pendingCorrection),"aria-label":"Obtained marks for "+student.name});
+              const markInput=textInput("marks-"+student.id,model.marks?.[student.id]??"",{type:"number",min:"0",max:total.value,step:"any",disabled:isAbsent||locked||Boolean(model.pendingCorrection),"aria-label":"Obtained marks for "+student.name});
               const absent=locked?make("span",{class:"pill "+(isAbsent?"bad":""),"aria-label":isAbsent?student.name+" is absent":"Result is protected"},isAbsent?"Absent":"Result protected"):
                 tickbox("Absent","absent-"+student.id,isAbsent);
               if(!locked){absent.querySelector("input").disabled=Boolean(model.pendingCorrection);absent.querySelector("input").addEventListener("change",event=>{markInput.disabled=event.target.checked;markInput.required=Boolean(model.test?.complete)&&!event.target.checked;if(event.target.checked)markInput.value="";updateCompleteness();});}
@@ -2020,10 +2055,10 @@
       if(correctionHistory)void loadTeacherCorrectionHistory();
     }
 
-    async function renderOwnerActivity(){
+    async function renderOwnerActivity(page=1){
       if(!isOwner()){navigate("attendance");return;}
-      const status=note(),date=textInput("activityDate",today(),{type:"date",required:true}),list=make("div",{class:"stack"});
-      main.replaceChildren(header("Owner activity","Review saved changes for one selected date. Teacher and student profile edits show the previous and new values."),make("div",{class:"toolbar card"},field("Activity date",date),button("Load activity","",load)),status,list);
+      const status=note(),date=textInput("activityDate",today(),{type:"date",required:true}),type=dropdown("activityType",[["","All activity types"]]),actor=dropdown("activityActor",[["","All staff"]]),list=make("div",{class:"stack"}),pager=make("div",{class:"actions"});
+      main.replaceChildren(header("Recent changes","Review staff activity on one selected date. Owner-initiated actions are omitted. Teacher and student profile edits show previous and new values."),make("form",{class:"toolbar card"},field("Date",date),field("Activity type",type),field("Changed by",actor),make("button",{type:"submit",class:"button"},"Apply filters")),status,list,pager);
       const labels={name:"Name",className:"Class",assignedTeacher:"Assigned teacher",active:"Active",phone:"Contact phone",studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone"};
       function valuesCard(title,values){
         const entries=Object.entries(values||{}).filter(([key])=>key!=="teacherId");
@@ -2050,18 +2085,23 @@
         }
         return content;
       }
-      async function load(){
+      async function load(nextPage=1){
         if(!date.value){list.replaceChildren();showNote(status,"Choose a date to load activity.","error");return;}
         showNote(status,"Loading activity for "+displayDate(date.value)+"…");
         try{
-          const result=await request("/owner-activity?date="+encodeURIComponent(date.value)),rows=result.rows||[];
+          const query=new URLSearchParams({date:date.value,page:String(nextPage)});if(type.value)query.set("type",type.value);if(actor.value)query.set("by",actor.value);
+          const result=await request("/owner-activity?"+query),rows=result.rows||[];
+          const selectedType=type.value,selectedActor=actor.value;
+          type.replaceChildren(...[["","All activity types"],...(result.types||[]).map(item=>[item,item[0].toUpperCase()+item.slice(1)])].map(([value,label])=>make("option",{value,selected:value===selectedType},label)));
+          actor.replaceChildren(...[["","All staff"],...(result.actors||[]).map(item=>[item,item])].map(([value,label])=>make("option",{value,selected:value===selectedActor},label)));
           list.replaceChildren(...(rows.length?rows.map(row=>make("article",{class:"card stack activity-entry"},
             make("div",{class:"actions"},make("strong",{},row.title),pill(row.type)),
             ...eventDetails(row),make("small",{class:"muted"},displayTimestamp(row.at)+" · By "+(row.actor||"System")))):[make("div",{class:"card empty"},"No activity was recorded on "+displayDate(date.value)+".")]));
-          showNote(status,rows.length?"Showing "+rows.length+" event"+(rows.length===1?"":"s")+" for "+displayDate(date.value)+".":"No activity was recorded on "+displayDate(date.value)+".","success");
+          pager.replaceChildren(make("span",{class:"muted"},result.total+" changes · page "+result.page+" of "+result.pages),button("Previous","small",()=>void load(Math.max(1,result.page-1)),{disabled:result.page<=1}),button("Next","small",()=>void load(Math.min(result.pages,result.page+1)),{disabled:result.page>=result.pages}));
+          showNote(status,rows.length?"Showing "+rows.length+" change"+(rows.length===1?"":"s")+" for "+displayDate(date.value)+".":"No staff changes match this date and filter.","success");
         }catch(error){list.replaceChildren();showNote(status,error.message,"error");}
       }
-      date.addEventListener("change",()=>void load());void load();
+      main.querySelector("form").addEventListener("submit",event=>{event.preventDefault();void load(1);});void load(page);
     }
 
     async function renderLearningAdmin(status,parentId=null){
@@ -2195,9 +2235,14 @@
     }
 
     async function renderStudentDocuments(){
-      const ownerView=isOwner(),helperView=state.user.role==="helper",status=note();
+      const ownerView=isOwner(),helperView=state.user.role==="helper",studentView=state.user.role==="student",status=note();
       let selectedStudent=null,selectedData=null,currentCategory=null,teacherFilter="",classFilter="";
       main.replaceChildren(header("Student documents","Private student records organized as cards and nested categories."),status);
+      if(studentView){
+        try{selectedData=await request("/student-documents?"+new URLSearchParams({studentId:state.user.studentId}));selectedStudent=selectedData.student;drawStudent();}
+        catch(error){showNote(status,error.message,"error");}
+        return;
+      }
       async function loadStudentList(){
         const query=new URLSearchParams();if(teacherFilter)query.set("teacherId",teacherFilter);
         const data=await request("/student-documents"+(query.size?"?"+query:""));
@@ -2234,7 +2279,7 @@
         const links=nodes.filter(node=>node.nodeType==="link"&&(node.parentId||null)===(currentCategory||null));
         const category=currentCategory?nodes.find(node=>node.id===currentCategory):null;
         const trail=[];let parent=category;while(parent){trail.unshift(parent);parent=nodes.find(node=>node.id===parent.parentId)||null;}
-        const crumbs=[button("All students","small",()=>{selectedStudent=null;selectedData=null;void loadStudentList();}),make("span",{},"›"),button(selectedStudent.name,"small",()=>{currentCategory=null;drawStudent();})];
+        const crumbs=studentView?[button(selectedStudent.name,"small",()=>{currentCategory=null;drawStudent();})]:[button("All students","small",()=>{selectedStudent=null;selectedData=null;void loadStudentList();}),make("span",{},"›"),button(selectedStudent.name,"small",()=>{currentCategory=null;drawStudent();})];
         trail.forEach((item,index)=>{crumbs.push(make("span",{},"›"),button(item.title,"small",()=>{currentCategory=item.id;drawStudent();}));});
         const title=make("section",{class:"learning-banner"},make("div",{class:"learning-banner-inner"},make("p",{class:"learning-eyebrow"},"STUDENT RECORDS"),make("h1",{},selectedStudent.name),
           make("nav",{class:"learning-breadcrumbs","aria-label":"Student document breadcrumb"},...crumbs),make("p",{},selectedStudent.className+" · "+(selectedStudent.teacherName||teacherName(selectedStudent.teacherId)||"Assigned teacher"))));
@@ -2312,7 +2357,7 @@
       try{
         const query=new URLSearchParams({page:String(page)});if(isOwnerView)query.set("studentId",studentId);
         const result=await request("/messages?"+query.toString());
-        await refreshUnreadCount();
+        try{await refreshUnreadCount();}catch{}
         const messages=make("div",{class:"chat-thread"},...result.messages.map(item=>make("article",{class:"chat-bubble "+item.senderRole},
           make("div",{},item.text||""),
           make("small",{},displayTimestamp(item.createdAt)+(item.senderRole==="owner"&&item.studentReadAt?" · Seen by student "+displayTimestamp(item.studentReadAt):item.senderRole==="student"&&item.ownerReadAt?" · Seen by academy "+displayTimestamp(item.ownerReadAt):"")))));
@@ -2321,7 +2366,7 @@
         if(result.pages>1)thread.append(make("div",{class:"actions"},button("Newer messages","small",()=>void renderThread(container,studentId,isOwnerView,studentName,Math.max(1,result.page-1)),{disabled:result.page<=1}),make("span",{class:"muted"},"History page "+result.page+" of "+result.pages),button("Older messages","small",()=>void renderThread(container,studentId,isOwnerView,studentName,Math.min(result.pages,result.page+1)),{disabled:result.page>=result.pages})));
         const form=make("form",{class:"card stack"},field("Message",make("textarea",{name:"text",rows:"3",maxlength:"4000",required:true,placeholder:"Write a message or paste a Drive link…"})),
           make("button",{type:"submit",class:"button primary"},"Send message"));
-        form.addEventListener("submit",async event=>{event.preventDefault();const message=value(form,"text").trim();if(!message)return;try{await request("/messages","POST",{...(isOwnerView?{studentId}:{}),text:message});await renderThread(container,studentId,isOwnerView,studentName);}catch(error){showNote(status,error.message,"error");}});
+        form.addEventListener("submit",async event=>{event.preventDefault();const message=value(form,"text").trim();if(!message)return;const send=form.querySelector('button[type="submit"]');send.disabled=true;showNote(status,"Sending…");try{await request("/messages","POST",{...(isOwnerView?{studentId}:{}),text:message});await renderThread(container,studentId,isOwnerView,studentName);}catch(error){showNote(status,error.message,"error");send.disabled=false;}});
         thread.append(form);thread.scrollTop=thread.scrollHeight;
         const poller=setInterval(()=>{
           if(!state.user||!container.isConnected||container===main&&state.view!==(isOwnerView?"inbox":"conversation")){clearInterval(poller);threadPollers.delete(container);return;}
@@ -2352,6 +2397,37 @@
         list.append(listPager(result.total,result.page,result.pageSize,next=>void renderStudentInbox(next),"student conversations"));
         if(result.conversations.length)await renderThread(thread,result.conversations[0].studentId,true,result.conversations[0].name);
       }catch(error){showNote(status,error.message,"error");}
+    }
+
+    async function renderTeacherAttendance(){
+      if(!["owner","teacher"].includes(state.user?.role)){navigate("attendance");return;}
+      const ownerView=isOwner(),status=note(),content=make("div",{class:"stack"}),filter=ownerView?dropdown("teacherId",[["","All teachers"],...teachersFor(true).map(item=>[item.id,item.name])]):null;
+      main.replaceChildren(header("Staff attendance","Record teacher absences and late arrivals. Counts are measured from the separate reset dates; older history remains available."),status,...(filter?[make("div",{class:"toolbar card"},field("Teacher",filter),button("Refresh","small",()=>void load()))]:[]),content);
+      async function load(){
+        showNote(status,"Loading staff attendance…");
+        try{
+          const query=ownerView&&filter.value?"?teacherId="+encodeURIComponent(filter.value):"",data=await request("/teacher-attendance"+query),rows=data.records||[];
+          const countFor=(teacherId,kind)=>Number(data.counts?.[teacherId+"|"+kind]||0);
+          const cards=ownerView?(data.teachers||[]).filter(item=>!filter.value||item.id===filter.value).map(item=>make("article",{class:"card stack"},make("h3",{},item.name),make("div",{class:"summary-grid"},make("div",{class:"summary-card"},make("span",{},"Absences since reset"),make("strong",{},String(countFor(item.id,"absence")))),make("div",{class:"summary-card"},make("span",{},"Late arrivals since reset"),make("strong",{},String(countFor(item.id,"late"))))))):[
+            make("div",{class:"summary-grid"},make("div",{class:"summary-card"},make("span",{},"Absences since reset"),make("strong",{},String(countFor(state.user.teacherId,"absence")))),make("div",{class:"summary-card"},make("span",{},"Late arrivals since reset"),make("strong",{},String(countFor(state.user.teacherId,"late")))))
+          ];
+          const resetCard=ownerView?make("section",{class:"card stack"},make("h2",{},"Count reset dates"),make("p",{class:"muted"},"Changing a reset date changes the running count. It does not erase attendance history."),...[["absence","Absence count resets from"],["late","Late-arrival count resets from"]].map(([kind,label])=>{const date=textInput(kind+"Reset",data.resetDates?.[kind]||"2000-01-01",{type:"date",required:true}),save=button("Save date","small",async()=>{try{await request("/teacher-attendance","PUT",{action:"reset",kind,resetDate:date.value});showNote(status,"Count reset date saved.","success");await load();}catch(error){showNote(status,error.message,"error");}});return make("div",{class:"toolbar"},field(label,date),save);})):null;
+          let editor=null;
+          if(ownerView){
+            const teacher=dropdown("teacherId",[["","Choose a teacher"],...teachersFor(true).map(item=>[item.id,item.name])]);if(filter.value)teacher.value=filter.value;
+            const kind=dropdown("kind",[["absence","Absent"],["late","Late arrival"]]),day=textInput("day",today(),{type:"date",required:true}),time=textInput("time","",{type:"time"}),noteInput=textInput("note","",{maxlength:"240",placeholder:"Optional note"}),timeField=field("Arrival time",time);timeField.hidden=true;
+            kind.addEventListener("change",()=>{timeField.hidden=kind.value!=="late";time.required=kind.value==="late";});
+            editor=make("form",{class:"card stack"},make("h2",{},"Add teacher attendance record"),field("Teacher",teacher),field("Record",kind),field("Date",day),timeField,field("Note",noteInput),make("button",{type:"submit",class:"button primary"},"Save record"));
+            editor.addEventListener("submit",async event=>{event.preventDefault();const submit=editor.querySelector("button[type=submit]");submit.disabled=true;try{await request("/teacher-attendance","PUT",{action:"save",...(editor.dataset.editId?{id:editor.dataset.editId}:{}),teacherId:teacher.value,kind:kind.value,day:day.value,time:time.value,note:noteInput.value});editor.reset();delete editor.dataset.editId;submit.textContent="Save record";showNote(status,"Teacher attendance record saved.","success");await load();}catch(error){showNote(status,error.message,"error");}finally{submit.disabled=false;}});
+            cards.unshift(editor,resetCard);
+          }
+          const historyRows=rows.map(row=>[row.teacherName,row.kind==="absence"?"Absent":"Late arrival",displayDate(row.day),row.kind==="late"?row.time||"—":"—",row.note||"—",ownerView?make("div",{class:"actions"},button("Edit","small",()=>{editor.dataset.editId=row.id;editor.querySelector('[name="teacherId"]').value=row.teacherId;editor.querySelector('[name="kind"]').value=row.kind;editor.querySelector('[name="kind"]').dispatchEvent(new Event("change"));editor.querySelector('[name="day"]').value=row.day;editor.querySelector('[name="time"]').value=row.time||"";editor.querySelector('[name="note"]').value=row.note||"";editor.querySelector('button[type="submit"]').textContent="Save changes";editor.scrollIntoView({behavior:"smooth",block:"center"});}),button("Delete","danger small",async()=>{if(!window.confirm("Delete this teacher attendance record?"))return;try{await request("/teacher-attendance","PUT",{action:"delete",id:row.id});showNote(status,"Record deleted.","success");await load();}catch(error){showNote(status,error.message,"error");}})):""]);
+          cards.push(make("section",{class:"card stack"},make("h2",{},"Record history"),table(["Teacher","Type","Date","Time","Note",...(ownerView?["Manage"]:[])],historyRows,"No teacher absences or late arrivals have been recorded.")));
+          content.replaceChildren(...cards);showNote(status,"");
+        }catch(error){content.replaceChildren();showNote(status,error.message,"error");}
+      }
+      if(filter)filter.addEventListener("change",()=>void load());
+      await load();
     }
 
     function formatPKR(minor){return new Intl.NumberFormat("en-PK",{style:"currency",currency:"PKR",minimumFractionDigits:2}).format(Number(minor||0)/100);}
@@ -2466,11 +2542,16 @@
           ]),"No announcements have been created."),listPager(result.total,result.page,result.pageSize,next=>void renderAnnouncements(next),"announcements"));
           return;
         }
-        const cards=result.announcements.map(item=>make("article",{class:"card stack"},
+        const cards=result.announcements.map(item=>make("article",{class:"card stack",...(item.isRead?{}:{"data-announcement-id":item.id})},
           make("div",{class:"actions"},make("h2",{},item.title),pill(item.isRead?"Read":"New",item.isRead?"":"good")),
-          make("p",{class:"announcement-body"},item.body),make("p",{class:"muted"},"Starts "+displayDate(item.startsOn)+(item.endsOn?" · through "+displayDate(item.endsOn):"")),
-          !item.isRead?button("Mark as read","small",async event=>{event.currentTarget.disabled=true;try{await request("/announcements","PUT",{action:"read",id:item.id});await renderAnnouncements(page);}catch(error){event.currentTarget.disabled=false;showNote(status,error.message,"error");}}):null));
+          make("p",{class:"announcement-body"},item.body),make("p",{class:"muted"},"Starts "+displayDate(item.startsOn)+(item.endsOn?" · through "+displayDate(item.endsOn):""))));
         items.replaceChildren(...(cards.length?cards:[make("div",{class:"card empty"},"There are no current announcements for your account.")]),...(result.pages>1?[listPager(result.total,result.page,result.pageSize,next=>void renderAnnouncements(next),"announcements")]:[]));
+        if("IntersectionObserver" in window){
+          const seen=new Set();const observer=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;const card=entry.target,id=card.dataset.announcementId;if(!id||seen.has(id))continue;seen.add(id);observer.unobserve(card);request("/announcements","PUT",{action:"read",id}).then(()=>{const badge=card.querySelector(".pill");if(badge){badge.textContent="Read";badge.classList.remove("good");}delete card.dataset.announcementId;}).catch(error=>{seen.delete(id);showNote(status,error.message,"error");});}},{threshold:0.35});
+          items.querySelectorAll("[data-announcement-id]").forEach(card=>observer.observe(card));
+        }else{
+          for(const card of items.querySelectorAll("[data-announcement-id]")){const id=card.dataset.announcementId;try{await request("/announcements","PUT",{action:"read",id});delete card.dataset.announcementId;const badge=card.querySelector(".pill");if(badge){badge.textContent="Read";badge.classList.remove("good");}}catch(error){showNote(status,error.message,"error");break;}}
+        }
       }catch(error){showNote(status,error.message,"error");}
     }
 
@@ -2482,22 +2563,35 @@
         const enrollment=state.user.role==="student"?make("div",{class:"card stack"},make("h2",{},"Enrollment details"),
           make("p",{},"Class: "+profile.className),make("p",{},"Assigned teacher: "+(profile.teacherName||"Not assigned")),
           make("p",{class:"muted"},"Enrollment and class changes are managed by the academy owner.")):null;
-        const rows=profile.fields.map(item=>field(item.label,textInput(item.fieldKey,profile.values[item.fieldKey]||"",{
-          type:["phone","studentPhone","guardianPhone"].includes(item.fieldKey)?"tel":"text",
-          maxlength:"100",required:item.required,autocomplete:"off"
-        }),item.required?"Required":"Optional"));
-        const form=make("form",{class:"card stack"},make("h2",{},"Contact details"),make("p",{class:"muted"},"Changes are sent to the owner for review. Your official contact details change only after approval."),...rows,
+        const grade=String(profile.className||"").toLocaleLowerCase();
+        const visibleFields=profile.fields.filter(item=>!item.fieldKey.startsWith("marks")||grade.includes("10")&&item.fieldKey==="marks9"||grade.includes("11")&&["marks9","marks10"].includes(item.fieldKey)||grade.includes("12")&&["marks9","marks10","marks11"].includes(item.fieldKey));
+        const rows=visibleFields.map(item=>{
+          const control=["educationQualifications","teachingExperience"].includes(item.fieldKey)?make("textarea",{name:item.fieldKey,rows:"4",maxlength:"3000",placeholder:item.fieldKey==="educationQualifications"?"Institution · program/subject · completion year (one qualification per line)":"Academy or school · role · subjects · dates · reason for leaving (optional)",...(item.required?{required:true}:{})},profile.values[item.fieldKey]||""):
+            textInput(item.fieldKey,profile.values[item.fieldKey]||"",{type:item.fieldKey==="dateOfBirth"?"date":["phone","studentPhone","guardianPhone","emergencyContactPhone"].includes(item.fieldKey)?"tel":"text",maxlength:["educationQualifications","teachingExperience"].includes(item.fieldKey)?"3000":"240",required:item.required,autocomplete:"off"});
+          return field(item.label,control,item.required?"Required":"Optional");
+        });
+        const fieldsByKey=keys=>rows.filter((_,index)=>keys.includes(visibleFields[index].fieldKey));
+        const groups=state.user.role==="teacher"?[
+          make("section",{class:"profile-field-group"},make("h3",{},"Personal details"),...fieldsByKey(["fatherName","currentAddress","phone","cnic","emergencyContact"])),
+          make("section",{class:"profile-field-group"},make("h3",{},"Education and experience"),...fieldsByKey(["educationQualifications","teachingExperience"])),
+          make("section",{class:"profile-field-group"},make("h3",{},"Bank details"),...fieldsByKey(["bankName","bankAccountName","bankAccountNumber"]))
+        ]:[
+          make("section",{class:"profile-field-group"},make("h3",{},"Student and family details"),...fieldsByKey(["dateOfBirth","fatherName","currentSchool","homeAddress","studentNumber","emergencyContactName","emergencyContactPhone","studentPhone","guardianName","guardianPhone"])),
+          ...(grade.includes("10")||grade.includes("11")||grade.includes("12")?[make("section",{class:"profile-field-group"},make("h3",{},"Previous examination marks"),make("p",{class:"muted"},"Enter the marks from completed school years."),...fieldsByKey(["marks9","marks10","marks11"]))]:[])
+        ];
+        const form=make("form",{class:"card stack"},make("h2",{},"Contact and admission details"),make("p",{class:"muted"},profile.complete?"Changes are sent to the owner for review. Your official details change after approval.":"Complete the required details below to open your dashboard."),...groups,
           make("button",{type:"submit",class:"button primary",disabled:!profile.fields.length},profile.pending?"Update pending request":"Request owner review"));
         form.addEventListener("submit",async event=>{
-          event.preventDefault();const values=Object.fromEntries(profile.fields.map(item=>[item.fieldKey,String(new FormData(form).get(item.fieldKey)||"")]));
+          event.preventDefault();const values=Object.fromEntries(visibleFields.map(item=>[item.fieldKey,String(new FormData(form).get(item.fieldKey)||"")]));
           const submit=form.querySelector("button[type=submit]");submit.disabled=true;
-          try{await request("/profile","PUT",{values});showNote(status,"Your profile changes are waiting for owner review.","success");await renderProfile();}
+          try{const result=await request("/profile","PUT",{values});if(result.completed){state.profileComplete=true;state.profileMissing=[];showNote(status,"Your required profile is complete. Opening your dashboard…","success");await refreshRoster();setTimeout(()=>navigate(state.user.role==="student"?"results":"attendance"),500);}else{showNote(status,"Your profile changes are waiting for owner review.","success");await renderProfile();}}
           catch(error){showNote(status,error.message,"error");submit.disabled=false;}
         });
         const pending=profile.pending?make("div",{class:"card stack"},make("h2",{},"Request pending"),make("p",{},"Submitted "+displayTimestamp(profile.pending.submittedAt)),
           table(["Field","Requested detail"],Object.entries(profile.pending.changes).map(([key,value])=>[profile.fields.find(item=>item.fieldKey===key)?.label||key,value||"(cleared)"] ))):make("div",{class:"card empty"},"No profile change is awaiting review.");
         const history=make("div",{class:"card stack"},make("h2",{},"Review history"),table(["Status","Submitted","Owner note"],profile.recent.map(item=>[item.status,displayTimestamp(item.submittedAt),item.reviewNote||"—"]),"No reviewed profile requests yet."));
-        content.replaceChildren(make("div",{class:"card stack"},make("h2",{},profile.name),enrollment),form,pending,history);
+        if(!profile.complete){form.querySelector("h2").textContent=state.user.role==="teacher"?"Complete your teacher profile":"Complete your admission information";form.querySelector("p").textContent="Required information is needed before you can open your dashboard. Contact the academy if a required detail does not apply.";form.querySelector('button[type="submit"]').textContent="Complete profile";}
+        content.replaceChildren(make("div",{class:"card stack"},make("h2",{},profile.name),enrollment),form,...(profile.complete?[pending,history]:[]));
       }catch(error){showNote(status,error.message,"error");}
     }
 
@@ -2539,12 +2633,6 @@
             catch(error){showNote(status,error.message,"error");}finally{save.disabled=false;}
           }));
         }));
-        const classResultsInput=tickbox("Show students anonymized class result statistics","enabled",Boolean(settings.policies?.student_class_results),"Students still see only their own named marks. Class averages and pass rates appear only when at least five classmates have results in the selected filters; names and individual classmate marks are never exposed.");
-        const classResultsControl=make("section",{class:"card stack"},make("h2",{},"Student result privacy"),make("p",{class:"muted"},"Control whether students may compare their own results with an anonymous class summary."),classResultsInput,button("Save result visibility","small",async event=>{
-          const save=event.currentTarget;save.disabled=true;
-          try{const enabled=classResultsInput.querySelector("input[type=checkbox]").checked;await request("/owner","PUT",{action:"policy",key:"student_class_results",enabled});showNote(status,"Saved student result visibility.","success");}
-          catch(error){showNote(status,error.message,"error");}finally{save.disabled=false;}
-        }));
         const recoveryGuide=make("section",{class:"card stack"},make("h2",{},"Database backup and restore"),
           make("p",{},"Cloudflare D1 Time Travel keeps automatic restore points. You do not need the exact minute: provide an approximate time before the mistaken change, and Wrangler finds the nearest bookmark at or before it."),
           make("ol",{class:"recovery-steps"},
@@ -2555,7 +2643,8 @@
             make("li",{},"Review the time/bookmark returned. When ready, restore using that timestamp: ",make("code",{},"npx wrangler d1 time-travel restore sfa-attendance --timestamp=\"2026-12-11T09:00:00+05:00\""),". Wrangler asks you to confirm."),
             make("li",{},"Open the portal and verify students, attendance, results, and messages. Save the previous bookmark Wrangler prints; it can undo the restore if you picked the wrong point.")),
           make("p",{class:"status error"},"Restore replaces the live database and discards later changes. Do not run the restore command until the target time and current export have been checked."),
-          make("p",{},"On the Free plan, D1 Time Travel covers 7 days. Keep periodic SQL exports outside Cloudflare as longer-term recovery copies."),
+          make("p",{class:"status error"},"Time Travel cannot recover a change older than 7 days on the Free plan. The portal does not schedule long-term SQL exports. To recover data from months or years ago, you must already have an export made before the loss and kept outside Cloudflare. A monthly export can restore only to that month’s saved point, so later changes may be lost."),
+          make("p",{},"Keep SQL exports in a private, access-restricted backup location and periodically test importing a copy into a separate database."),
           make("p",{},"Full walkthrough: ",make("a",{href:"https://developers.cloudflare.com/d1/reference/time-travel/",target:"_blank",rel:"noopener noreferrer"},"Cloudflare D1 Time Travel documentation")));
         const individualRuleDefs=[
           ["teacher_today_attendance_edit","Correct today’s saved attendance",true],
@@ -2574,17 +2663,19 @@
           {label:"Test-mark entry",help:"Teachers need individual approval. Helpers can enter and correct marks across classes; the owner controls helper role access.",roles:{teacher:["teacher","tests","Open test marks"],helper:["helper","tests","Open any class and teacher’s test marks"]}},
           {label:"Test-mark review",help:"Teachers can review only their own submitted lists and assigned students. Helpers can review academy lists and filter by teacher. The owner sees all classes and teachers.",roles:{teacher:["teacher","test_results","Review my submitted test lists"],helper:["helper","test_results","Review academy test marks"]}},
           {label:"Test reports",help:"Students see their own marks and anonymous class summaries; teachers see reports for students assigned to them.",roles:{teacher:["teacher","results","Assigned student reports"],student:["student","results","View own results"]}},
+          {label:"Anonymous class result summary",help:"Allow this student to compare their own results with anonymous class statistics. No classmate names or individual classmate marks are exposed.",roles:{student:["student","student_class_results","View anonymous class result summary"]}},
           {label:"Learning materials",help:"Teachers and students can open class resources through links supplied by the owner. Direct file uploads are disabled.",roles:{teacher:["teacher","learning","Open class learning materials"],student:["student","learning","Open class learning materials"]}},
-          {label:"Student documents",help:"Teachers see students assigned to them or shared by the owner. Helpers can browse all active students and filter by teacher. Cards open owner-provided Drive/Docs links.",roles:{teacher:["teacher","student_documents","Open assigned student documents"],helper:["helper","student_documents","Browse all student documents"]}},
+          {label:"Student documents",help:"Teachers see students assigned to them or shared by the owner. Helpers can browse all active students and filter by teacher. Each student sees only their own owner-provided Drive/Docs cards.",roles:{teacher:["teacher","student_documents","Open assigned student documents"],helper:["helper","student_documents","Browse all student documents"],student:["student","student_documents","Open my own documents"]}},
           {label:"Messages with owner",help:"Students can privately message the owner with text and Drive links. Attachments are disabled.",roles:{student:["student","conversation","Message the owner"]}},
           {label:"Profile completion",help:"Teachers and students can request contact-detail corrections. The owner reviews before official records change.",roles:{teacher:["teacher","profile","Submit profile changes"],student:["student","profile","Submit profile changes"]}},
           {label:"Announcements",help:"Teachers, helpers, and students can read notices selected by the owner. Read status is tracked per account.",roles:{teacher:["teacher","announcements","Read announcements"],helper:["helper","announcements","Read announcements"],student:["student","announcements","Read announcements"]}}
         ];
+        const groupPermissionDefault=(role,permission)=>tabMap.get(role+"|"+permission)??(role==="student"&&permission==="student_class_results"?Boolean(settings.policies?.student_class_results):true);
         const roleCell=(row,role)=>{
           const grant=row.roles[role];
           if(!grant)return make("span",{class:"muted"},"Not available");
           const [settingRole,tabId,permissionLabel]=grant,key=settingRole+"|"+tabId;
-          const checkbox=tickbox(permissionLabel,"enabled",tabMap.get(key)??true);
+          const checkbox=tickbox(permissionLabel,"enabled",groupPermissionDefault(role,tabId));
           const save=button("Save","small",async event=>{
             const saveButton=event.currentTarget,input=saveButton.parentElement.querySelector("input[type=checkbox]");saveButton.disabled=true;
             try{await request("/owner","PUT",{action:"tab",role:settingRole,tabId,enabled:input.checked});tabMap.set(key,input.checked);showNote(status,"Saved "+permissionLabel.toLowerCase()+" permission.","success");}
@@ -2600,6 +2691,69 @@
           make("div",{class:"permission-table-desktop"},table(["Portal capability","Teacher","Helper","Student","What access allows"],accessRows,"No role permissions.")),permissionCards,
           make("div",{class:"card stack"},make("h3",{},"Owner-only capabilities"),make("p",{class:"muted"},"Only the Owner can use these sensitive controls; staff and student checkboxes cannot grant them."),
             make("ul",{},["Teacher/helper accounts and credentials","Student records, guardian contacts, and enrollment changes","Attendance reports and school-day controls","Parent SMS/WhatsApp settings and outbound activity","Portal permissions, subject lists, student sign-ins, and owner password"].map(item=>make("li",{},item)))));
+        const individualRole=dropdown("individualRole",[["teacher","Teacher"],["helper","Helper"],["student","Student"]]);
+        const individualClass=dropdown("individualClass",[["","All classes"],...academyClasses.map(name=>[name,name])]);
+        const individualTeacher=dropdown("individualTeacher",teacherOptions(false,"All assigned teachers"));
+        const individualSearch=textInput("individualSearch","",{type:"search",placeholder:"Find a person by name or username"});
+        const individualPerson=dropdown("individualPerson",[["","Choose a person"]]);
+        const individualPermissions=make("div",{class:"stack"});
+        const individualFilterBar=make("div",{class:"toolbar"});
+        const individualPanel=make("section",{class:"card stack"},make("h2",{},"Individual permission overrides"),
+          make("p",{class:"muted"},"The role settings above are group defaults. Select one active account to override each available capability for that person. Use “Use group setting” to remove an override. Profile-change access lets the person submit changes for owner approval; it never edits official details directly."),
+          individualFilterBar,individualPermissions);
+        function individualOptions(){
+          const role=individualRole.value,term=individualSearch.value.trim().toLocaleLowerCase();
+          let people=role==="teacher"?state.roster.teachers.filter(item=>Boolean(item.active)):role==="helper"?state.roster.helpers.filter(item=>Boolean(item.active)):settings.students.filter(item=>Boolean(item.login?.active));
+          if(role==="student"){
+            if(individualClass.value)people=people.filter(item=>item.className===individualClass.value);
+            if(individualTeacher.value)people=people.filter(item=>item.teacherId===individualTeacher.value);
+          }
+          return people.filter(item=>!term||[item.name,item.username,item.login?.username,item.className].some(value=>String(value||"").toLocaleLowerCase().includes(term)));
+        }
+        function drawIndividualPeople(){
+          const people=individualOptions(),selected=individualPerson.value;
+          individualPerson.replaceChildren(make("option",{value:""},"Choose a person"),...people.map(item=>{
+            const key=individualRole.value==="helper"?item.username:item.id;
+            return make("option",{value:key},item.name+(item.className?" · "+item.className:"")+((item.username||item.login?.username)?" · "+(item.username||item.login.username):""));
+          }));
+          if(people.some(item=>(individualRole.value==="helper"?item.username:item.id)===selected))individualPerson.value=selected;
+          drawIndividualCapabilities();
+        }
+        function drawIndividualCapabilities(){
+          individualPermissions.replaceChildren();
+          const role=individualRole.value,key=individualPerson.value;
+          if(!key){individualPermissions.append(make("div",{class:"card empty"},"Choose a person to review their effective permissions."));return;}
+          const rows=permissionRows.filter(row=>row.roles[role]);
+          const overrideMap=new Map((settings.individualPermissions||[]).filter(item=>item.role===role&&item.userKey===key).map(item=>[item.permission,item.enabled]));
+          const checks=rows.map(row=>{
+            const [scope,permission,label]=row.roles[role],defaultEnabled=groupPermissionDefault(scope,permission);
+            const inherited=!overrideMap.has(permission),enabled=inherited?defaultEnabled:overrideMap.get(permission);
+            return {permission,scope,defaultEnabled,inherited,input:tickbox(label,permission,enabled),label};
+          });
+          const cards=checks.map(item=>make("article",{class:"permission-matrix-card"},
+            make("h3",{},item.label),make("p",{class:"muted"},item.inherited?"Using group setting: "+(item.defaultEnabled?"Allowed":"Blocked"):"Individual override: "+(item.input.querySelector("input").checked?"Allowed":"Blocked")),
+            item.input));
+          const save=button("Save person’s permissions","primary",async event=>{
+            const buttonEl=event.currentTarget;buttonEl.disabled=true;
+            try{
+              const changes=checks.map(item=>{const enabled=item.input.querySelector("input").checked;return {permission:item.permission,enabled,inherit:enabled===item.defaultEnabled};});
+              await request("/owner","PUT",{action:"individualPermissions",role,userKey:key,permissions:changes});
+              for(const item of changes){
+                const old=(settings.individualPermissions||[]).filter(row=>!(row.role===role&&row.userKey===key&&row.permission===item.permission));
+                if(!item.inherit)old.push({role,userKey:key,permission:item.permission,enabled:item.enabled});settings.individualPermissions=old;
+              }
+              showNote(status,"Individual permissions saved. Group settings remain unchanged.","success");drawIndividualCapabilities();
+            }catch(error){showNote(status,error.message,"error");}finally{buttonEl.disabled=false;}
+          });
+          individualPermissions.append(...cards,save);
+        }
+        function refreshIndividualFilters(){
+          individualFilterBar.replaceChildren(field("Account type",individualRole),...(individualRole.value==="student"?[field("Class",individualClass),field("Assigned teacher",individualTeacher)]:[]),field("Find person",individualSearch),field("Person",individualPerson));
+          drawIndividualPeople();
+        }
+        individualRole.addEventListener("change",()=>{individualSearch.value="";individualClass.value="";individualTeacher.value="";refreshIndividualFilters();});
+        individualClass.addEventListener("change",drawIndividualPeople);individualTeacher.addEventListener("change",drawIndividualPeople);individualSearch.addEventListener("input",drawIndividualPeople);individualPerson.addEventListener("change",drawIndividualCapabilities);
+        refreshIndividualFilters();
         const students=settings.students;
         const testClassNames=(settings.classes||[]).filter(item=>item.testSession&&!item.hasSections).map(item=>item.className);
         const subjectEnrollmentClasses=(settings.classes||[]).filter(item=>item.subjectAssignable&&!item.hasSections).map(item=>item.className);
@@ -2757,7 +2911,19 @@
             catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
           })];
         });
-        const profileFieldCard=make("section",{class:"card stack"},make("h2",{},"Profile fields"),make("p",{class:"muted"},"Available lets a person request a change to that field. Required means the field must be included in a profile-change request. Neither setting blocks sign-in or prevents continuing in the dashboard; the Owner still approves each change."),table(["Role","Field","Available","Required","Action"],profileFieldRows,"No configurable fields."));
+        const profileFieldCard=make("section",{class:"card stack"},make("h2",{},"Profile fields"),make("p",{class:"muted"},"Required fields are completed before a teacher or student can open their dashboard. Optional fields can be added later. Disabled fields are hidden from self-service forms."),table(["Role","Field","Available","Required","Action"],profileFieldRows,"No configurable fields."));
+        const managedRole=dropdown("managedRole",[["teacher","Teacher"],["student","Student"]]),managedPerson=dropdown("managedPerson",[]),managedContent=make("div",{class:"stack"}),managedStatus=note();
+        const managedPanel=make("section",{class:"card stack"},make("h2",{},"Teacher and student records"),make("p",{class:"muted"},"Edit admission and HR details directly. Use Clear beside a field to remove its value so the person can enter it again."),make("div",{class:"toolbar"},field("Record type",managedRole),field("Person",managedPerson),button("Load record","small",()=>void loadManagedProfile())),managedStatus,managedContent);
+        function updateManagedPeople(){const rows=managedRole.value==="teacher"?state.roster.teachers:state.roster.students;managedPerson.replaceChildren(...[["","Choose a person"],...byName(rows).map(item=>[item.id,item.name+(item.active===false?" · archived":"")])].map(([value,label])=>make("option",{value},label)));managedContent.replaceChildren();}
+        async function loadManagedProfile(){if(!managedPerson.value){managedContent.replaceChildren();showNote(managedStatus,"Choose a person first.","error");return;}try{
+          const role=managedRole.value,record=await request("/managed-profile?"+new URLSearchParams({role,profileId:managedPerson.value}));
+          const inputs=record.fields.map(item=>{const control=["educationQualifications","teachingExperience"].includes(item.fieldKey)?make("textarea",{name:item.fieldKey,rows:"3",maxlength:"3000",placeholder:item.label},record.values[item.fieldKey]||""):textInput(item.fieldKey,record.values[item.fieldKey]||"",{type:item.fieldKey==="dateOfBirth"?"date":["phone","studentPhone","guardianPhone","emergencyContactPhone"].includes(item.fieldKey)?"tel":"text",maxlength:item.fieldKey.startsWith("marks")?"40":["educationQualifications","teachingExperience"].includes(item.fieldKey)?"3000":"240"});
+            return make("div",{class:"toolbar"},field(item.label,control,item.required?"Required for dashboard access":"Optional"),button("Clear","danger small",async()=>{if(!window.confirm("Clear "+item.label+" for "+record.name+"? This will require the person to enter it again when required."))return;try{await request("/managed-profile","PUT",{action:"clear",role,profileId:record.id,fieldKey:item.fieldKey});await loadManagedProfile();}catch(error){showNote(managedStatus,error.message,"error");}}));});
+          const form=make("form",{class:"stack"},make("h3",{},record.name+(record.className?" · "+record.className:"")),make("p",{class:"muted"},record.missing.length?"Missing required details: "+record.missing.map(key=>record.fields.find(item=>item.fieldKey===key)?.label||key).join(", "):"Required details are complete."),...inputs,make("button",{type:"submit",class:"button primary"},"Save profile"));
+          form.addEventListener("submit",async event=>{event.preventDefault();const values=Object.fromEntries(record.fields.map(item=>[item.fieldKey,String(new FormData(form).get(item.fieldKey)||"")]));try{const result=await request("/managed-profile","PUT",{action:"save",role,profileId:record.id,values});showNote(managedStatus,result.missing.length?"Saved. Required fields still missing: "+result.missing.join(", "):"Profile saved.",result.missing.length?"":"success");await loadManagedProfile();}catch(error){showNote(managedStatus,error.message,"error");}});
+          managedContent.replaceChildren(form);showNote(managedStatus,"");
+        }catch(error){showNote(managedStatus,error.message,"error");}}
+        managedRole.addEventListener("change",updateManagedPeople);managedPerson.addEventListener("change",()=>void loadManagedProfile());updateManagedPeople();
         const reviewCards=profileSettings.requests.map(item=>{
           const form=make("form",{class:"card stack"},make("h3",{},item.name+" · "+roles[item.role]),make("p",{class:"muted"},"Submitted "+displayTimestamp(item.submittedAt)),
             ...item.fields.map(fieldInfo=>field(fieldInfo.label,textInput(fieldInfo.key,String(fieldInfo.value||""),{type:/phone/i.test(fieldInfo.label)?"tel":"text",maxlength:"100"}))),
@@ -2771,9 +2937,9 @@
         });
         const profileQueue=make("section",{class:"card stack"},make("h2",{},"Profile requests waiting for review"),...(reviewCards.length?reviewCards:[make("p",{class:"empty"},"No teacher or student profile changes are pending.")]),listPager(profileSettings.total,profileSettings.page,profileSettings.pageSize,next=>{state.profileReviewPage=next;navigate("owner");},"requests"));
         const ownerTabBar=make("div",{class:"actions owner-subtabs","role":"tablist","aria-label":"Owner control sections"}),ownerPanel=make("div",{class:"stack"});
-        const controlTabs={overview:["Overview",[overview]],permissions:["Permissions",[accessTable,permissionTable,teacherWorkRules,perTeacherRulesCard,classResultsControl]],tests:["Test session",[
+        const controlTabs={overview:["Overview",[overview]],permissions:["Permissions",[accessTable,individualPanel,permissionTable,teacherWorkRules,perTeacherRulesCard]],tests:["Test session",[
           make("p",{class:"muted"},"To add a test-session student, assign the student to Pre 9th, 9th, 10th, 11th or 12th on the Students page. Then open this tab, find the student under Student subject enrollment, choose Edit subjects, and select only the subjects they study."),subjectForm,enrollmentTable,passForm]],
-          accounts:["Accounts & profiles",[studentAccounts,profileFieldCard,profileQueue]],security:["Security",[passwordForm]],recovery:["Backup & recovery",[recoveryGuide]]};
+          accounts:["Accounts & profiles",[studentAccounts,profileFieldCard,managedPanel,profileQueue]],security:["Security",[passwordForm]],recovery:["Backup & recovery",[recoveryGuide]]};
         const selectOwnerTab=(key,writeHistory=true)=>{
           if(!controlTabs[key])key="overview";state.ownerControlTab=key;
           ownerTabBar.replaceChildren(...Object.entries(controlTabs).map(([id,[label]])=>button(label,id===key?"primary":"small",()=>selectOwnerTab(id,true),{role:"tab","aria-selected":String(id===key)})));
@@ -3068,8 +3234,7 @@
     try {
       state.user = (await request("/session")).user || null;
       if (state.user) {
-        await refreshAccess();
-        if(state.user.role!=="student")await refreshRoster();
+        await loadUserContext();
         state.teacherId = state.user.teacherId || "";
         const match=/^\/portal\/([^/]+)\/?$/.exec(location.pathname);
         const target=match?decodeURIComponent(match[1]):state.user.role==="student"?"results":"attendance";

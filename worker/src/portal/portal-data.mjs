@@ -24,10 +24,12 @@ let announcementsSchemaReady=false;
 let financeSchemaReady=false;
 let attendanceAuditSchemaReady=false;
 let examReminderSchemaReady=false;
+let teacherAttendanceSchemaReady=false;
 const profileFieldCatalog={
-  teacher:{phone:"Contact phone"},
-  student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone"}
+  teacher:{legalName:"Full legal name",phone:"Contact phone",fatherName:"Father name",currentAddress:"Current address",educationQualifications:"Education and qualifications",teachingExperience:"Teaching experience",cnic:"CNIC number",emergencyContact:"Emergency contact",bankName:"Bank name",bankAccountNumber:"Bank account number",bankAccountName:"Bank account name"},
+  student:{studentPhone:"Student phone",guardianName:"Parent or guardian name",guardianPhone:"Parent or guardian phone",dateOfBirth:"Date of birth",fatherName:"Father name",studentNumber:"Student number",emergencyContactName:"Emergency contact name",emergencyContactPhone:"Emergency contact phone",currentSchool:"Current school",homeAddress:"Home address",marks9:"9th marks",marks10:"10th marks",marks11:"11th marks"}
 };
+const profileDefaults={teacher:{legalName:true,fatherName:false,currentAddress:true,educationQualifications:false,teachingExperience:false,cnic:false,emergencyContact:false,bankName:false,bankAccountNumber:false,bankAccountName:false},student:{dateOfBirth:true,fatherName:true,currentSchool:true,homeAddress:true,studentNumber:false,emergencyContactName:false,emergencyContactPhone:false,marks9:false,marks10:false,marks11:false}};
 async function ensureAttendancePolicySchema(db){
   if(attendancePolicySchemaReady)return;
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_policy_settings (setting_key TEXT PRIMARY KEY,setting_value TEXT NOT NULL CHECK(setting_value IN ('0','1')),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -60,6 +62,72 @@ async function ensureExamReminderSchema(db){
   await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_exam_reminder_audit_recent ON sfa_portal_exam_reminder_audit(changed_at DESC,id DESC)").run();
   examReminderSchemaReady=true;
 }
+async function ensureTeacherAttendanceSchema(db){
+  if(teacherAttendanceSchemaReady)return;
+  await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_teacher_attendance(
+    id TEXT PRIMARY KEY,teacher_id TEXT NOT NULL REFERENCES sfa_teachers(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('absence','late')),day TEXT NOT NULL,time TEXT,note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL,updated_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_teacher_attendance_teacher_date ON sfa_portal_teacher_attendance(teacher_id,kind,day DESC,time DESC)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_teacher_attendance_settings(
+    setting_key TEXT PRIMARY KEY,reset_date TEXT NOT NULL,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_teacher_attendance_audit(
+    id INTEGER PRIMARY KEY,record_id TEXT NOT NULL,teacher_id TEXT NOT NULL,teacher_name TEXT NOT NULL,kind TEXT NOT NULL,
+    action TEXT NOT NULL,day TEXT NOT NULL,time TEXT,note TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_teacher_attendance_audit_date ON sfa_portal_teacher_attendance_audit(changed_at DESC,id DESC)").run();
+  const defaultDay="2000-01-01";
+  for(const key of ["absence","late"])await bind(db,"INSERT INTO sfa_portal_teacher_attendance_settings(setting_key,reset_date,updated_by) VALUES(?,?,'system') ON CONFLICT(setting_key) DO NOTHING",key,defaultDay).run();
+  teacherAttendanceSchemaReady=true;
+}
+async function teacherAttendanceRecords(db,method,params,body,user){
+  await ensureTeacherAttendanceSchema(db);
+  if(method==="GET"){
+    if(user.role!=="owner"&&user.role!=="teacher")fail("Only the owner and teachers can view staff attendance.",403);
+    const resetRows=(await bind(db,"SELECT setting_key AS kind,reset_date AS resetDate FROM sfa_portal_teacher_attendance_settings").all()).results;
+    const resetDates=Object.fromEntries(resetRows.map(row=>[row.kind,row.resetDate]));
+    const teacherId=user.role==="teacher"?user.teacherId:(params.get("teacherId")||"");
+    const clauses=["1=1"],values=[];
+    if(teacherId){clauses.push("r.teacher_id=?");values.push(teacherId);}
+    const rows=(await bind(db,`SELECT r.id,r.teacher_id AS teacherId,t.name AS teacherName,r.kind,r.day,r.time,r.note,r.created_by AS createdBy,r.updated_by AS updatedBy,r.created_at AS createdAt,r.updated_at AS updatedAt
+      FROM sfa_portal_teacher_attendance r JOIN sfa_teachers t ON t.id=r.teacher_id WHERE ${clauses.join(" AND ")}
+      ORDER BY r.day DESC,COALESCE(r.time,'') DESC,t.name COLLATE NOCASE LIMIT 1000`,...values).all()).results;
+    const allTeachers=user.role==="owner"?(await bind(db,"SELECT id,name FROM sfa_teachers WHERE active=1 ORDER BY name COLLATE NOCASE").all()).results:[];
+    const countRows=(await bind(db,"SELECT r.teacher_id AS teacherId,r.kind,COUNT(*) AS count FROM sfa_portal_teacher_attendance r JOIN sfa_portal_teacher_attendance_settings setting ON setting.setting_key=r.kind WHERE r.day>=setting.reset_date"+(teacherId?" AND r.teacher_id=?":"")+" GROUP BY r.teacher_id,r.kind",...(teacherId?[teacherId]:[])).all()).results;
+    const counts=Object.fromEntries(countRows.map(row=>[row.teacherId+"|"+row.kind,Number(row.count)]));
+    return {records:rows,counts,resetDates,teachers:allTeachers,selectedTeacher:teacherId};
+  }
+  if(method!=="PUT")fail("Method unavailable.",405);
+  if(user.role!=="owner")fail("Only the owner can manage staff attendance records.",403);
+  if(body.action==="reset"){
+    const kind=body.kind;if(!["absence","late"].includes(kind))fail("Choose absence or late-arrival count.");
+    const day=validDay(body.resetDate,"Count reset date").value;
+    await bind(db,"INSERT INTO sfa_portal_teacher_attendance_settings(setting_key,reset_date,updated_by) VALUES(?,?,?) ON CONFLICT(setting_key) DO UPDATE SET reset_date=excluded.reset_date,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",kind,day,user.username||user.name||"owner").run();
+    return {saved:true,kind,resetDate:day};
+  }
+  if(body.action==="save"||body.action==="delete"){
+    const id=typeof body.id==="string"&&body.id.trim()?requiredText(body.id,"Record",160):idFor("staff-attendance");
+    const current=await bind(db,"SELECT * FROM sfa_portal_teacher_attendance WHERE id=?",id).first();
+    if(body.action==="delete"){
+      if(!current)fail("Staff attendance record not found.",404);
+      const name=(await bind(db,"SELECT name FROM sfa_teachers WHERE id=?",current.teacher_id).first())?.name||"Former teacher";
+      await db.batch([bind(db,"INSERT INTO sfa_portal_teacher_attendance_audit(record_id,teacher_id,teacher_name,kind,action,day,time,note,changed_by) VALUES(?,?,?,?,?,?,?,?,?)",id,current.teacher_id,name,current.kind,"deleted",current.day,current.time,current.note,user.username||user.name||"owner"),bind(db,"DELETE FROM sfa_portal_teacher_attendance WHERE id=?",id)]);
+      return {saved:true,deleted:true};
+    }
+    const teacherId=requiredText(body.teacherId,"Teacher",160),teacher=await bind(db,"SELECT id,name FROM sfa_teachers WHERE id=? AND active=1",teacherId).first();
+    if(!teacher)fail("Choose an active teacher.");
+    const kind=body.kind;if(!["absence","late"].includes(kind))fail("Choose absence or late arrival.");
+    const day=validDay(body.day,"Date").value,time=kind==="late"?String(body.time||"").trim():"";
+    if(kind==="late"&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))fail("Enter the teacher's arrival time in 24-hour HH:MM format.");
+    const note=typeof body.note==="string"?body.note.trim().slice(0,240):"",actor=user.username||user.name||"owner",action=current?"updated":"added";
+    await db.batch([bind(db,`INSERT INTO sfa_portal_teacher_attendance(id,teacher_id,kind,day,time,note,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET teacher_id=excluded.teacher_id,kind=excluded.kind,day=excluded.day,time=excluded.time,note=excluded.note,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`,id,teacherId,kind,day,time||null,note,actor,actor),bind(db,"INSERT INTO sfa_portal_teacher_attendance_audit(record_id,teacher_id,teacher_name,kind,action,day,time,note,changed_by) VALUES(?,?,?,?,?,?,?,?,?)",id,teacherId,teacher.name,kind,action,day,time||null,note,actor)]);
+    return {saved:true,id};
+  }
+  fail("Unknown staff attendance action.");
+}
 async function attendancePolicy(db,key,fallback=false){
   await ensureAttendancePolicySchema(db);
   const row=await bind(db,"SELECT setting_value FROM sfa_portal_policy_settings WHERE setting_key=?",key).first();
@@ -86,8 +154,9 @@ async function ensureProfileWorkflowSchema(db){
     await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS sfa_portal_profile_one_pending ON sfa_portal_profile_requests(role,profile_id) WHERE status='pending'").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_profile_review_queue ON sfa_portal_profile_requests(status,submitted_at DESC)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_profile_audit(id INTEGER PRIMARY KEY,request_id TEXT NOT NULL,role TEXT NOT NULL,profile_id TEXT NOT NULL,action TEXT NOT NULL,old_json TEXT NOT NULL,new_json TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_extended_profiles(role TEXT NOT NULL CHECK(role IN ('teacher','student')),profile_id TEXT NOT NULL,details_json TEXT NOT NULL DEFAULT '{}',updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(role,profile_id))").run();
     for(const [role,fields] of Object.entries(profileFieldCatalog))for(const key of Object.keys(fields))
-      await db.prepare("INSERT INTO sfa_portal_profile_fields(role,field_key,enabled,required,updated_by) VALUES(?,?,1,0,'system') ON CONFLICT(role,field_key) DO NOTHING").bind(role,key).run();
+      await db.prepare("INSERT INTO sfa_portal_profile_fields(role,field_key,enabled,required,updated_by) VALUES(?,?,1,?,'system') ON CONFLICT(role,field_key) DO NOTHING").bind(role,key,Number(Boolean(profileDefaults[role]?.[key]))).run();
   profileWorkflowSchemaReady=true;
 }
 
@@ -95,15 +164,41 @@ function profileCleanValue(role,key,value,required=false){
   if(typeof value!=="string")fail("Profile details must be text.");
   const clean=value.trim().replace(/\s+/g," ");
   if(required&&!clean)fail("Complete the required profile field: "+profileFieldCatalog[role][key]+".");
-  if(key==="phone"||key==="studentPhone"||key==="guardianPhone")return phone(clean,"Phone number",!required);
-  return clean?requiredText(clean,profileFieldCatalog[role][key],100):"";
+  if(key==="phone"||key==="studentPhone"||key==="guardianPhone"||key==="emergencyContactPhone")return phone(clean,"Phone number",!required);
+  if(key==="dateOfBirth"&&clean){
+    const date=new Date(clean+"T00:00:00.000Z");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(clean)||Number.isNaN(date.getTime())||date.toISOString().slice(0,10)!==clean)fail("Enter a valid date of birth in the provided date field.");
+  }
+  const limit=["educationQualifications","teachingExperience"].includes(key)?3000:240;
+  return clean?requiredText(clean,profileFieldCatalog[role][key],limit):"";
+}
+
+async function extendedProfileValues(db,role,id){
+  const row=await bind(db,"SELECT details_json AS detailsJson FROM sfa_portal_extended_profiles WHERE role=? AND profile_id=?",role,id).first();
+  try{return row?JSON.parse(row.detailsJson)||{}:{};}catch{return {};}
+}
+function profileMissing(role,className,values,settings){
+  const enabled=new Set(settings.filter(row=>row.enabled).map(row=>row.fieldKey));
+  const required=new Set(settings.filter(row=>row.enabled&&row.required).map(row=>row.fieldKey));
+  if(role==="teacher")for(const key of ["legalName","currentAddress"])if(enabled.has(key))required.add(key);
+  if(role==="student")for(const key of ["dateOfBirth","fatherName","currentSchool","homeAddress"])if(enabled.has(key))required.add(key);
+  const grade=String(className||"").trim().toLocaleLowerCase();
+  if(role==="student"){
+    for(const key of ["marks9","marks10","marks11"])if(!enabled.has(key))required.delete(key);
+    if(grade.includes("10")&&enabled.has("marks9"))required.add("marks9");
+    if(grade.includes("11")){if(enabled.has("marks9"))required.add("marks9");if(enabled.has("marks10"))required.add("marks10");}
+    if(grade.includes("12")){if(enabled.has("marks9"))required.add("marks9");if(enabled.has("marks10"))required.add("marks10");if(enabled.has("marks11"))required.add("marks11");}
+    for(const key of ["marks9","marks10","marks11"])if(!(grade.includes("10")&&key==="marks9"||grade.includes("11")&&["marks9","marks10"].includes(key)||grade.includes("12")&&["marks9","marks10","marks11"].includes(key)))required.delete(key);
+  }
+  return [...required].filter(key=>!String(values[key]||"").trim());
 }
 
 async function profileValues(db,role,id){
+  const extra=await extendedProfileValues(db,role,id);
   if(role==="teacher"){
     const row=await bind(db,"SELECT id,name,phone FROM sfa_teachers WHERE id=?",id).first();
     if(!row)fail("Teacher profile not found.",404);
-    return {id:row.id,name:row.name,values:{phone:row.phone||""}};
+    return {id:row.id,name:row.name,values:{legalName:extra.legalName||row.name,phone:row.phone||"",...extra}};
   }
   const row=await bind(db,`SELECT s.id,s.name,s.class_name AS className,t.name AS teacherName,
       p.student_phone AS studentPhone,p.guardian_name AS guardianName,g.phone AS guardianPhone
@@ -111,7 +206,25 @@ async function profileValues(db,role,id){
     LEFT JOIN sfa_portal_student_profiles p ON p.student_id=s.id LEFT JOIN sfa_guardians g ON g.student_id=s.id
     WHERE s.id=?`,id).first();
   if(!row)fail("Student profile not found.",404);
-  return {id:row.id,name:row.name,className:row.className,teacherName:row.teacherName||"",values:{studentPhone:row.studentPhone||"",guardianName:row.guardianName||"",guardianPhone:row.guardianPhone||""}};
+  return {id:row.id,name:row.name,className:row.className,teacherName:row.teacherName||"",values:{studentPhone:row.studentPhone||"",guardianName:row.guardianName||"",guardianPhone:row.guardianPhone||"",...extra}};
+}
+async function storeProfileValues(db,role,id,values,actor){
+  const extra={...await extendedProfileValues(db,role,id),...values};
+  if(role==="teacher"){
+    if(Object.hasOwn(extra,"legalName")){await bind(db,"UPDATE sfa_teachers SET name=? WHERE id=?",requiredText(extra.legalName,"Full legal name"),id).run();delete extra.legalName;}
+    if(Object.hasOwn(extra,"phone")){await bind(db,"UPDATE sfa_teachers SET phone=? WHERE id=?",extra.phone,id).run();delete extra.phone;}
+  }else{
+    const current=await profileValues(db,"student",id);
+    const studentPhone=Object.hasOwn(extra,"studentPhone")?extra.studentPhone:current.values.studentPhone;
+    const guardianName=Object.hasOwn(extra,"guardianName")?extra.guardianName:current.values.guardianName;
+    const guardianPhone=Object.hasOwn(extra,"guardianPhone")?extra.guardianPhone:current.values.guardianPhone;
+    const statements=[bind(db,"INSERT INTO sfa_portal_student_profiles(student_id,student_phone,guardian_name) VALUES(?,?,?) ON CONFLICT(student_id) DO UPDATE SET student_phone=excluded.student_phone,guardian_name=excluded.guardian_name",id,studentPhone||null,guardianName||null)];
+    if(guardianPhone)statements.push(bind(db,"INSERT INTO sfa_guardians(student_id,phone,approved_phone) VALUES(?,?,?) ON CONFLICT(student_id) DO UPDATE SET phone=excluded.phone,approved_phone=excluded.approved_phone",id,guardianPhone,guardianPhone));
+    else statements.push(bind(db,"DELETE FROM sfa_guardians WHERE student_id=?",id));
+    await db.batch(statements);
+    for(const key of ["studentPhone","guardianName","guardianPhone"])delete extra[key];
+  }
+  await bind(db,"INSERT INTO sfa_portal_extended_profiles(role,profile_id,details_json,updated_by) VALUES(?,?,?,?) ON CONFLICT(role,profile_id) DO UPDATE SET details_json=excluded.details_json,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",role,id,JSON.stringify(extra),actor).run();
 }
 
 async function ownerProfiles(db,method,body,user,params=new URLSearchParams()){
@@ -155,8 +268,14 @@ async function ownerProfiles(db,method,body,user,params=new URLSearchParams()){
         approved[key]=profileCleanValue(request.role,key,Object.hasOwn(edits,key)?edits[key]:original,Boolean(setting.required));
       }
       const current=await profileValues(db,request.role,request.profile_id);
+      const profileActor=await bind(db,request.role==="teacher"?"SELECT username FROM sfa_portal_users WHERE role='teacher' AND teacher_id=? AND active=1 ORDER BY rowid DESC LIMIT 1":"SELECT username FROM sfa_portal_student_users WHERE student_id=? AND active=1 ORDER BY rowid DESC LIMIT 1",request.profile_id).first();
       const statements=[];
-      if(request.role==="teacher"&&Object.hasOwn(approved,"phone"))statements.push(bind(db,"UPDATE sfa_teachers SET phone=? WHERE id=?",approved.phone,request.profile_id));
+      if(request.role==="teacher"){
+        if(Object.hasOwn(approved,"phone"))statements.push(bind(db,"UPDATE sfa_teachers SET phone=? WHERE id=?",approved.phone,request.profile_id));
+        if(Object.hasOwn(approved,"legalName"))statements.push(bind(db,"UPDATE sfa_teachers SET name=? WHERE id=?",approved.legalName,request.profile_id));
+        const extra=await extendedProfileValues(db,"teacher",request.profile_id);for(const key of Object.keys(approved))if(!["phone","legalName"].includes(key))extra[key]=approved[key];
+        statements.push(bind(db,"INSERT INTO sfa_portal_extended_profiles(role,profile_id,details_json,updated_by) VALUES('teacher',?,?,?) ON CONFLICT(role,profile_id) DO UPDATE SET details_json=excluded.details_json,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",request.profile_id,JSON.stringify(extra),user.username||user.name));
+      }
       if(request.role==="student"){
         if(Object.hasOwn(approved,"studentPhone")||Object.hasOwn(approved,"guardianName")){
           const studentPhone=Object.hasOwn(approved,"studentPhone")?approved.studentPhone:current.values.studentPhone;
@@ -164,8 +283,10 @@ async function ownerProfiles(db,method,body,user,params=new URLSearchParams()){
           statements.push(bind(db,"INSERT INTO sfa_portal_student_profiles(student_id,student_phone,guardian_name) VALUES(?,?,?) ON CONFLICT(student_id) DO UPDATE SET student_phone=excluded.student_phone,guardian_name=excluded.guardian_name",request.profile_id,studentPhone||null,guardianName||null));
         }
         if(Object.hasOwn(approved,"guardianPhone"))statements.push(bind(db,"INSERT INTO sfa_guardians(student_id,phone,approved_phone) VALUES(?,?,?) ON CONFLICT(student_id) DO UPDATE SET phone=excluded.phone,approved_phone=excluded.approved_phone",request.profile_id,approved.guardianPhone,approved.guardianPhone||null));
+        const extra=await extendedProfileValues(db,"student",request.profile_id);for(const key of Object.keys(approved))if(!["studentPhone","guardianName","guardianPhone"].includes(key))extra[key]=approved[key];
+        statements.push(bind(db,"INSERT INTO sfa_portal_extended_profiles(role,profile_id,details_json,updated_by) VALUES('student',?,?,?) ON CONFLICT(role,profile_id) DO UPDATE SET details_json=excluded.details_json,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",request.profile_id,JSON.stringify(extra),user.username||user.name));
       }
-      statements.push(bind(db,"INSERT INTO sfa_portal_profile_audit(request_id,role,profile_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?,?)",request.id,request.role,request.profile_id,"approve",JSON.stringify(current.values),JSON.stringify(approved),user.username||user.name));
+      statements.push(bind(db,"INSERT INTO sfa_portal_profile_audit(request_id,role,profile_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?,?)",request.id,request.role,request.profile_id,"approve",JSON.stringify(current.values),JSON.stringify(approved),profileActor?.username||user.username||user.name));
       statements.push(bind(db,"UPDATE sfa_portal_profile_requests SET changes_json=?,status='approved',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_note=? WHERE id=? AND status='pending'",JSON.stringify(approved),user.username||user.name,typeof body.note==="string"?body.note.trim().slice(0,300):"",request.id));
       await db.batch(statements);
     }else{
@@ -183,17 +304,18 @@ async function ownerProfiles(db,method,body,user,params=new URLSearchParams()){
 async function ownProfile(db,user,method,body){
   await ensureProfileWorkflowSchema(db);
   if(!["teacher","student"].includes(user.role))fail("Only teachers and students have self-service profile forms.",403);
-  if(!(await portalFeatureAllowed(db,user,"profile")))fail("The owner has disabled profile completion for your account.",403);
   const id=user.role==="teacher"?user.teacherId:user.studentId;
   if(!id)fail("This account is not linked to a profile.",409);
   const profile=await profileValues(db,user.role,id);
   const settings=(await bind(db,"SELECT field_key AS fieldKey,enabled,required FROM sfa_portal_profile_fields WHERE role=?",user.role).all()).results;
+  const missing=profileMissing(user.role,profile.className,profile.values,settings);
+  if(!missing.length&&!(await portalFeatureAllowed(db,user,"profile")))fail("The owner has disabled profile access for your account.",403);
   if(method==="GET"){
     const [pending,recent]=await Promise.all([
       bind(db,"SELECT id,changes_json AS changesJson,submitted_at AS submittedAt FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status='pending'",user.role,id).first(),
       bind(db,"SELECT id,status,changes_json AS changesJson,submitted_at AS submittedAt,reviewed_at AS reviewedAt,review_note AS reviewNote FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status<>'pending' ORDER BY reviewed_at DESC LIMIT 10",user.role,id).all()
     ]);
-    return {...profile,fields:settings.map(row=>({...row,enabled:Boolean(row.enabled),required:Boolean(row.required),label:profileFieldCatalog[user.role][row.fieldKey]})).filter(row=>row.enabled),pending:pending?{id:pending.id,changes:JSON.parse(pending.changesJson),submittedAt:pending.submittedAt}:null,recent:recent.results.map(row=>({...row,changes:JSON.parse(row.changesJson)}))};
+    return {...profile,complete:missing.length===0,missing,fields:settings.map(row=>({...row,enabled:Boolean(row.enabled),required:Boolean(row.required),label:profileFieldCatalog[user.role][row.fieldKey]})).filter(row=>row.enabled),pending:pending?{id:pending.id,changes:JSON.parse(pending.changesJson),submittedAt:pending.submittedAt}:null,recent:recent.results.map(row=>({...row,changes:JSON.parse(row.changesJson)}))};
   }
   if(method!=="PUT")fail("Method unavailable.",405);
   const values=body.values;
@@ -205,13 +327,47 @@ async function ownProfile(db,user,method,body){
     if(!setting||!setting.enabled)fail("This profile field is unavailable. Reload your profile.",403);
     changes[key]=profileCleanValue(user.role,key,value,Boolean(setting.required));
   }
-  for(const row of settings)if(row.enabled&&row.required&&!Object.hasOwn(changes,row.fieldKey))fail("Complete the required profile field: "+profileFieldCatalog[user.role][row.fieldKey]+".");
   if(!Object.keys(changes).length)fail("There are no enabled profile fields to submit.");
+  if(missing.length){
+    const next={...profile.values,...changes},stillMissing=profileMissing(user.role,profile.className,next,settings);
+    if(stillMissing.length)fail("Complete the required profile field: "+profileFieldCatalog[user.role][stillMissing[0]]+".");
+    await storeProfileValues(db,user.role,id,changes,user.username||user.name||user.role);
+    await bind(db,"INSERT INTO sfa_portal_profile_audit(request_id,role,profile_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?,?)",idFor("profile-onboarding"),user.role,id,"onboarding",JSON.stringify(profile.values),JSON.stringify(changes),user.username||user.name||user.role).run();
+    return {submitted:true,completed:true,missing:[]};
+  }
+  for(const row of settings)if(row.enabled&&row.required&&!Object.hasOwn(changes,row.fieldKey))fail("Complete the required profile field: "+profileFieldCatalog[user.role][row.fieldKey]+".");
   const idRequest="profile-"+crypto.randomUUID();
   await bind(db,`INSERT INTO sfa_portal_profile_requests(id,role,profile_id,changes_json,status,submitted_at) VALUES(?,?,?,?,'pending',CURRENT_TIMESTAMP)
     ON CONFLICT(role,profile_id) WHERE status='pending' DO UPDATE SET changes_json=excluded.changes_json,submitted_at=CURRENT_TIMESTAMP`,idRequest,user.role,id,JSON.stringify(changes)).run();
   const pending=await bind(db,"SELECT id FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status='pending'",user.role,id).first();
   return {submitted:true,requestId:pending.id,pending:changes};
+}
+
+async function ownerManagedProfile(db,method,params,body,user){
+  if(user.role!=="owner")fail("Only the owner can manage staff and admission records.",403);
+  await ensureProfileWorkflowSchema(db);
+  const role=typeof (body.role||params.get("role"))==="string"?(body.role||params.get("role")):"",id=typeof (body.profileId||params.get("profileId"))==="string"?(body.profileId||params.get("profileId")):"";
+  if(!["teacher","student"].includes(role)||!id)fail("Choose a teacher or student record.");
+  const person=role==="teacher"?await bind(db,"SELECT id,name FROM sfa_teachers WHERE id=?",id).first():await bind(db,"SELECT id,name,class_name AS className FROM sfa_students WHERE id=?",id).first();
+  if(!person)fail("That person record was not found.",404);
+  const profile=await profileValues(db,role,id),settings=(await bind(db,"SELECT field_key AS fieldKey,enabled,required FROM sfa_portal_profile_fields WHERE role=?",role).all()).results;
+  if(method==="GET")return {...profile,role,fields:settings.map(row=>({...row,enabled:Boolean(row.enabled),required:Boolean(row.required),label:profileFieldCatalog[role][row.fieldKey]})),missing:profileMissing(role,profile.className,profile.values,settings)};
+  if(method!=="PUT")fail("Method unavailable.",405);
+  if(body.action==="clear"){
+    const key=body.fieldKey;if(!profileFieldCatalog[role]?.[key])fail("Choose a valid profile field.");
+    const old={...profile.values},next={...profile.values,[key]:""};
+    await db.batch([bind(db,"INSERT INTO sfa_portal_profile_audit(request_id,role,profile_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?,?)",idFor("owner-profile"),role,id,"owner_clear",JSON.stringify(old),JSON.stringify(next),user.username||user.name||"owner")]);
+    await storeProfileValues(db,role,id,{[key]:""},user.username||user.name||"owner");
+    return {saved:true,missing:profileMissing(role,profile.className,next,settings)};
+  }
+  if(body.action!=="save"||!body.values||typeof body.values!=="object"||Array.isArray(body.values))fail("Choose profile values to save.");
+  const changes={};for(const [key,value] of Object.entries(body.values)){if(!profileFieldCatalog[role]?.[key])fail("A profile field is invalid.");changes[key]=profileCleanValue(role,key,value,false);}
+  const next={...profile.values,...changes};
+  const missing=profileMissing(role,profile.className,next,settings);
+  for(const key of missing)if(!String(next[key]||"").trim())fail("Complete the required profile field: "+profileFieldCatalog[role][key]+".");
+  await storeProfileValues(db,role,id,changes,user.username||user.name||"owner");
+  await bind(db,"INSERT INTO sfa_portal_profile_audit(request_id,role,profile_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?,?)",idFor("owner-profile"),role,id,"owner_edit",JSON.stringify(profile.values),JSON.stringify(next),user.username||user.name||"owner").run();
+  return {saved:true,missing};
 }
 
 async function ensureAnnouncementsSchema(db){
@@ -549,6 +705,8 @@ async function teacherRecord(db, body) {
   const statements = [bind(db, `INSERT INTO sfa_teachers(id,name,phone,active) VALUES(?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name,phone=excluded.phone,active=excluded.active`,
     id, name, number, Number(active))];
+  const extraProfile=await extendedProfileValues(db,"teacher",id);
+  if(Object.hasOwn(extraProfile,"legalName")){extraProfile.legalName=name;statements.push(bind(db,"INSERT INTO sfa_portal_extended_profiles(role,profile_id,details_json,updated_by) VALUES('teacher',?,?,?) ON CONFLICT(role,profile_id) DO UPDATE SET details_json=excluded.details_json,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",id,JSON.stringify(extraProfile),"owner"));}
   const oldValues=previous?{name:previous.name,phone:previous.phone||"",active:Boolean(previous.active)}:{};
   const newValues={name,phone:number,active};
   if(!previous||JSON.stringify(oldValues)!==JSON.stringify(newValues))statements.push(bind(db,
@@ -1172,9 +1330,9 @@ async function ownerAttendanceAudit(db, params) {
   return {from:from.value,to:to.value,rows:query.results.slice(0,500),offset:rawOffset+Math.min(query.results.length,500),hasMore:query.results.length>500};
 }
 
-async function ownerActivity(db,day){
-  await Promise.all([ensureAttendanceAuditSchema(db),ensureStudentLeaveSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db),ensureExamReminderSchema(db)]);
-  const [attendance,leaves,marks,statuses,requests,profiles,documents,exams]=await Promise.all([
+async function ownerActivity(db,day,typeFilter="",actorFilter="",page=1){
+  await Promise.all([ensureAttendanceAuditSchema(db),ensureStudentLeaveSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db),ensureExamReminderSchema(db),ensureTeacherAttendanceSchema(db)]);
+  const [attendance,leaves,marks,statuses,requests,profiles,documents,exams,staff]=await Promise.all([
     bind(db,`SELECT 'attendance-'||a.id AS id,'attendance' AS type,a.created_at AS at,
       CASE WHEN a.username='owner' THEN 'Owner' ELSE COALESCE(actor.name,actor.username,a.username,'System') END AS actor,
       CASE a.action WHEN 'submit' THEN 'Attendance submitted' ELSE 'Attendance corrected' END AS title,
@@ -1201,11 +1359,11 @@ async function ownerActivity(db,day){
       changes_json AS changesJson,status,reviewed_by AS reviewedBy,reviewed_at AS reviewedAt,review_note AS reviewNote,created_at AS createdAt
       FROM sfa_portal_test_correction_requests WHERE date(created_at,'+5 hours')=? OR date(reviewed_at,'+5 hours')=?
       ORDER BY COALESCE(reviewed_at,created_at) DESC,id DESC`).bind(day,day).all(),
-    bind(db,`SELECT 'profile-'||a.id AS id,'profile' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'Owner') END AS actor,
+    bind(db,`SELECT 'profile-'||a.id AS id,'profile' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(t.name,u.name,a.changed_by,'Owner') END AS actor,
       'Teacher profile changed' AS title,t.name AS personName,'teacher' AS role,a.action,a.old_json AS oldJson,a.new_json AS newJson
       FROM sfa_portal_profile_audit a JOIN sfa_teachers t ON a.role='teacher' AND t.id=a.profile_id LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
       WHERE a.role='teacher' AND a.action<>'reject' AND date(a.changed_at,'+5 hours')=?
-      UNION ALL SELECT 'profile-'||a.id AS id,'profile' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'Owner') END AS actor,
+      UNION ALL SELECT 'profile-'||a.id AS id,'profile' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(s.name,u.name,a.changed_by,'Owner') END AS actor,
       'Student profile changed' AS title,s.name AS personName,'student' AS role,a.action,a.old_json AS oldJson,a.new_json AS newJson
       FROM sfa_portal_profile_audit a JOIN sfa_students s ON a.role='student' AND s.id=a.profile_id LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
       WHERE a.role='student' AND a.action<>'reject' AND date(a.changed_at,'+5 hours')=? ORDER BY at DESC`).bind(day,day).all(),
@@ -1216,9 +1374,15 @@ async function ownerActivity(db,day){
     bind(db,`SELECT 'exam-reminder-'||a.id AS id,'exam' AS type,a.changed_at AS at,CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'Owner') END AS actor,
       'Exam reminder · '||action AS title,student_name AS studentName,exam_name AS detail
       FROM sfa_portal_exam_reminder_audit a LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
+      WHERE date(a.changed_at,'+5 hours')=? ORDER BY a.changed_at DESC,a.id DESC`).bind(day).all(),
+    bind(db,`SELECT 'staff-attendance-'||a.id AS id,'staff' AS type,a.changed_at AS at,
+      CASE WHEN a.changed_by='owner' THEN 'Owner' ELSE COALESCE(u.name,a.changed_by,'System') END AS actor,
+      'Teacher '+CASE a.kind WHEN 'absence' THEN 'absence' ELSE 'late arrival' END||' '+a.action AS title,
+      a.teacher_name AS personName,a.kind,a.day AS date,a.time,a.note AS detail
+      FROM sfa_portal_teacher_attendance_audit a LEFT JOIN sfa_portal_users u ON u.username=a.changed_by
       WHERE date(a.changed_at,'+5 hours')=? ORDER BY a.changed_at DESC,a.id DESC`).bind(day).all()
   ]);
-  const rows=[attendance,leaves,marks,statuses,profiles,documents,exams].flatMap(result=>result.results||[]);
+  const rows=[attendance,leaves,marks,statuses,profiles,documents,exams,staff].flatMap(result=>result.results||[]);
   for(const request of requests.results||[]){
     let parsed={changes:[],initialEntries:[]};try{parsed=JSON.parse(request.changesJson)||parsed;}catch{}
     const changes=[...(parsed.changes||[]),...(parsed.initialEntries||[])].map(item=>({studentName:item.studentName||"Student",previousValue:item.oldAbsent?"Absent":item.oldObtained==null?"Not entered":item.oldObtained,
@@ -1255,7 +1419,14 @@ async function ownerActivity(db,day){
     }
   }
   rows.sort((a,b)=>String(b.at).localeCompare(String(a.at))||String(b.id).localeCompare(String(a.id)));
-  return {date:day,rows};
+  const ownerRows=(await bind(db,"SELECT username,name FROM sfa_portal_users WHERE role='owner'").all()).results||[];
+  const ownerNames=new Set(["owner",...ownerRows.flatMap(row=>[row.username,row.name])].filter(Boolean).map(value=>String(value).toLocaleLowerCase()));
+  const staffRows=rows.filter(row=>!ownerNames.has(String(row.actor||"").toLocaleLowerCase()));
+  const actors=[...new Set(staffRows.map(row=>row.actor||"System"))].sort((a,b)=>a.localeCompare(b));
+  const types=[...new Set(staffRows.map(row=>row.type))].sort();
+  const filtered=staffRows.filter(row=>(!typeFilter||row.type===typeFilter)&&(!actorFilter||row.actor===actorFilter));
+  const pageSize=25,offset=(page-1)*pageSize;
+  return {date:day,rows:filtered.slice(offset,offset+pageSize),page,pageSize,total:filtered.length,pages:Math.max(1,Math.ceil(filtered.length/pageSize)),actors,types};
 }
 
 export async function handlePortalData(request, env, user, body) {
@@ -1265,13 +1436,29 @@ export async function handlePortalData(request, env, user, body) {
   const db = env.DB;
   try {
     if (!user || !["owner","teacher","helper","student"].includes(user.role)) return json({ error: "Sign in to continue." }, 401);
+    if(["teacher","student"].includes(user.role)&&!url.pathname.endsWith("/profile")&&!url.pathname.endsWith("/access")&&!url.pathname.endsWith("/session")&&!url.pathname.endsWith("/logout")){
+      await ensureProfileWorkflowSchema(db);
+      const id=user.role==="teacher"?user.teacherId:user.studentId,p=await profileValues(db,user.role,id),settings=(await bind(db,"SELECT field_key AS fieldKey,enabled,required FROM sfa_portal_profile_fields WHERE role=?",user.role).all()).results,missing=profileMissing(user.role,p.className,p.values,settings);
+      if(missing.length)return json({error:"Complete your required profile details before opening the dashboard.",profileRequired:true,missing},403);
+    }
+    if(url.pathname==="/portal/api/teacher-attendance"&&(method==="GET"||method==="PUT"))return json(await teacherAttendanceRecords(db,method,url.searchParams,body,user));
+    if(url.pathname==="/portal/api/students/schools"&&method==="GET"){
+      if(user.role!=="owner")return json({error:"Only the owner can view student school details."},403);
+      await ensureProfileWorkflowSchema(db);
+      return json({schools:(await bind(db,"SELECT profile_id AS studentId,json_extract(details_json,'$.currentSchool') AS currentSchool FROM sfa_portal_extended_profiles WHERE role='student'").all()).results||[]});
+    }
     if(url.pathname==="/portal/api/owner-activity"&&method==="GET"){
       if(user.role!=="owner")return json({error:"Only the owner can review the activity feed."},403);
       const day=validDay(url.searchParams.get("date")||dayInPakistan().slice(0,10)).value;
-      return json(await ownerActivity(db,day));
+      const type=typeof url.searchParams.get("type")==="string"?url.searchParams.get("type").slice(0,40):"";
+      const actor=typeof url.searchParams.get("by")==="string"?url.searchParams.get("by").slice(0,100):"";
+      const rawPage=Number(url.searchParams.get("page")||1),page=Number.isSafeInteger(rawPage)&&rawPage>0?rawPage:1;
+      if(page>10000)return json({error:"Choose a lower activity page."},400);
+      return json(await ownerActivity(db,day,type,actor,page));
     }
     if(url.pathname==="/portal/api/finance"&&(method==="GET"||method==="PUT")) return json(await ownerFinance(db,method,url.searchParams,body,user));
     if(url.pathname==="/portal/api/profile"&&(method==="GET"||method==="PUT")) return json(await ownProfile(db,user,method,body));
+    if(url.pathname==="/portal/api/managed-profile"&&(method==="GET"||method==="PUT"))return json(await ownerManagedProfile(db,method,url.searchParams,body,user));
     if(url.pathname==="/portal/api/announcements"&&(method==="GET"||method==="PUT")) return json(await portalAnnouncements(db,user,method,body,url.searchParams));
     if(url.pathname==="/portal/api/profiles"&&(method==="GET"||method==="PUT")){
       if(user.role!=="owner")return json({error:"Only the owner can review profile requests and configure profile fields."},403);

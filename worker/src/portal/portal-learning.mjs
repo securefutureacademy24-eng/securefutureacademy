@@ -401,6 +401,7 @@ async function getMessageFile(db,user,url){
 
 async function studentDocumentAccess(db,user,studentId){
   if(owner(user))return true;
+  if(user.role==="student")return user.studentId===studentId&&await portalFeatureAllowed(db,user,"student_documents");
   if(user.role==="helper")return await portalFeatureAllowed(db,user,"student_documents");
   if(user.role!=="teacher"||!(await portalFeatureAllowed(db,user,"student_documents")))return false;
   return Boolean(await bind(db,`SELECT 1 FROM sfa_students s WHERE s.id=? AND s.active=1 AND
@@ -413,12 +414,13 @@ function driveLink(value){
   return url.href;
 }
 async function listStudentDocuments(db,user,params){
-  if(!["owner","teacher","helper"].includes(user.role))fail("Student documents are available to academy staff only.",403);
+  if(!["owner","teacher","helper","student"].includes(user.role))fail("Student documents are not available to this account.",403);
   if(!owner(user)&&!(await portalFeatureAllowed(db,user,"student_documents")))fail("The owner has disabled student-document access.",403);
   let teacherFilter=params.get("teacherId")||"";
   if(user.role==="teacher"&&teacherFilter&&teacherFilter!==user.teacherId)fail("You can only open your own assigned students.",403);
   if(user.role==="teacher")teacherFilter=user.teacherId;
   const selectedId=params.get("studentId")||"";
+  if(user.role==="student"&&selectedId!==user.studentId)fail("Students can open only their own document cards.",403);
   if(selectedId){
     if(selectedId.length>160||!(await studentDocumentAccess(db,user,selectedId)))fail("You do not have access to this student's documents.",403);
     const student=await bind(db,"SELECT id,name,class_name AS className,teacher_id AS teacherId FROM sfa_students WHERE id=? AND active=1",selectedId).first();

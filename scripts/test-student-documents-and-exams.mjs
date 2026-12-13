@@ -65,6 +65,8 @@ assert.equal(result.status,400,"an exam cannot end before it starts");
 result=await data(owner,"exam-reminders","PUT",{action:"save",studentId:"s1",examName:"Midterm",startDate:"2026-12-12"});
 assert.equal(result.status,200);const reminderId=result.data.id;
 assert.equal((await data(teacher1,"exam-reminders")).status,403,"staff cannot view or manage the owner reminder list");
+const onboarding=await data(teacher1,"profile","PUT",{values:{legalName:"Teacher One",currentAddress:"Sialkot"}});
+assert.equal(onboarding.data.completed,true,"teacher onboarding stores the required profile information before staff dashboard use");
 const attendance=await data(teacher1,"attendance","GET",{},"?date=2026-12-12&teacherId=t1");
 assert.equal(attendance.status,200);assert.equal(attendance.data.examReminders[0].id,reminderId,"attendance reads include active reminders for the assigned teacher");
 assert.equal((await data(owner,"exam-reminders")).data.reminders.length,1,"owner can review active reminders");
