@@ -95,6 +95,11 @@ CREATE TABLE IF NOT EXISTS sfa_portal_test_absences (
   student_id TEXT NOT NULL REFERENCES sfa_students(id), marked_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(test_id,student_id)
 );
+CREATE TABLE IF NOT EXISTS sfa_portal_test_blanks (
+  test_id TEXT NOT NULL REFERENCES sfa_portal_tests(id) ON DELETE CASCADE,
+  student_id TEXT NOT NULL REFERENCES sfa_students(id), updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(test_id,student_id)
+);
 CREATE TABLE IF NOT EXISTS sfa_portal_test_status_audit (
   id INTEGER PRIMARY KEY,test_id TEXT NOT NULL,test_date TEXT NOT NULL,class_name TEXT NOT NULL,subject_name TEXT NOT NULL,
   student_id TEXT NOT NULL,student_name TEXT NOT NULL,changed_by TEXT NOT NULL,previous_status TEXT,new_status TEXT NOT NULL,
@@ -391,6 +396,7 @@ async function getTests(db, url, user) {
     students = await testRoster(db, className, subjectId);
     const attendanceAbsent=await attendanceAbsencesForTest(db,date,className,subjectId);
     const priorByStudent=new Map();
+    const explicitBlanks=new Set();
     test = await academicBind(db, `SELECT t.*,s.name AS subject_name FROM sfa_portal_tests t
       JOIN sfa_portal_subjects s ON s.id=t.subject_id WHERE t.test_date=? AND t.class_name=? AND t.subject_id=?`, date,className,subjectId).first();
     if (test) {
@@ -401,6 +407,8 @@ async function getTests(db, url, user) {
         LEFT JOIN sfa_portal_users main_user ON main_user.teacher_id=assigned.teacher_id AND main_user.role='teacher'
         WHERE m.test_id=?`, test.id).all();
       for(const row of prior.results)priorByStudent.set(row.student_id,row);
+      const blankRows=await academicBind(db,"SELECT student_id FROM sfa_portal_test_blanks WHERE test_id=?",test.id).all();
+      for(const row of blankRows.results)explicitBlanks.add(row.student_id);
     }
     for(const student of students){
       const row=priorByStudent.get(student.id);
@@ -415,6 +423,7 @@ async function getTests(db, url, user) {
           marks[student.id]=Number(row.obtained);
         }
       }else{
+        if(explicitBlanks.has(student.id)){marks[student.id]="";absences[student.id]=false;continue;}
         const absent=attendanceAbsent.has(student.id);
         marks[student.id]=absent?0:"";absences[student.id]=absent;
         if(absent&&user.role==="teacher"&&student.assignedTeacherId!==user.teacherId){
@@ -591,8 +600,13 @@ async function reviewCorrectionRequest(db,user,body){
   }
   for(const change of changes){
     const clearsEntry=!Boolean(change.newAbsent)&&change.newObtained===null;
-    if(clearsEntry)statements.push(academicBind(db,"DELETE FROM sfa_portal_test_marks WHERE test_id=? AND student_id=?",request.test_id,change.studentId));
-    else statements.push(academicBind(db,"UPDATE sfa_portal_test_marks SET obtained=?,updated_by=?,updated_at=? WHERE test_id=? AND student_id=?",Number(change.newObtained),entryAuthor,now,request.test_id,change.studentId));
+    if(clearsEntry){
+      statements.push(academicBind(db,"DELETE FROM sfa_portal_test_marks WHERE test_id=? AND student_id=?",request.test_id,change.studentId));
+      statements.push(academicBind(db,"INSERT INTO sfa_portal_test_blanks(test_id,student_id,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(test_id,student_id) DO UPDATE SET updated_by=excluded.updated_by,updated_at=excluded.updated_at",request.test_id,change.studentId,entryAuthor,now));
+    }else{
+      statements.push(academicBind(db,"DELETE FROM sfa_portal_test_blanks WHERE test_id=? AND student_id=?",request.test_id,change.studentId));
+      statements.push(academicBind(db,"UPDATE sfa_portal_test_marks SET obtained=?,updated_by=?,updated_at=? WHERE test_id=? AND student_id=?",Number(change.newObtained),entryAuthor,now,request.test_id,change.studentId));
+    }
     if(change.oldObtained!==change.newObtained)statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit
       (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,change.studentId,change.studentName,entryAuthor,Number(change.oldObtained),clearsEntry?"Blank":Number(change.newObtained),Number(request.new_total),now));
@@ -604,6 +618,7 @@ async function reviewCorrectionRequest(db,user,body){
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,change.studentId,change.studentName,entryAuthor,change.oldAbsent?"Absent":change.oldObtained===null?"Blank":"Present",change.newAbsent?"Absent":clearsEntry?"Blank":"Present",Number(request.new_total),now));
   }
   for(const entry of initialEntries){
+    statements.push(academicBind(db,"DELETE FROM sfa_portal_test_blanks WHERE test_id=? AND student_id=?",request.test_id,entry.studentId));
     statements.push(academicBind(db,"INSERT INTO sfa_portal_test_marks(test_id,student_id,obtained,updated_by,updated_at) VALUES(?,?,?,?,?)",request.test_id,entry.studentId,Number(entry.obtained),entryAuthor,now));
     statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit(test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_marks,new_marks,total_marks,changed_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`,request.test_id,request.test_date,request.class_name,request.subject_name,entry.studentId,entry.studentName,entryAuthor,null,Number(entry.obtained),Number(request.new_total),now));
@@ -767,6 +782,8 @@ async function saveTest(db,user,body) {
   const testId=previousTest?.id||"test-"+crypto.randomUUID();
   const oldRows=previousTest?await academicBind(db,`SELECT m.student_id,m.obtained,m.updated_by,m.updated_at,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,a.marked_by,a.updated_at AS absence_updated_at
     FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`,testId).all():{results:[]};
+  const oldBlankRows=previousTest?await academicBind(db,"SELECT student_id FROM sfa_portal_test_blanks WHERE test_id=?",testId).all():{results:[]};
+  const oldBlankIds=new Set(oldBlankRows.results.map(row=>row.student_id));
   const oldMap=new Map(oldRows.results.map(row=>[row.student_id,{obtained:Number(row.obtained),absent:Boolean(row.absent),updatedBy:row.updated_by,updatedAt:row.updated_at,markedBy:row.marked_by,absenceUpdatedAt:row.absence_updated_at}]));
   if(previousTest&&Number(previousTest.total_marks)!==total&&[...oldMap.values()].some(row=>!row.absent&&row.obtained>total))academicFail("Maximum marks cannot be lower than a student's already saved obtained marks.");
   const attendanceAbsent=await attendanceAbsencesForTest(db,testDate,className,subject.id);
@@ -851,6 +868,7 @@ async function saveTest(db,user,body) {
     const entry=finalMap.get(student.id);
     if(!entry){
       const previous=oldMap.get(student.id);
+      statements.push(academicBind(db,"INSERT INTO sfa_portal_test_blanks(test_id,student_id,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(test_id,student_id) DO NOTHING",testId,student.id,actor,now));
       if(previous){
         statements.push(academicBind(db,"DELETE FROM sfa_portal_test_marks WHERE test_id=? AND student_id=?",testId,student.id));
         statements.push(academicBind(db,"DELETE FROM sfa_portal_test_absences WHERE test_id=? AND student_id=?",testId,student.id));
@@ -860,11 +878,16 @@ async function saveTest(db,user,body) {
         if(previous.absent)statements.push(academicBind(db,`INSERT INTO sfa_portal_test_status_audit
           (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_status,new_status,total_marks,changed_at)
           VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,student.id,student.name,actor,"Absent","Blank",total,now));
+      }else if(attendanceAbsent.has(student.id)&&!oldBlankIds.has(student.id)){
+        statements.push(academicBind(db,`INSERT INTO sfa_portal_test_status_audit
+          (test_id,test_date,class_name,subject_name,student_id,student_name,changed_by,previous_status,new_status,total_marks,changed_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)`,testId,testDate,className,subject.name,student.id,student.name,actor,"Absent","Blank",total,now));
       }
       continue;
     }
     const {obtained,absent}=entry;
     const previous=oldMap.get(student.id);
+    statements.push(academicBind(db,"DELETE FROM sfa_portal_test_blanks WHERE test_id=? AND student_id=?",testId,student.id));
     statements.push(academicBind(db,`INSERT INTO sfa_portal_test_marks(test_id,student_id,obtained,updated_by,updated_at) VALUES(?,?,?,?,?)
       ON CONFLICT(test_id,student_id) DO UPDATE SET obtained=excluded.obtained,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,testId,student.id,obtained,actor,now));
     if(previous===undefined||previous.obtained!==obtained) statements.push(academicBind(db,`INSERT INTO sfa_portal_test_audit

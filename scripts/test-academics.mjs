@@ -1056,6 +1056,7 @@ assert.equal(db.sqlite.prepare("SELECT obtained FROM sfa_portal_test_marks WHERE
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_correction_requests WHERE test_id=?").get(partialFirst.data.testId).count,1,"only edits after completion create an approval request");
 const completedQueue=(await call("tests/requests","GET")).data.requests[0];
 assert.equal((await call("tests/requests","PUT",undefined,{requestId:completedQueue.id,decision:"approve"})).status,200,"owner can resolve a completed-list correction before reviewing another change");
+db.prepare("INSERT INTO sfa_submissions(day,teacher_id,marks_json) VALUES(?,?,?)").bind(partialDate,"t2",JSON.stringify([[partialStudentIds[2],"A"],[partialStudentIds[3],"A"]])).run();
 const clearAbsentRequest=await call("tests","PUT",teacher,{date:partialDate,className:"Pre 9th",subjectId:subject.id,totalMarks:10,marks:[[partialStudentIds[2],null,false]],correctionNote:"This student did not take this subject test; remove the mistaken absence."});
 assert.equal(clearAbsentRequest.data.requestPending,true,"clearing an absent result to blank on a completed test requests owner approval");
 const clearAbsentQueue=(await call("tests/requests","GET")).data.requests[0];
@@ -1068,12 +1069,16 @@ assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_ab
 let clearedAbsentListing=await call("tests?date="+partialDate+"&className=Pre%209th&subjectId="+subject.id,"GET");
 assert.equal(clearedAbsentListing.data.absences[partialStudentIds[2]],false,"the cleared student is no longer marked absent in the subject test");
 assert.equal(clearedAbsentListing.data.marks[partialStudentIds[2]],"","the cleared student has no recorded score for that subject test");
+assert.equal(db.sqlite.prepare("SELECT json_extract(mark.value,'$[1]') AS status FROM sfa_submissions sub,json_each(sub.marks_json) mark WHERE sub.day=? AND json_extract(mark.value,'$[0]')=?").get(partialDate,partialStudentIds[2]).status,"A","clearing a test absence does not change the separate attendance record");
 assert.ok(clearedAbsentListing.data.audit.some(row=>row.studentName==="Partial Student 3"&&row.newMarks==="Blank"),"clearing a result is retained in the marks audit as Blank");
 assert.ok(clearedAbsentListing.data.audit.some(row=>row.studentName==="Partial Student 3"&&row.previousMarks==="Absent"&&row.newMarks==="Blank"),"clearing an absence is retained in the status audit as Absent to Blank");
 const ownerClearAbsent=await call("tests","PUT",undefined,{date:partialDate,className:"Pre 9th",subjectId:subject.id,totalMarks:10,marks:[[partialStudentIds[3],null,false]]});
 assert.equal(ownerClearAbsent.status,200,"owner can directly clear an absent result to blank without a correction request");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_marks WHERE test_id=? AND student_id=?").get(partialFirst.data.testId,partialStudentIds[3]).count,0,"owner correction deletes the mistaken mark row");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_absences WHERE test_id=? AND student_id=?").get(partialFirst.data.testId,partialStudentIds[3]).count,0,"owner correction deletes the mistaken absent row");
+clearedAbsentListing=await call("tests?date="+partialDate+"&className=Pre%209th&subjectId="+subject.id,"GET");
+assert.equal(clearedAbsentListing.data.absences[partialStudentIds[3]],false,"an attendance absence does not reappear after the owner explicitly clears the test result");
+assert.equal(clearedAbsentListing.data.marks[partialStudentIds[3]],"","an explicit blank override remains blank after reload");
 
 const stressStudentIds=Array.from({length:1000},(_,index)=>"stress-student-"+String(index).padStart(4,"0"));
 const stressDays=[],stressAttendanceJson=new Map();
