@@ -59,7 +59,8 @@ assert.match(portalHtml,/event\.key==="Escape"[\s\S]{0,220}sidebarToggle\.focus\
 assert.match(portalHtml,/@media\(max-width:24rem\)/,"mobile layout includes narrow 320px and smaller screens");
 assert.match(portalHtml,/permission-cards-mobile/ ,"role permissions have a dedicated mobile card layout instead of a clipped wide matrix");
 assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem;width:2\.45rem;height:2\.45rem;padding:0;display:grid;place-items:center/ ,"mobile navigation uses a text-free centered hamburger icon");
-assert.match(portalHtml,/helper\?\["attendance","tests","student_documents","announcements"\]/,"helpers have test marks and full-roster student documents navigation");
+assert.match(portalHtml,/helper\?\["attendance","tests","test_results","student_documents","announcements"\]/,"helpers have test-mark entry, review and full-roster student documents navigation");
+assert.match(portalHtml,/teacher\?\["attendance","attendance_insights","tests","test_results","results"/,"teachers have a test-mark review navigation item");
 assert.match(portalHtml,/const rows = students\.map\(student => \{/,"attendance roster renders each student's row as a DOM node");
 assert.match(portalHtml,/class:"attendance-reminders"/,"exam reminders use a separate row region from attendance controls");
 assert.match(portalHtml,/\.student-info\{display:grid;gap:\.28rem;min-width:0\}/,"student name and reminders are grouped without competing with status controls");
@@ -469,10 +470,10 @@ assert.equal((await call("tests/report?from="+date+"&to="+date+"&className=Extra
 for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"testPermission",teacherId,enabled:true});
 
 let roleAccess=await call("access","GET",teacher);
-assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,results:true,learning:true,student_documents:true,profile:true,announcements:true},"teacher access includes owner-published learning materials and assigned student documents by default");
+assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,test_results:true,results:true,learning:true,student_documents:true,profile:true,announcements:true},"teacher access includes test-mark review, owner-published learning materials and assigned student documents by default");
 const helper={role:"helper",username:"helper.test"};
 const helperAccess=await call("access","GET",helper);
-assert.deepEqual(helperAccess.data.features,{attendance:true,tests:true,student_documents:true,announcements:true},"helpers can work with any teacher's attendance and marks and browse all student documents unless the owner disables either role permission");
+assert.deepEqual(helperAccess.data.features,{attendance:true,tests:true,test_results:true,student_documents:true,announcements:true},"helpers can review test marks, work with any teacher's attendance and marks, and browse all student documents unless the owner disables those role permissions");
 const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
 const teacherRosterData=await teacherRoster.json();
 assert.equal(teacherRosterData.students.length,3,"attendance roster remains limited to the signed-in teacher's assigned students");
@@ -958,6 +959,20 @@ assert.equal(assignedTeacherFill.status,200,"the assigned main teacher can fill 
 assert.equal(assignedTeacherFill.data.complete,true,"a test list completes after every roster student has marks or an absent status");
 const completedList=await call("tests?date="+partialDate+"&className=Pre%209th&subjectId="+subject.id,"GET",teacher);
 assert.equal(completedList.data.test.complete,true,"completed state remains visible after reload");
+const teacherReview=await call("tests/review?date="+partialDate+"&teacherId=t2","GET",teacher);
+assert.equal(teacherReview.status,200,"teacher can open the test-mark review API");
+assert.equal(teacherReview.data.mode,"teacher","teacher review is limited to the signed-in teacher's own submitted lists");
+assert.ok(teacherReview.data.lists.length>0&&teacherReview.data.lists.every(list=>list.entries.every(entry=>partialStudentIds.includes(entry.studentId))),"teacher review ignores a forged teacher filter and returns only their assigned students");
+assert.ok(teacherReview.data.availableLists.every(list=>list.students.every(student=>db.sqlite.prepare("SELECT teacher_id FROM sfa_students WHERE id=?").get(student.id)?.teacher_id==="t1")),"teacher missing-list review does not disclose other students in the same class");
+const helperReview=await call("tests/review?date="+partialDate+"&teacherId=t2","GET",{role:"helper",username:"helper.test"});
+assert.equal(helperReview.status,200,"helper can review another teacher's submitted marks");
+assert.equal(helperReview.data.mode,"teacher","helper can filter review by a teacher");
+const ownerReview=await call("tests/review?date="+partialDate,"GET",{role:"owner",username:"owner"});
+assert.equal(ownerReview.status,200,"owner retains academy-wide test marks review");
+assert.equal(ownerReview.data.mode,"class","owner can review the whole class results");
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"test_results",enabled:false})).status,200,"owner can disable test review for teachers");
+assert.equal((await call("tests/review?date="+partialDate,"GET",teacher)).status,403,"disabled teacher test review is blocked by the API");
+assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"test_results",enabled:true})).status,200,"owner can restore teacher test review access");
 assert.equal((await call("tests","PUT",{...teacher,username:"teacher.two",teacherId:"t2"},{date:partialDate,className:"Pre 9th",subjectId:subject.id,totalMarks:10,marks:[[partialStudentIds[0],5,false]]})).status,403,"another teacher cannot overwrite the assigned main teacher's entry after list completion");
 const completedCorrection=await call("tests","PUT",teacher,{date:partialDate,className:"Pre 9th",subjectId:subject.id,totalMarks:10,marks:[[partialStudentIds[0],5,false]],correctionNote:"Checked the answer sheet."});
 assert.equal(completedCorrection.data.requestPending,true,"editing a completed list requires owner approval");

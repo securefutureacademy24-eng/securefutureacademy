@@ -9,7 +9,7 @@ const academicFail = (message, status) => { throw new AcademicError(message, sta
 const academicBind = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const academicJson = (value, status = 200) => Response.json(value, {status, headers:{"Cache-Control":"no-store"}});
 const owner = user => user.role === "owner";
-const roleFeatures = {teacher:["attendance","attendance_insights","tests","results","learning","student_documents","profile","announcements"],helper:["attendance","tests","student_documents","announcements"],student:["results","learning","conversation","profile","announcements"]};
+const roleFeatures = {teacher:["attendance","attendance_insights","tests","test_results","results","learning","student_documents","profile","announcements"],helper:["attendance","tests","test_results","student_documents","announcements"],student:["results","learning","conversation","profile","announcements"]};
 const validDate = value => {
   if (typeof value !== "string" || !/^20\d\d-\d\d-\d\d$/.test(value)) academicFail("Enter a valid test date.");
   const date = new Date(value + "T00:00:00Z");
@@ -437,12 +437,20 @@ async function getTests(db, url, user) {
 }
 
 async function getOwnerTestReview(db,url,user){
-  if(!owner(user))academicFail("Only the owner can review all test-mark lists.",403);
+  if(!owner(user)&&!["teacher","helper"].includes(user.role))academicFail("This account cannot review test-mark lists.",403);
+  if(!owner(user)&&!(await portalFeatureAllowed(db,user,"test_results")))academicFail("The owner has disabled test-mark review for this account.",403);
   const date=validDate(url.searchParams.get("date")||"");
-  const eligible=await getTestSessionClasses(db);
-  const selectedClasses=url.searchParams.getAll("className").filter(Boolean);
+  const eligibleAll=await getTestSessionClasses(db);
+  const assignedRows=user.role==="teacher"?await academicBind(db,`SELECT s.id AS studentId,s.class_name AS className FROM sfa_students s
+    WHERE s.active=1 AND s.teacher_id=? ORDER BY s.class_name COLLATE NOCASE`,user.teacherId).all():null;
+  const assignedStudentIds=user.role==="teacher"?new Set(assignedRows.results.map(row=>String(row.studentId))):null;
+  const assignedClassNames=user.role==="teacher"?[...new Set(assignedRows.results.map(row=>row.className.toLocaleLowerCase()))]:null;
+  const eligible=user.role==="teacher"?eligibleAll.filter(name=>assignedClassNames.includes(name.toLocaleLowerCase())):eligibleAll;
+  const requestedClasses=url.searchParams.getAll("className").filter(Boolean);
+  const selectedClasses=user.role==="teacher"?requestedClasses.filter(name=>eligible.some(item=>item.toLocaleLowerCase()===name.toLocaleLowerCase())):requestedClasses;
+  if(user.role==="teacher"&&requestedClasses.some(name=>!eligible.some(item=>item.toLocaleLowerCase()===name.toLocaleLowerCase())))academicFail("Choose a class that contains your assigned students.",403);
   if(selectedClasses.length>40||selectedClasses.some(name=>!eligible.includes(name)))academicFail("Choose valid test-session classes.");
-  const teacherId=url.searchParams.get("teacherId")||"";
+  const teacherId=user.role==="teacher"?String(user.teacherId||""):url.searchParams.get("teacherId")||"";
   if(teacherId&&!(await academicBind(db,"SELECT id FROM sfa_teachers WHERE id=?",teacherId).first()))academicFail("Choose an existing teacher.");
   const scopeNames=selectedClasses.length?selectedClasses:eligible;
   const subjects=(await academicBind(db,"SELECT id,name FROM sfa_portal_subjects WHERE active=1 ORDER BY name COLLATE NOCASE").all()).results;
@@ -459,9 +467,9 @@ async function getOwnerTestReview(db,url,user){
       LEFT JOIN sfa_portal_tests t ON t.test_date=? AND t.class_name=s.class_name COLLATE NOCASE AND t.subject_id=ss.subject_id
       LEFT JOIN sfa_portal_test_submissions latest ON latest.id=(SELECT newest.id FROM sfa_portal_test_submissions newest
         WHERE newest.test_id=t.id ORDER BY newest.submitted_at DESC LIMIT 1)
-      WHERE s.active=1 AND s.class_name IN (${placeholders})
+      WHERE s.active=1 AND s.class_name IN (${placeholders})${user.role==="teacher"?" AND s.teacher_id=?":""}
       GROUP BY s.class_name,ss.subject_id,p.name,t.id,latest.submitted_name,t.created_by,latest.submitted_teacher_id
-      ORDER BY s.class_name COLLATE NOCASE,p.name COLLATE NOCASE`,teacherId,date,...scopeNames).all();
+      ORDER BY s.class_name COLLATE NOCASE,p.name COLLATE NOCASE`,teacherId,date,...scopeNames,...(user.role==="teacher"?[user.teacherId]:[])).all();
     availableLists=rosterRows.results.map(row=>{let students=[];try{students=JSON.parse(row.studentsJson)||[];}catch{}
       return {...row,studentCount:Number(row.studentCount||0),hasSavedTest:Boolean(row.hasSavedTest),selectedTeacherHasList:Boolean(row.selectedTeacherHasList),students};});
   }
@@ -481,6 +489,7 @@ async function getOwnerTestReview(db,url,user){
     for(const row of rows.results){
       if(latest.has(row.testId))continue;
       let entries=[];try{entries=JSON.parse(row.entriesJson)||[];}catch{}
+      if(assignedStudentIds)entries=entries.filter(entry=>assignedStudentIds.has(String(entry.studentId)));
       latest.set(row.testId,{id:row.id,testId:row.testId,date:row.date,className:row.className,subjectId:row.subjectId,
         subjectName:row.subjectName,totalMarks:Number(row.totalMarks),submittedBy:row.submittedBy,submittedAt:row.submittedAt,
         historicalSnapshot:row.source==="legacy",entries});
