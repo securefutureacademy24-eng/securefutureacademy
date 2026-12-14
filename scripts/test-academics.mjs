@@ -355,7 +355,7 @@ db.prepare("INSERT INTO sfa_portal_roster_snapshot(day,teacher_id,student_id,stu
 db.prepare("INSERT INTO sfa_portal_attendance_audit(day,teacher_id,username,action,previous_marks_json,new_marks_json) VALUES(?,?,?,?,?,?)")
   .bind("2026-12-11",purgeTeacher.data.id,"owner","submit",null,JSON.stringify([[purgeStudent.data.id,"P"]])).run();
 assert.equal((await dataCall("teachers","DELETE",{id:purgeTeacher.data.id})).status,409,"an archived teacher cannot be deleted while archived students still point to the record");
-assert.equal((await dataCall("students","DELETE",{id:purgeStudent.data.id})).status,200,"owner can permanently delete an archived student");
+assert.equal((await authenticatedDataCall("students","DELETE",{id:purgeStudent.data.id})).status,200,"authenticated owner DELETE requests reach the handler to permanently delete an archived student");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_students WHERE id=?").get(purgeStudent.data.id).count,0);
 assert.deepEqual(JSON.parse(db.sqlite.prepare("SELECT marks_json FROM sfa_submissions WHERE teacher_id=?").get(purgeTeacher.data.id).marks_json),[],"permanent student deletion removes only that student's historical attendance entries");
 assert.deepEqual(JSON.parse(db.sqlite.prepare("SELECT new_marks_json FROM sfa_portal_attendance_audit WHERE teacher_id=?").get(purgeTeacher.data.id).new_marks_json),[],"attendance audit rows are retained but scrubbed of the deleted student's identity");

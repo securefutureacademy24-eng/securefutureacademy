@@ -42,10 +42,12 @@ const assets = {
   }
 };
 
-let forwardedPath = "";
+let forwardedPath = "",forwardedMethod="",forwardedBody="";
 const backend = {
   async fetch(request) {
     forwardedPath = new URL(request.url).pathname;
+    forwardedMethod=request.method;
+    forwardedBody=request.method==="GET"?"":await request.text();
     return Response.json({ user: null });
   }
 };
@@ -70,6 +72,14 @@ response = await worker.fetch(new Request("https://portal.test/portal/api/sessio
 assert.equal(response.status, 200);
 assert.equal(forwardedPath, "/portal/api/session");
 assert.deepEqual(await response.json(), { user: null });
+
+response = await worker.fetch(new Request("https://portal.test/portal/api/teachers",{
+  method:"DELETE",headers:{"content-type":"application/json"},body:JSON.stringify({id:"archived-teacher"})
+}), { ASSETS: assets, SFA_BACKEND: backend });
+assert.equal(response.status,200);
+assert.equal(forwardedPath,"/portal/api/teachers");
+assert.equal(forwardedMethod,"DELETE","Pages proxy preserves delete methods for authenticated API handlers");
+assert.deepEqual(JSON.parse(forwardedBody),{id:"archived-teacher"},"Pages proxy forwards JSON delete bodies intact");
 
 response = await worker.fetch(new Request("https://portal.test/portal/api/session"), { ASSETS: assets });
 assert.equal(response.status, 503);
