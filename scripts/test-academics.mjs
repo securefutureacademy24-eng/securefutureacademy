@@ -103,7 +103,8 @@ assert.match(portalHtml,/async function renderAnnouncements\(/,"portal has a sta
 assert.match(portalHtml,/Monthly count reset/ ,"staff absence and late-arrival counts use a recurring monthly reset");
 assert.match(portalHtml,/teacherId:selectedResetTeacher,resetDay/ ,"owner sets a selected teacher's monthly reset day");
 assert.match(portalHtml,/Monthly count history/ ,"staff can review previous monthly absence and late-arrival counts");
-assert.match(portalHtml,/dropdown\("countPeriod",\[\["all","All reset periods"\]/,"monthly history can be filtered by a teacher's reset cycle");
+assert.match(portalHtml,/dropdown\("countPeriod",\[\["all","All completed periods"\]/,"monthly history can be filtered by a teacher's completed reset cycle");
+assert.match(portalHtml,/cycle\.endDate<data\.asOf/ ,"monthly count history excludes the active reset period");
 assert.match(portalHtml,/cycle\.startDate===periodFilter\.value/ ,"monthly count history cards are filtered to the selected reset period");
 assert.match(portalHtml,/nav-unread-count/,"student and owner navigation has a visible unread conversation badge");
 assert.match(portalHtml,/make\("h2",\{\},"Message a student"\)/,"owner can start a new student conversation from the inbox");

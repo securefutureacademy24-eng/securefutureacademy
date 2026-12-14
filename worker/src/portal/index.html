@@ -2436,15 +2436,16 @@
           const resetCard=ownerView?make("section",{class:"card stack"},make("h2",{},"Monthly count reset"),make("p",{class:"muted"},"Absence and late-arrival counts restart on the chosen day every month. Record history is retained and can be reviewed below."),...resetControls):null;
           const historyTeacher=ownerView?filter.value:state.user.teacherId;
           const monthlyCycles=historyTeacher?data.monthlyCounts?.[historyTeacher]||[]:[];
-          const periodFilter=historyTeacher?dropdown("countPeriod",[["all","All reset periods"],...monthlyCycles.map(cycle=>[cycle.startDate,displayDate(cycle.startDate)+" – "+displayDate(cycle.endDate)])]):null;
+          const completedCycles=monthlyCycles.filter(cycle=>cycle.endDate<data.asOf);
+          const periodFilter=historyTeacher?dropdown("countPeriod",[["all","All completed periods"],...completedCycles.map(cycle=>[cycle.startDate,displayDate(cycle.startDate)+" – "+displayDate(cycle.endDate)])]):null;
           const monthlyHistoryCards=make("div",{class:"stack"});
           const renderMonthlyHistory=()=>{
             if(!historyTeacher){monthlyHistoryCards.replaceChildren(make("p",{class:"muted"},"Choose a teacher above to review their monthly counts."));return;}
-            const visibleCycles=monthlyCycles.filter(cycle=>periodFilter.value==="all"||cycle.startDate===periodFilter.value);
-            monthlyHistoryCards.replaceChildren(...(visibleCycles.length?visibleCycles.map(cycle=>make("article",{class:"card stack"},make("h3",{},displayDate(cycle.startDate)+" – "+displayDate(cycle.endDate)),make("div",{class:"summary-grid"},make("div",{class:"summary-card"},make("span",{},"Absences"),make("strong",{},String(cycle.absenceCount))),make("div",{class:"summary-card"},make("span",{},"Late arrivals"),make("strong",{},String(cycle.lateCount)))))): [make("p",{class:"muted"},"No monthly count periods are available.")]));
+            const visibleCycles=completedCycles.filter(cycle=>periodFilter.value==="all"||cycle.startDate===periodFilter.value);
+            monthlyHistoryCards.replaceChildren(...(visibleCycles.length?visibleCycles.map(cycle=>make("article",{class:"card stack"},make("h3",{},displayDate(cycle.startDate)+" – "+displayDate(cycle.endDate)),make("div",{class:"summary-grid"},make("div",{class:"summary-card"},make("span",{},"Absences"),make("strong",{},String(cycle.absenceCount))),make("div",{class:"summary-card"},make("span",{},"Late arrivals"),make("strong",{},String(cycle.lateCount)))))): [make("p",{class:"muted"},"No completed reset periods are available yet.")]));
           };
           if(periodFilter){periodFilter.addEventListener("change",renderMonthlyHistory);renderMonthlyHistory();}
-          const monthlyHistoryCard=make("section",{class:"card stack"},make("h2",{},"Monthly count history"),historyTeacher?field("Count period",periodFilter,"Choose one reset cycle or show all periods."):null,monthlyHistoryCards);
+          const monthlyHistoryCard=make("section",{class:"card stack"},make("h2",{},"Monthly count history"),historyTeacher?field("Completed reset period",periodFilter,"Only closed monthly reset periods are listed here."):null,monthlyHistoryCards);
           let editor=null;
           if(ownerView){
             const teacher=dropdown("teacherId",[["","Choose a teacher"],...teachersFor(true).map(item=>[item.id,item.name])]);if(filter.value)teacher.value=filter.value;
