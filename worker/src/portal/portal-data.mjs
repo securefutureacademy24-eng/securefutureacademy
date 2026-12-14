@@ -76,6 +76,11 @@ async function ensureTeacherAttendanceSchema(db){
   await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_teacher_attendance_settings(
     setting_key TEXT PRIMARY KEY,reset_date TEXT NOT NULL,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_teacher_attendance_resets(
+    teacher_id TEXT NOT NULL REFERENCES sfa_teachers(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('absence','late')),reset_date TEXT NOT NULL,updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(teacher_id,kind)
+  )`).run();
   await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_teacher_attendance_audit(
     id INTEGER PRIMARY KEY,record_id TEXT NOT NULL,teacher_id TEXT NOT NULL,teacher_name TEXT NOT NULL,kind TEXT NOT NULL,
     action TEXT NOT NULL,day TEXT NOT NULL,time TEXT,note TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -87,10 +92,13 @@ async function ensureTeacherAttendanceSchema(db){
 }
 async function teacherAttendanceRecords(db,method,params,body,user){
   await ensureTeacherAttendanceSchema(db);
+  await bind(db,`INSERT OR IGNORE INTO sfa_portal_teacher_attendance_resets(teacher_id,kind,reset_date,updated_by)
+    SELECT t.id,s.setting_key,s.reset_date,s.updated_by FROM sfa_teachers t CROSS JOIN sfa_portal_teacher_attendance_settings s
+    WHERE s.setting_key IN ('absence','late')`).run();
   if(method==="GET"){
     if(user.role!=="owner"&&user.role!=="teacher")fail("Only the owner and teachers can view staff attendance.",403);
-    const resetRows=(await bind(db,"SELECT setting_key AS kind,reset_date AS resetDate FROM sfa_portal_teacher_attendance_settings").all()).results;
-    const resetDates=Object.fromEntries(resetRows.map(row=>[row.kind,row.resetDate]));
+    const resetRows=(await bind(db,"SELECT teacher_id AS teacherId,kind,reset_date AS resetDate FROM sfa_portal_teacher_attendance_resets").all()).results;
+    const resetDates={};for(const row of resetRows){resetDates[row.teacherId]||={};resetDates[row.teacherId][row.kind]=row.resetDate;}
     const teacherId=user.role==="teacher"?user.teacherId:(params.get("teacherId")||"");
     const clauses=["1=1"],values=[];
     if(teacherId){clauses.push("r.teacher_id=?");values.push(teacherId);}
@@ -98,7 +106,7 @@ async function teacherAttendanceRecords(db,method,params,body,user){
       FROM sfa_portal_teacher_attendance r JOIN sfa_teachers t ON t.id=r.teacher_id WHERE ${clauses.join(" AND ")}
       ORDER BY r.day DESC,COALESCE(r.time,'') DESC,t.name COLLATE NOCASE LIMIT 1000`,...values).all()).results;
     const allTeachers=user.role==="owner"?(await bind(db,"SELECT id,name FROM sfa_teachers WHERE active=1 ORDER BY name COLLATE NOCASE").all()).results:[];
-    const countRows=(await bind(db,"SELECT r.teacher_id AS teacherId,r.kind,COUNT(*) AS count FROM sfa_portal_teacher_attendance r JOIN sfa_portal_teacher_attendance_settings setting ON setting.setting_key=r.kind WHERE r.day>=setting.reset_date"+(teacherId?" AND r.teacher_id=?":"")+" GROUP BY r.teacher_id,r.kind",...(teacherId?[teacherId]:[])).all()).results;
+    const countRows=(await bind(db,"SELECT r.teacher_id AS teacherId,r.kind,COUNT(*) AS count FROM sfa_portal_teacher_attendance r JOIN sfa_portal_teacher_attendance_resets setting ON setting.teacher_id=r.teacher_id AND setting.kind=r.kind WHERE r.day>=setting.reset_date"+(teacherId?" AND r.teacher_id=?":"")+" GROUP BY r.teacher_id,r.kind",...(teacherId?[teacherId]:[])).all()).results;
     const counts=Object.fromEntries(countRows.map(row=>[row.teacherId+"|"+row.kind,Number(row.count)]));
     return {records:rows,counts,resetDates,teachers:allTeachers,selectedTeacher:teacherId};
   }
@@ -106,9 +114,11 @@ async function teacherAttendanceRecords(db,method,params,body,user){
   if(user.role!=="owner")fail("Only the owner can manage staff attendance records.",403);
   if(body.action==="reset"){
     const kind=body.kind;if(!["absence","late"].includes(kind))fail("Choose absence or late-arrival count.");
+    const teacherId=requiredText(body.teacherId,"Teacher",160);
+    const teacher=await bind(db,"SELECT id FROM sfa_teachers WHERE id=?",teacherId).first();if(!teacher)fail("Choose a valid teacher.");
     const day=validDay(body.resetDate,"Count reset date").value;
-    await bind(db,"INSERT INTO sfa_portal_teacher_attendance_settings(setting_key,reset_date,updated_by) VALUES(?,?,?) ON CONFLICT(setting_key) DO UPDATE SET reset_date=excluded.reset_date,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",kind,day,user.username||user.name||"owner").run();
-    return {saved:true,kind,resetDate:day};
+    await bind(db,"INSERT INTO sfa_portal_teacher_attendance_resets(teacher_id,kind,reset_date,updated_by) VALUES(?,?,?,?) ON CONFLICT(teacher_id,kind) DO UPDATE SET reset_date=excluded.reset_date,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",teacherId,kind,day,user.username||user.name||"owner").run();
+    return {saved:true,teacherId,kind,resetDate:day};
   }
   if(body.action==="save"||body.action==="delete"){
     const id=typeof body.id==="string"&&body.id.trim()?requiredText(body.id,"Record",160):idFor("staff-attendance");
@@ -854,7 +864,7 @@ async function deleteArchivedStudent(db,body){
 async function deleteArchivedTeacher(db,body){
   const id=typeof body?.id==="string"?body.id.trim():"";
   if(!id||id.length>160)fail("Choose an archived teacher.");
-  await Promise.all([ensureAttendanceAuditSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db)]);
+  await Promise.all([ensureAttendanceAuditSchema(db),ensureProfileWorkflowSchema(db),ensurePortalAcademicSchema(db),ensurePortalLearningSchema(db),ensureTeacherAttendanceSchema(db)]);
   const teacher=await bind(db,"SELECT id,name,active FROM sfa_teachers WHERE id=?",id).first();
   if(!teacher)fail("Teacher not found.",404);
   if(teacher.active)fail("Archive the teacher before permanently deleting the record.",409);
@@ -874,6 +884,7 @@ async function deleteArchivedTeacher(db,body){
     bind(db,"DELETE FROM sfa_portal_student_document_access WHERE teacher_id=?",id),
     bind(db,"DELETE FROM sfa_portal_teacher_permissions WHERE teacher_id=?",id),
     bind(db,"DELETE FROM sfa_portal_teacher_work_rules WHERE teacher_id=?",id),
+    bind(db,"DELETE FROM sfa_portal_teacher_attendance_resets WHERE teacher_id=?",id),
     bind(db,"DELETE FROM sfa_day_controls WHERE target=?",id),
     bind(db,"DELETE FROM sfa_portal_users WHERE teacher_id=? AND role='teacher'",id),
     bind(db,"DELETE FROM sfa_teachers WHERE id=? AND active=0",id)

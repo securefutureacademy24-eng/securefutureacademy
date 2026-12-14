@@ -100,6 +100,8 @@ assert.match(portalHtml,/async function renderProfile\(\)/,"teachers and student
 assert.match(portalHtml,/fieldsByKey\(\["fatherName","currentAddress","cnic"\]\)/,"teacher self-service profile leaves the owner-managed legal name out of the form");
 assert.match(portalHtml,/Profile requests waiting for review/,"owner dashboard includes a profile review queue");
 assert.match(portalHtml,/async function renderAnnouncements\(/,"portal has a staff and student announcement screen");
+assert.match(portalHtml,/Individual count reset dates/ ,"staff absence and late-arrival count reset dates are teacher-specific");
+assert.match(portalHtml,/teacherId:selectedResetTeacher,kind,resetDate:date\.value/ ,"owner resets a selected teacher's count using a date-only input");
 assert.match(portalHtml,/nav-unread-count/,"student and owner navigation has a visible unread conversation badge");
 assert.match(portalHtml,/make\("h2",\{\},"Message a student"\)/,"owner can start a new student conversation from the inbox");
 assert.match(portalHtml,/Choose a student/ ,"owner can choose a student who has not messaged first");
@@ -949,10 +951,23 @@ const teacherStaffHistory=await profileCall("teacher-attendance?teacherId=t1","G
 assert.equal(teacherStaffHistory.data.records.length,2,"teacher can see their own absence and late-arrival history");
 assert.equal(teacherStaffHistory.data.counts["t1|absence"],1);assert.equal(teacherStaffHistory.data.counts["t1|late"],1);
 assert.equal((await profileCall("teacher-attendance","PUT",teacher,{action:"save",teacherId:"t1",kind:"absence",day:pakistanToday})).status,403,"teachers cannot edit the owner-managed staff attendance ledger");
-assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"reset",kind:"absence",resetDate:shiftDay(pakistanToday,1)})).status,200,"owner can set an absence count reset date separately");
+const teacherOneResetDate=shiftDay(pakistanToday,1),teacherTwoResetDate=pakistanToday;
+assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"reset",teacherId:"t1",kind:"absence",resetDate:teacherOneResetDate})).status,200,"owner can set an absence reset date for one teacher");
+const secondTeacherAbsence=await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"save",teacherId:"t2",kind:"absence",day:pakistanToday,note:"Illness"});
+assert.equal(secondTeacherAbsence.status,200,"owner can record a second teacher's absence independently");
+assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"reset",teacherId:"t2",kind:"absence",resetDate:teacherTwoResetDate})).status,200,"owner can set a separate absence reset date for another teacher");
+assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"reset",kind:"absence",resetDate:teacherTwoResetDate})).status,400,"an absence reset date must identify its teacher");
+assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"reset",teacherId:"t2",kind:"absence",resetDate:pakistanToday+"T12:00"})).status,400,"reset values accept a date only and reject a time");
 const afterStaffReset=await profileCall("teacher-attendance?teacherId=t1","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"});
 assert.equal(Number(afterStaffReset.data.counts["t1|absence"]||0),0,"absence count uses the absence reset date");assert.equal(afterStaffReset.data.counts["t1|late"],1,"the separate late-arrival reset date does not change absence counts");
 assert.equal(afterStaffReset.data.records.length,2,"resetting the count preserves the full history");
+assert.equal(afterStaffReset.data.resetDates.t1.absence,teacherOneResetDate,"teacher view receives its own date-only reset value");
+const afterSecondTeacherReset=await profileCall("teacher-attendance?teacherId=t2","GET",{role:"owner",username:"owner"});
+assert.equal(afterSecondTeacherReset.data.counts["t2|absence"],1,"a reset on the selected date includes that date's records");
+assert.equal(afterSecondTeacherReset.data.resetDates.t2.absence,teacherTwoResetDate,"another teacher's independent reset date is returned separately");
+const ownerStaffAttendance=await profileCall("teacher-attendance","GET",{role:"owner",username:"owner"});
+assert.equal(ownerStaffAttendance.data.resetDates.t1.absence,teacherOneResetDate,"setting one teacher's reset date does not overwrite another teacher's date");
+assert.equal(ownerStaffAttendance.data.resetDates.t2.absence,teacherTwoResetDate);
 assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"delete",id:staffAbsence.data.id})).status,200,"owner can remove an incorrect staff attendance record");
 
 const financeCall=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
