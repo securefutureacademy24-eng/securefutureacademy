@@ -58,7 +58,9 @@ assert.match(portalHtml,/let sidebarHover=false,sidebarFocus=false,sidebarCloseT
 assert.match(portalHtml,/function scheduleSidebarClose\(\)\{cancelSidebarClose\(\);sidebarCloseTimer=setTimeout/ ,"sidebar remains expanded briefly while the pointer crosses its moving boundary");
 assert.match(portalHtml,/event\.key==="Escape"[\s\S]{0,220}sidebarToggle\.focus\(\)/,"mobile sidebar closes accessibly with Escape and restores focus");
 assert.match(portalHtml,/@media\(max-width:24rem\)/,"mobile layout includes narrow 320px and smaller screens");
-assert.match(portalHtml,/permission-cards-mobile/ ,"role permissions have a dedicated mobile card layout instead of a clipped wide matrix");
+assert.match(portalHtml,/aria-label":"Permission groups"/ ,"permissions are organized into Teacher, Student and Helper tabs");
+assert.match(portalHtml,/Save group defaults/ ,"owner can save role defaults together in the permission workspace");
+assert.match(portalHtml,/Use group default/ ,"individual permissions can inherit the current role default");
 assert.match(portalHtml,/identity \.sidebar-toggle\{font-size:0;min-width:2\.45rem;width:2\.45rem;height:2\.45rem;padding:0;display:grid;place-items:center/ ,"mobile navigation uses a text-free centered hamburger icon");
 assert.match(portalHtml,/helper\?\["attendance","tests","test_results","student_documents","announcements"\]/,"helpers have test-mark entry, review and full-roster student documents navigation");
 assert.match(portalHtml,/teacher\?\["attendance","attendance_insights","tests","test_results","results"/,"teachers have a test-mark review navigation item");
@@ -109,8 +111,8 @@ assert.match(portalHtml,/cycle\.startDate===periodFilter\.value/ ,"monthly count
 assert.match(portalHtml,/nav-unread-count/,"student and owner navigation has a visible unread conversation badge");
 assert.match(portalHtml,/make\("h2",\{\},"Message a student"\)/,"owner can start a new student conversation from the inbox");
 assert.match(portalHtml,/Choose a student/ ,"owner can choose a student who has not messaged first");
-assert.match(portalHtml,/Anonymous class result summary/,"owner can control anonymized class statistics as a group and for individual students");
-assert.match(portalHtml,/Individual permission overrides[\s\S]*?individualPermission/,"owner can filter and configure per-person permission overrides");
+assert.match(portalHtml,/Anonymous class results/,"owner can control anonymized class statistics as a group and for individual students");
+assert.match(portalHtml,/Permissions for one person[\s\S]*?individualPermissions/,"owner can filter and configure complete permissions for an individual account");
 assert.match(portalHtml,/All schools \/ colleges/,"owner's student directory includes a school or college filter");
 assert.match(portalHtml,/studentView=state\.user\.role==="student"/,"student documents have an own-record student view");
 assert.match(portalHtml,/setInterval\(\(\)=>\{if\(document\.visibilityState==="visible"\)void refreshUnreadCount\(\);\},20000\)/,"unread message counts refresh periodically while the portal is visible");
@@ -413,6 +415,8 @@ assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["
 assert.equal((await call("owner","PUT",undefined,{action:"teacherRule",teacherId:"t1",key:"teacher_previous_attendance",enabled:false})).status,200,"owner can revoke previous-date attendance corrections for one teacher");
 assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_attendance",enabled:true})).status,200);
 assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["s1","P"]]})).status,403,"individual revocation blocks historical edits even when the global default is enabled");
+assert.equal((await call("owner","PUT",undefined,{action:"teacherRule",teacherId:"t1",key:"teacher_previous_attendance",inherit:true})).status,200,"owner can clear an individual teacher rule to inherit the group setting");
+assert.equal((await attendanceCall("POST",attendanceYesterday,teacher,{marks:[["s1","A"]]})).status,200,"clearing the override restores the group permission");
 assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_previous_attendance",enabled:false})).status,200);
 const ownerHistoricalAttendance=await attendanceCall("GET",attendanceYesterday,{role:"owner",username:"owner",teacherId:"t1"});
 assert.equal(ownerHistoricalAttendance.status,200,"owner can view an earlier attendance record");
@@ -440,6 +444,9 @@ if(new Date(pakistanToday+"T00:00:00Z").getUTCDay()!==0){
   const todaySubmission=await attendanceCall("POST",pakistanToday,teacher,{marks:attendanceMarks});
   assert.equal(todaySubmission.status,200,todaySubmission.data.error||"teacher can submit today's complete attendance list");
   assert.equal(todaySubmission.data.corrected,false);
+  assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_today_attendance_edit",enabled:false})).status,200,"owner can turn off teacher corrections to today's saved attendance");
+  assert.equal((await attendanceCall("POST",pakistanToday,teacher,{marks:[["s1","A"],["s3","P"],["s4","A"]]})).status,403,"today's attendance correction rule is enforced by the server");
+  assert.equal((await call("owner","PUT",undefined,{action:"policy",key:"teacher_today_attendance_edit",enabled:true})).status,200,"owner can restore today's attendance correction permission");
   const todayCorrection=await attendanceCall("POST",pakistanToday,teacher,{marks:[["s1","A"],["s3","P"],["s4","A"]]});
   assert.equal(todayCorrection.status,200,"teacher can correct today's attendance and resubmit");
   assert.equal(todayCorrection.data.corrected,true);
@@ -517,9 +524,18 @@ for(const teacherId of ["t1","t2"]) await call("owner","PUT",undefined,{action:"
 
 let roleAccess=await call("access","GET",teacher);
 assert.deepEqual(roleAccess.data.features,{attendance:true,attendance_insights:true,tests:true,test_results:true,results:true,learning:true,student_documents:true,profile:true,announcements:true},"teacher access includes test-mark review, owner-published learning materials and assigned student documents by default");
+assert.equal((await call("owner","PUT",undefined,{action:"rolePermissions",role:"teacher",permissions:[{tabId:"attendance_insights",enabled:false}],policies:[{key:"teacher_today_attendance_edit",enabled:false}]})).status,200,"owner can save teacher group permissions and work rules together");
+roleAccess=await call("access","GET",teacher);assert.equal(roleAccess.data.features.attendance_insights,false);assert.equal(roleAccess.data.policies.teacher_today_attendance_edit,false,"group date rules are returned to the portal");
+assert.equal((await call("owner","PUT",undefined,{action:"rolePermissions",role:"invalid",permissions:[],policies:[{key:"teacher_today_attendance_edit",enabled:true}]})).status,400,"group permission updates reject invalid roles");
+assert.equal((await call("owner","PUT",undefined,{action:"rolePermissions",role:"teacher",permissions:[{tabId:"attendance_insights",enabled:true}],policies:[{key:"teacher_today_attendance_edit",enabled:true},{key:"teacher_previous_attendance",enabled:false}]})).status,200,"owner can restore teacher group defaults");
 const helper={role:"helper",username:"helper.test"};
 const helperAccess=await call("access","GET",helper);
 assert.deepEqual(helperAccess.data.features,{attendance:true,tests:true,test_results:true,student_documents:true,announcements:true},"helpers can review test marks, work with any teacher's attendance and marks, and browse all student documents unless the owner disables those role permissions");
+assert.equal((await call("owner","PUT",undefined,{action:"rolePermissions",role:"helper",permissions:[{tabId:"test_results",enabled:false}],policies:[]})).status,200,"owner can save helper group permissions");
+assert.equal((await call("access","GET",helper)).data.features.test_results,false,"helper group permissions are enforced by the API");
+assert.equal((await call("owner","PUT",undefined,{action:"rolePermissions",role:"helper",permissions:[{tabId:"test_results",enabled:true}],policies:[]})).status,200,"owner can restore helper review access");
+assert.equal((await call("owner","PUT",undefined,{action:"rolePermissions",role:"student",permissions:[{tabId:"student_class_results",enabled:true}],policies:[]})).status,200,"owner can control student anonymous class-result access from group defaults");
+assert.equal((await call("owner","PUT",undefined,{action:"rolePermissions",role:"student",permissions:[{tabId:"student_class_results",enabled:false}],policies:[]})).status,200,"owner can disable student class-result access again");
 const teacherRoster=await handlePortalData(new Request("https://portal.test/portal/api/roster"),env,teacher,{});
 const teacherRosterData=await teacherRoster.json();
 assert.equal(teacherRosterData.students.length,3,"attendance roster remains limited to the signed-in teacher's assigned students");

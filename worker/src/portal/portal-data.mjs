@@ -37,7 +37,7 @@ async function ensureAttendancePolicySchema(db){
   if(attendancePolicySchemaReady)return;
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_policy_settings (setting_key TEXT PRIMARY KEY,setting_value TEXT NOT NULL CHECK(setting_value IN ('0','1')),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_teacher_work_rules (teacher_id TEXT NOT NULL REFERENCES sfa_teachers(id) ON DELETE CASCADE,rule_key TEXT NOT NULL,enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(teacher_id,rule_key))").run();
-    for(const [key,value] of [["teacher_previous_attendance","0"],["teacher_previous_tests","1"],["teacher_edit_test_marks","1"]])
+    for(const [key,value] of [["teacher_today_attendance_edit","1"],["teacher_previous_attendance","0"],["teacher_previous_tests","1"],["teacher_edit_test_marks","1"]])
       await db.prepare("INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES(?,?, 'system') ON CONFLICT(setting_key) DO NOTHING").bind(key,value).run();
   attendancePolicySchemaReady=true;
 }

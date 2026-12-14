@@ -94,6 +94,10 @@
     .permission-role-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}
     .permission-role-card{display:grid;align-content:start;gap:.55rem;min-width:0;padding:.75rem;border:1px solid #e0e8f1;border-radius:11px;background:#fff}
     .permission-role-card h3{color:var(--accent-dark);font-size:.92rem}
+    .permissions-page>.owner-subtabs{position:sticky;top:.35rem;z-index:2;padding:.45rem;background:#f5f8fce8;border:1px solid var(--line);border-radius:13px;backdrop-filter:blur(8px)}
+    .permission-owner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.7rem}
+    .permission-owner-grid .permission-matrix-card{grid-template-columns:auto minmax(0,1fr);align-items:center}
+    .permission-owner-grid strong{color:var(--accent);font-size:1.15rem}
     .insight-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.7rem}
     .insight-filters{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:end;gap:.75rem}
     .insight-filters .insight-filter-field{grid-column:span 3;max-width:none;min-width:0}
@@ -2648,26 +2652,6 @@
           try{await request("/owner","PUT",{action:"subjectDelete",id:subject.id});navigate("owner");}catch(error){showNote(status,error.message,"error");}
         }))]),"No subjects created yet.")));
         subjectForm.addEventListener("submit",async event=>{event.preventDefault();try{await request("/owner","PUT",{action:"subject",name:subjectInput.value});navigate("owner");}catch(error){showNote(status,error.message,"error");}});
-        const teacherPermissionRows=teachersFor(true).map(teacher=>[teacher.name,activePill(teacher.active),tickbox("Can enter and edit test marks","enabled",permissions.has(teacher.id),"Required in addition to the Teacher test-mark checkbox and date/edit rules below."),button("Save approval","small",async event=>{
-          const checkbox=event.currentTarget.closest("tr").querySelector("input[type=checkbox]");
-          event.currentTarget.disabled=true;
-          try{await request("/owner","PUT",{action:"testPermission",teacherId:teacher.id,enabled:checkbox.checked});showNote(status,"Updated test-mark approval for "+teacher.name,"success");}
-          catch(error){showNote(status,error.message,"error");}finally{event.currentTarget.disabled=false;}
-        })]);
-        const permissionTable=make("div",{class:"card stack"},make("h2",{},"Per-teacher test-mark approvals"),make("p",{class:"muted"},"A teacher can enter marks only when the Teacher test-mark permission is enabled and this individual approval is checked."),table(["Teacher","Status","Test-mark permission","Action"],teacherPermissionRows,"No teachers yet."));
-        const workRules=[
-          ["teacher_previous_attendance","Allow teachers to submit or correct attendance for past dates","Off blocks past-date changes but teachers can still review their assigned students' past attendance. Owners can manage any valid past date."],
-          ["teacher_previous_tests","Allow teachers to enter marks for past test dates","Off blocks teacher submissions dated before today. Owners can still enter and correct past test marks."],
-          ["teacher_edit_test_marks","Allow teachers to edit and resubmit saved test marks","Off lets approved teachers create a test record but prevents changing its saved marks. Owner edits remain available."]
-        ];
-        const teacherWorkRules=make("section",{class:"card stack"},make("h2",{},"Teacher date and correction rules"),make("p",{class:"muted"},"These rules are checked by the server as well as the date and save controls on each teacher screen."),...workRules.map(([key,label,help])=>{
-          const control=tickbox(label,"enabled",Boolean(settings.policies?.[key]),help);
-          return make("div",{class:"toolbar card"},control,button("Save rule","small",async event=>{
-            const save=event.currentTarget,input=control.querySelector("input[type=checkbox]");save.disabled=true;
-            try{await request("/owner","PUT",{action:"policy",key,enabled:input.checked});showNote(status,"Saved teacher rule: "+label.toLowerCase(),"success");}
-            catch(error){showNote(status,error.message,"error");}finally{save.disabled=false;}
-          }));
-        }));
         const recoveryGuide=make("section",{class:"card stack"},make("h2",{},"Database backup and restore"),
           make("p",{},"Cloudflare D1 Time Travel keeps automatic restore points. You do not need the exact minute: provide an approximate time before the mistaken change, and Wrangler finds the nearest bookmark at or before it."),
           make("ol",{class:"recovery-steps"},
@@ -2681,51 +2665,20 @@
           make("p",{class:"status error"},"Time Travel cannot recover a change older than 7 days on the Free plan. The portal does not schedule long-term SQL exports. To recover data from months or years ago, you must already have an export made before the loss and kept outside Cloudflare. A monthly export can restore only to that month’s saved point, so later changes may be lost."),
           make("p",{},"Keep SQL exports in a private, access-restricted backup location and periodically test importing a copy into a separate database."),
           make("p",{},"Full walkthrough: ",make("a",{href:"https://developers.cloudflare.com/d1/reference/time-travel/",target:"_blank",rel:"noopener noreferrer"},"Cloudflare D1 Time Travel documentation")));
-        const individualRuleDefs=[
-          ["teacher_today_attendance_edit","Correct today’s saved attendance",true],
-          ["teacher_previous_attendance","Submit or correct past attendance",Boolean(settings.policies?.teacher_previous_attendance)],
-          ["teacher_previous_tests","Enter marks for past dates",Boolean(settings.policies?.teacher_previous_tests)],
-          ["teacher_edit_test_marks","Correct saved test marks",Boolean(settings.policies?.teacher_edit_test_marks)]
-        ];
-        const perTeacherRulesCard=make("section",{class:"card stack"},make("h2",{},"Teacher-by-teacher work permissions"),make("p",{class:"muted"},"Each setting is checked by the server. If a teacher has no individual setting yet, the checkbox starts from the global date rule. Test-mark entry also requires the separate approval below."),...teachersFor(true).map(teacher=>{
-          const checks=individualRuleDefs.map(([key,label,fallback])=>tickbox(label,key,settings.teacherWorkRules?.[teacher.id]?.[key]??fallback));
-          const saveRules=button("Save permissions","small",async event=>{const buttonEl=event.currentTarget;buttonEl.disabled=true;try{await Promise.all(individualRuleDefs.map(([key])=>request("/owner","PUT",{action:"teacherRule",teacherId:teacher.id,key,enabled:checks.find(item=>item.querySelector("input").name===key).querySelector("input").checked})));showNote(status,"Saved work permissions for "+teacher.name+".","success");}catch(error){showNote(status,error.message,"error");}finally{buttonEl.disabled=false;}});
-          return make("article",{class:"permission-matrix-card"},make("h3",{},teacher.name+(teacher.active?"":" · inactive")),...checks,saveRules);
-        }));
         const permissionRows=[
-          {label:"Attendance submission",help:"Teachers can submit and correct today only. Helpers can submit for any active teacher.",roles:{teacher:["teacher","attendance","Submit or correct today's list"],helper:["helper","attendance","Submit for any teacher"]}},
-          {label:"Attendance insights",help:"Teachers can compare attendance only for students assigned to their own teacher account.",roles:{teacher:["teacher","attendance_insights","View my students’ attendance analysis"]}},
-          {label:"Test-mark entry",help:"Teachers need individual approval. Helpers can enter and correct marks across classes; the owner controls helper role access.",roles:{teacher:["teacher","tests","Open test marks"],helper:["helper","tests","Open any class and teacher’s test marks"]}},
-          {label:"Test-mark review",help:"Teachers can review only their own submitted lists and assigned students. Helpers can review academy lists and filter by teacher. The owner sees all classes and teachers.",roles:{teacher:["teacher","test_results","Review my submitted test lists"],helper:["helper","test_results","Review academy test marks"]}},
-          {label:"Test reports",help:"Students see their own marks and anonymous class summaries; teachers see reports for students assigned to them.",roles:{teacher:["teacher","results","Assigned student reports"],student:["student","results","View own results"]}},
-          {label:"Anonymous class result summary",help:"Allow this student to compare their own results with anonymous class statistics. No classmate names or individual classmate marks are exposed.",roles:{student:["student","student_class_results","View anonymous class result summary"]}},
-          {label:"Learning materials",help:"Teachers and students can open class resources through links supplied by the owner. Direct file uploads are disabled.",roles:{teacher:["teacher","learning","Open class learning materials"],student:["student","learning","Open class learning materials"]}},
-          {label:"Student documents",help:"Teachers see students assigned to them or shared by the owner. Helpers can browse all active students and filter by teacher. Each student sees only their own owner-provided Drive/Docs cards.",roles:{teacher:["teacher","student_documents","Open assigned student documents"],helper:["helper","student_documents","Browse all student documents"],student:["student","student_documents","Open my own documents"]}},
-          {label:"Messages with owner",help:"Students can privately message the owner with text and Drive links. Attachments are disabled.",roles:{student:["student","conversation","Message the owner"]}},
-          {label:"Profile completion",help:"Teachers and students can request contact-detail corrections. The owner reviews before official records change.",roles:{teacher:["teacher","profile","Submit profile changes"],student:["student","profile","Submit profile changes"]}},
-          {label:"Announcements",help:"Teachers, helpers, and students can read notices selected by the owner. Read status is tracked per account.",roles:{teacher:["teacher","announcements","Read announcements"],helper:["helper","announcements","Read announcements"],student:["student","announcements","Read announcements"]}}
+          {category:"Attendance",label:"Attendance submission",help:"Teachers submit for their assigned students; helpers can work with any teacher. Past-date submission and correction are controlled separately below.",roles:{teacher:["teacher","attendance","Submit or correct today's list"],helper:["helper","attendance","Submit for any teacher"]}},
+          {category:"Attendance",label:"Attendance insights",help:"Teachers see analysis for students assigned to them.",roles:{teacher:["teacher","attendance_insights","View assigned-student attendance analysis"]}},
+          {category:"Assessments",label:"Test-mark entry",help:"Teacher entry also needs individual approval. Helpers can enter marks across classes.",roles:{teacher:["teacher","tests","Open test-mark entry"],helper:["helper","tests","Open any class and teacher's test marks"]}},
+          {category:"Assessments",label:"Test-mark review",help:"Teachers review their own lists and assigned students. Helpers can review academy lists and filter by teacher.",roles:{teacher:["teacher","test_results","Review submitted test lists and assigned students"],helper:["helper","test_results","Review academy test marks"]}},
+          {category:"Reports",label:"Test reports",help:"Teachers see assigned students' reports. Students see their own reports.",roles:{teacher:["teacher","results","View assigned student reports"],student:["student","results","View own results"]}},
+          {category:"Reports",label:"Anonymous class results",help:"Students can compare with anonymous class statistics. No classmate names or individual marks are shown.",roles:{student:["student","student_class_results","View anonymous class result summaries"]}},
+          {category:"Learning",label:"Learning materials",help:"Open owner-provided class resources and links.",roles:{teacher:["teacher","learning","Open class learning materials"],student:["student","learning","Open class learning materials"]}},
+          {category:"Learning",label:"Student documents",help:"Teachers see assigned or shared students; helpers see all active students; a student sees only their own documents.",roles:{teacher:["teacher","student_documents","Open assigned student documents"],helper:["helper","student_documents","Browse student documents"],student:["student","student_documents","Open my own documents"]}},
+          {category:"Communication",label:"Private owner conversation",help:"Students can message the owner using text and Drive links. Attachments are disabled.",roles:{student:["student","conversation","Message the owner"]}},
+          {category:"Account",label:"Profile change requests",help:"Allow profile requests for owner review; official details change only after the owner approves them.",roles:{teacher:["teacher","profile","Submit profile change requests"],student:["student","profile","Submit profile change requests"]}},
+          {category:"Communication",label:"Announcements",help:"Read notices sent by the owner. The portal records when each account views an announcement.",roles:{teacher:["teacher","announcements","Read announcements"],helper:["helper","announcements","Read announcements"],student:["student","announcements","Read announcements"]}}
         ];
         const groupPermissionDefault=(role,permission)=>tabMap.get(role+"|"+permission)??(role==="student"&&permission==="student_class_results"?Boolean(settings.policies?.student_class_results):true);
-        const roleCell=(row,role)=>{
-          const grant=row.roles[role];
-          if(!grant)return make("span",{class:"muted"},"Not available");
-          const [settingRole,tabId,permissionLabel]=grant,key=settingRole+"|"+tabId;
-          const checkbox=tickbox(permissionLabel,"enabled",groupPermissionDefault(role,tabId));
-          const save=button("Save","small",async event=>{
-            const saveButton=event.currentTarget,input=saveButton.parentElement.querySelector("input[type=checkbox]");saveButton.disabled=true;
-            try{await request("/owner","PUT",{action:"tab",role:settingRole,tabId,enabled:input.checked});tabMap.set(key,input.checked);showNote(status,"Saved "+permissionLabel.toLowerCase()+" permission.","success");}
-            catch(error){showNote(status,error.message,"error");}finally{saveButton.disabled=false;}
-          });
-          return make("div",{class:"permission-cell"},checkbox,save);
-        };
-        const accessRows=permissionRows.map(row=>[row.label,roleCell(row,"teacher"),roleCell(row,"helper"),roleCell(row,"student"),row.help]);
-        const permissionCards=make("div",{class:"permission-cards-mobile"},permissionRows.map(row=>make("article",{class:"permission-matrix-card"},
-          make("h3",{},row.label),make("p",{},row.help),make("div",{class:"permission-role-grid"},["teacher","helper","student"].map(role=>
-            make("section",{class:"permission-role-card"},make("h3",{},roles[role]),roleCell(row,role)))))));
-        const accessTable=make("div",{class:"card stack"},make("h2",{},"Role permissions"),make("p",{class:"muted"},"These checkboxes control both navigation and server access. Uncheck a permission to block it for that role. Test marks also need separate teacher-by-teacher approval."),
-          make("div",{class:"permission-table-desktop"},table(["Portal capability","Teacher","Helper","Student","What access allows"],accessRows,"No role permissions.")),permissionCards,
-          make("div",{class:"card stack"},make("h3",{},"Owner-only capabilities"),make("p",{class:"muted"},"Only the Owner can use these sensitive controls; staff and student checkboxes cannot grant them."),
-            make("ul",{},["Teacher/helper accounts and credentials","Student records, guardian contacts, and enrollment changes","Attendance reports and school-day controls","Parent SMS/WhatsApp settings and outbound activity","Portal permissions, subject lists, student sign-ins, and owner password"].map(item=>make("li",{},item)))));
         const individualRole=dropdown("individualRole",[["teacher","Teacher"],["helper","Helper"],["student","Student"]]);
         const individualClass=dropdown("individualClass",[["","All classes"],...academyClasses.map(name=>[name,name])]);
         const individualTeacher=dropdown("individualTeacher",teacherOptions(false,"All assigned teachers"));
@@ -2733,9 +2686,40 @@
         const individualPerson=dropdown("individualPerson",[["","Choose a person"]]);
         const individualPermissions=make("div",{class:"stack"});
         const individualFilterBar=make("div",{class:"toolbar"});
-        const individualPanel=make("section",{class:"card stack"},make("h2",{},"Individual permission overrides"),
-          make("p",{class:"muted"},"The role settings above are group defaults. Select one active account to override each available capability for that person. Use “Use group setting” to remove an override. Profile-change access lets the person submit changes for owner approval; it never edits official details directly."),
-          individualFilterBar,individualPermissions);
+        const individualPanel=make("section",{class:"card stack"},make("h2",{},"Permissions for one person"),make("p",{class:"muted"},"Choose a person to review every available permission. Each permission can inherit its role default or have an individual allow/block override."),individualFilterBar,individualPermissions);
+        const groupPanel=make("section",{class:"card stack"});
+        const permissionTabs=make("div",{class:"actions owner-subtabs","role":"tablist","aria-label":"Permission groups"});
+        const individualRuleDefs=[
+          ["teacher_today_attendance_edit","Correct today's saved attendance",true,"Controls whether this teacher may change an already-submitted list for today."],
+          ["teacher_previous_attendance","Submit or correct past attendance",Boolean(settings.policies?.teacher_previous_attendance),"Off keeps past attendance read-only for teachers. They can still review assigned students' saved attendance."],
+          ["teacher_previous_tests","Enter marks for past dates",Boolean(settings.policies?.teacher_previous_tests),"Future test dates remain blocked by the server regardless of this setting."],
+          ["teacher_edit_test_marks","Edit and resubmit saved marks",Boolean(settings.policies?.teacher_edit_test_marks),"Teacher-specific main-teacher and completed-list rules still apply." ]
+        ];
+        function drawGroupPermissions(role){
+          const controls=[],sections=[];
+          for(const category of [...new Set(permissionRows.filter(row=>row.roles[role]).map(row=>row.category))]){
+            const rows=permissionRows.filter(row=>row.category===category&&row.roles[role]);
+            const cards=rows.map(row=>{const [,permission,label]=row.roles[role],control=tickbox(label,permission,groupPermissionDefault(role,permission),row.help);controls.push({permission,control});return make("article",{class:"permission-matrix-card"},make("h3",{},row.label),control);});
+            sections.push(make("section",{class:"card stack"},make("h3",{},category),...cards));
+          }
+          if(role==="teacher"){
+            const ruleCards=individualRuleDefs.map(([key,label,fallback,help])=>{const control=tickbox(label,key,Boolean(settings.policies?.[key]??fallback),help);controls.push({policy:key,control});return make("article",{class:"permission-matrix-card"},make("h3",{},label),control);});
+            sections.push(make("section",{class:"card stack"},make("h3",{},"Attendance and test-entry rules"),...ruleCards));
+          }
+          const save=button("Save group defaults","primary",async event=>{
+            const saveButton=event.currentTarget;saveButton.disabled=true;
+            try{
+              const permissions=controls.filter(item=>item.permission).map(item=>({tabId:item.permission,enabled:item.control.querySelector("input").checked}));
+              const policies=controls.filter(item=>item.policy).map(item=>({key:item.policy,enabled:item.control.querySelector("input").checked}));
+              await request("/owner","PUT",{action:"rolePermissions",role,permissions,policies});
+              for(const item of permissions){tabMap.set(role+"|"+item.tabId,item.enabled);}
+              for(const item of policies)settings.policies[item.key]=item.enabled;
+              showNote(status,"Saved "+roles[role].toLowerCase()+" group permissions.","success");drawIndividualCapabilities();
+            }catch(error){showNote(status,error.message,"error");}
+            finally{saveButton.disabled=false;}
+          });
+          groupPanel.replaceChildren(make("h2",{},roles[role]+" group defaults"),make("p",{class:"muted"},"These defaults apply to every account in this role unless a person has an individual override."),...sections,save);
+        }
         function individualOptions(){
           const role=individualRole.value,term=individualSearch.value.trim().toLocaleLowerCase();
           let people=role==="teacher"?state.roster.teachers.filter(item=>Boolean(item.active)):role==="helper"?state.roster.helpers.filter(item=>Boolean(item.active)):settings.students.filter(item=>Boolean(item.login?.active));
@@ -2763,32 +2747,52 @@
           const checks=rows.map(row=>{
             const [scope,permission,label]=row.roles[role],defaultEnabled=groupPermissionDefault(scope,permission);
             const inherited=!overrideMap.has(permission),enabled=inherited?defaultEnabled:overrideMap.get(permission);
-            return {permission,scope,defaultEnabled,inherited,input:tickbox(label,permission,enabled),label};
+            const input=dropdown(permission,[["inherit","Use group default · "+(defaultEnabled?"Allowed":"Blocked")],["allow","Allow"],["block","Block"]],inherited?"inherit":enabled?"allow":"block");
+            return {permission,scope,defaultEnabled,inherited,input,label,row};
           });
-          const cards=checks.map(item=>make("article",{class:"permission-matrix-card"},
-            make("h3",{},item.label),make("p",{class:"muted"},item.inherited?"Using group setting: "+(item.defaultEnabled?"Allowed":"Blocked"):"Individual override: "+(item.input.querySelector("input").checked?"Allowed":"Blocked")),
-            item.input));
+          const cards=checks.map(item=>make("article",{class:"permission-matrix-card"},make("h3",{},item.label),make("p",{class:"muted"},item.row.help),field("Access",item.input)));
+          const teacherRuleControls=role==="teacher"?individualRuleDefs.map(([ruleKey,label,fallback,help])=>{
+            const ruleMap=settings.teacherWorkRules?.[key]||{},hasOverride=Object.hasOwn(ruleMap,ruleKey),defaultEnabled=Boolean(settings.policies?.[ruleKey]??fallback);
+            const input=dropdown(ruleKey,[["inherit","Use group default · "+(defaultEnabled?"Allowed":"Blocked")],["allow","Allow"],["block","Block"]],!hasOverride?"inherit":ruleMap[ruleKey]?"allow":"block");
+            return {ruleKey,label,help,input,defaultEnabled,hasOverride,card:make("article",{class:"permission-matrix-card"},make("h3",{},label),make("p",{class:"muted"},help),field("Access",input))};
+          }):[];
+          const teacherApproval=role==="teacher"?tickbox("Approved to enter test marks","test_marks",permissions.has(key),"The group Test-mark entry permission must also be enabled. Date rules and main-teacher protections still apply."):null;
+          if(teacherRuleControls.length)cards.push(make("section",{class:"card stack"},make("h3",{},"Teacher work rules"),...teacherRuleControls.map(item=>item.card)));
+          if(teacherApproval)cards.push(make("article",{class:"permission-matrix-card"},make("h3",{},"Test-mark entry approval"),teacherApproval));
           const save=button("Save person’s permissions","primary",async event=>{
             const buttonEl=event.currentTarget;buttonEl.disabled=true;
             try{
-              const changes=checks.map(item=>{const enabled=item.input.querySelector("input").checked;return {permission:item.permission,enabled,inherit:enabled===item.defaultEnabled};});
-              await request("/owner","PUT",{action:"individualPermissions",role,userKey:key,permissions:changes});
-              for(const item of changes){
-                const old=(settings.individualPermissions||[]).filter(row=>!(row.role===role&&row.userKey===key&&row.permission===item.permission));
-                if(!item.inherit)old.push({role,userKey:key,permission:item.permission,enabled:item.enabled});settings.individualPermissions=old;
+              const changes=checks.map(item=>({permission:item.permission,enabled:item.input.value==="allow"?true:item.input.value==="block"?false:item.defaultEnabled,inherit:item.input.value==="inherit"}));
+              if(changes.length)await request("/owner","PUT",{action:"individualPermissions",role,userKey:key,permissions:changes});
+              if(role==="teacher"){
+                await Promise.all(teacherRuleControls.map(item=>request("/owner","PUT",{action:"teacherRule",teacherId:key,key:item.ruleKey,...(item.input.value==="inherit"?{inherit:true}:{enabled:item.input.value==="allow"})})));
+                await request("/owner","PUT",{action:"testPermission",teacherId:key,enabled:teacherApproval.querySelector("input").checked});
               }
-              showNote(status,"Individual permissions saved. Group settings remain unchanged.","success");drawIndividualCapabilities();
+              const retained=(settings.individualPermissions||[]).filter(row=>!(row.role===role&&row.userKey===key));
+              settings.individualPermissions=[...retained,...changes.filter(item=>!item.inherit).map(item=>({role,userKey:key,permission:item.permission,enabled:item.enabled}))];
+              if(role==="teacher"){
+                settings.teacherWorkRules[key]||={};
+                for(const item of teacherRuleControls){if(item.input.value==="inherit")delete settings.teacherWorkRules[key][item.ruleKey];else settings.teacherWorkRules[key][item.ruleKey]=item.input.value==="allow";}
+                if(teacherApproval.querySelector("input").checked){if(!permissions.has(key))settings.permissions.push({teacherId:key,permission:"test_marks"});permissions.add(key);}else{settings.permissions=settings.permissions.filter(item=>!(item.teacherId===key&&item.permission==="test_marks"));permissions.delete(key);}
+              }
+              showNote(status,"Saved individual permissions for "+individualPerson.options[individualPerson.selectedIndex].text.split(" · ")[0]+".","success");drawIndividualCapabilities();
             }catch(error){showNote(status,error.message,"error");}finally{buttonEl.disabled=false;}
           });
           individualPermissions.append(...cards,save);
         }
         function refreshIndividualFilters(){
-          individualFilterBar.replaceChildren(field("Account type",individualRole),...(individualRole.value==="student"?[field("Class",individualClass),field("Assigned teacher",individualTeacher)]:[]),field("Find person",individualSearch),field("Person",individualPerson));
+          individualFilterBar.replaceChildren(...(individualRole.value==="student"?[field("Class",individualClass),field("Assigned teacher",individualTeacher)]:[]),field("Find person",individualSearch),field("Person",individualPerson));
           drawIndividualPeople();
         }
-        individualRole.addEventListener("change",()=>{individualSearch.value="";individualClass.value="";individualTeacher.value="";refreshIndividualFilters();});
         individualClass.addEventListener("change",drawIndividualPeople);individualTeacher.addEventListener("change",drawIndividualPeople);individualSearch.addEventListener("input",drawIndividualPeople);individualPerson.addEventListener("change",drawIndividualCapabilities);
-        refreshIndividualFilters();
+        function selectPermissionRole(role){
+          individualRole.value=role;individualSearch.value="";individualClass.value="";individualTeacher.value="";
+          permissionTabs.replaceChildren(...[["teacher","Teachers"],["student","Students"],["helper","Helpers"]].map(([id,label])=>button(label,id===role?"primary":"small",()=>selectPermissionRole(id),{role:"tab","aria-selected":String(id===role)})));
+          drawGroupPermissions(role);refreshIndividualFilters();
+        }
+        const ownerOnlyPermissions=make("section",{class:"card stack"},make("h2",{},"Owner-only controls"),make("p",{class:"muted"},"These administrative and sensitive actions remain restricted to the owner; staff and student permissions cannot grant them."),make("div",{class:"permission-owner-grid"},["Manage staff accounts and credentials","Create, edit, archive or delete student records","Change enrollment, assigned teachers and subject assignments","Manage attendance reports, school days and leave","Review mark corrections and audit history","Manage announcements, messages and exam reminders","Manage parent messaging and outbound activity","Change portal permissions, owner password and recovery settings","Manage finances, learning materials and student documents"].map((item,index)=>make("article",{class:"permission-matrix-card"},make("strong",{},String(index+1).padStart(2,"0")),make("span",{},item)))));
+        const permissionsPage=make("div",{class:"stack permissions-page"},make("p",{class:"muted"},"Choose a role to set defaults for that group, then select an individual account to grant or block specific access. Every change is checked by the server."),permissionTabs,groupPanel,individualPanel,ownerOnlyPermissions);
+        selectPermissionRole("teacher");
         const students=settings.students;
         const testClassNames=(settings.classes||[]).filter(item=>item.testSession&&!item.hasSections).map(item=>item.className);
         const subjectEnrollmentClasses=(settings.classes||[]).filter(item=>item.subjectAssignable&&!item.hasSections).map(item=>item.className);
@@ -2978,7 +2982,7 @@
         });
         const profileQueue=make("section",{class:"card stack"},make("h2",{},"Profile requests waiting for review"),...(reviewCards.length?reviewCards:[make("p",{class:"empty"},"No teacher or student profile changes are pending.")]),listPager(profileSettings.total,profileSettings.page,profileSettings.pageSize,next=>{state.profileReviewPage=next;navigate("owner");},"requests"));
         const ownerTabBar=make("div",{class:"actions owner-subtabs","role":"tablist","aria-label":"Owner control sections"}),ownerPanel=make("div",{class:"stack"});
-        const controlTabs={overview:["Overview",[overview]],permissions:["Permissions",[accessTable,individualPanel,permissionTable,teacherWorkRules,perTeacherRulesCard]],tests:["Test session",[
+        const controlTabs={overview:["Overview",[overview]],permissions:["Permissions",[permissionsPage]],tests:["Test session",[
           make("p",{class:"muted"},"To add a test-session student, assign the student to Pre 9th, 9th, 10th, 11th or 12th on the Students page. Then open this tab, find the student under Student subject enrollment, choose Edit subjects, and select only the subjects they study."),subjectForm,enrollmentTable,passForm]],
           accounts:["Accounts & profiles",[studentAccounts,profileFieldCard,managedPanel,profileQueue]],security:["Security",[passwordForm]],recovery:["Backup & recovery",[recoveryGuide]]};
         const selectOwnerTab=(key,writeHistory=true)=>{

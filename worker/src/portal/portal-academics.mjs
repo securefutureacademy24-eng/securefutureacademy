@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS sfa_portal_policy_settings (
 INSERT INTO sfa_portal_academic_settings(setting_key,setting_value,updated_by) VALUES('pass_percent','50','system')
   ON CONFLICT(setting_key) DO NOTHING;
 INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES
-  ('teacher_previous_attendance','0','system'),('teacher_previous_tests','1','system'),('teacher_edit_test_marks','1','system'),('student_class_results','0','system')
+  ('teacher_today_attendance_edit','1','system'),('teacher_previous_attendance','0','system'),('teacher_previous_tests','1','system'),('teacher_edit_test_marks','1','system'),('student_class_results','0','system')
   ON CONFLICT(setting_key) DO NOTHING;
 INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('student','results',1,'system')
   ON CONFLICT(role,tab_id) DO NOTHING;
@@ -987,7 +987,7 @@ async function ownerSettings(db, method, body, user) {
       academicBind(db,"SELECT role,user_key AS userKey,permission,enabled FROM sfa_portal_individual_permissions ORDER BY role,user_key,permission").all()
     ]);
     const loginMap=new Map(studentLogins.results.map(login=>[login.studentId,login]));
-    const policies={teacher_previous_attendance:false,teacher_previous_tests:true,teacher_edit_test_marks:true,student_class_results:false};
+    const policies={teacher_today_attendance_edit:true,teacher_previous_attendance:false,teacher_previous_tests:true,teacher_edit_test_marks:true,student_class_results:false};
     for(const policy of policyRows.results)policies[policy.key]=policy.value==="1";
     const teacherRules={};for(const row of teacherWorkRules.results){if(!teacherRules[row.teacherId])teacherRules[row.teacherId]={};teacherRules[row.teacherId][row.key]=Boolean(row.enabled);}
     return {subjects:subjects.results,permissions:permissions.results,tabs:tabs.results,individualPermissions:individualPermissions.results.map(row=>({...row,enabled:Boolean(row.enabled)})),policies,teacherWorkRules:teacherRules,passPercent:Number(passSetting?.setting_value||50),students:students.results.map(student=>({...student,subjectIds:student.subjectIds?student.subjectIds.split(","):[],login:loginMap.get(student.id)||null})),classes};
@@ -1113,6 +1113,26 @@ async function ownerSettings(db, method, body, user) {
     await academicBind(db,"INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES(?,?,?,?) ON CONFLICT(role,tab_id) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",body.role,body.tabId,Number(body.enabled),user.username||user.name).run();
     return {saved:true};
   }
+  if(action==="rolePermissions"){
+    const {role,permissions,policies}=body;
+    if(!["teacher","helper","student"].includes(role)||!Array.isArray(permissions)||permissions.length>20||!Array.isArray(policies)||policies.length>10)academicFail("Choose a role and valid group permissions.");
+    const seenPermissions=new Set(),seenPolicies=new Set(),actor=user.username||user.name||"owner",statements=[];
+    const allowedPolicies=role==="teacher"?new Set(["teacher_today_attendance_edit","teacher_previous_attendance","teacher_previous_tests","teacher_edit_test_marks"]):role==="student"?new Set(["student_class_results"]):new Set();
+    for(const row of permissions){
+      if(!row||typeof row.tabId!=="string"||!roleFeatures[role]?.includes(row.tabId)||seenPermissions.has(row.tabId)||typeof row.enabled!=="boolean")academicFail("One or more group permissions are invalid.");
+      seenPermissions.add(row.tabId);
+      statements.push(academicBind(db,"INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES(?,?,?,?) ON CONFLICT(role,tab_id) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",role,row.tabId,Number(row.enabled),actor));
+      if(role==="student"&&row.tabId==="student_class_results")statements.push(academicBind(db,"INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES('student_class_results',?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",row.enabled?"1":"0",actor));
+    }
+    for(const row of policies){
+      if(!row||!allowedPolicies.has(row.key)||seenPolicies.has(row.key)||typeof row.enabled!=="boolean")academicFail("One or more group work rules are invalid.");
+      seenPolicies.add(row.key);
+      statements.push(academicBind(db,"INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES(?,?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",row.key,row.enabled?"1":"0",actor));
+    }
+    if(!statements.length)academicFail("Choose at least one group permission to save.");
+    await db.batch(statements);
+    return {saved:true,role,count:permissions.length+policies.length};
+  }
   if(action==="individualPermission"){
     const {role,userKey,permission,enabled,inherit}=body;
     if(!["teacher","helper","student"].includes(role)||typeof userKey!=="string"||!userKey.trim()||userKey.length>160||!roleFeatures[role]?.includes(permission)||typeof inherit!=="boolean"||(!inherit&&typeof enabled!=="boolean"))academicFail("Choose a valid individual portal permission.");
@@ -1148,15 +1168,16 @@ async function ownerSettings(db, method, body, user) {
     return {saved:true,role,userKey:key,count:permissions.length};
   }
   if(action==="policy"){
-    const allowed=new Set(["teacher_previous_attendance","teacher_previous_tests","teacher_edit_test_marks","student_class_results"]);
+    const allowed=new Set(["teacher_today_attendance_edit","teacher_previous_attendance","teacher_previous_tests","teacher_edit_test_marks","student_class_results"]);
     if(!allowed.has(body.key)||typeof body.enabled!=="boolean")academicFail("Choose a valid teacher work setting.");
     await academicBind(db,"INSERT INTO sfa_portal_policy_settings(setting_key,setting_value,updated_by) VALUES(?,?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",body.key,body.enabled?"1":"0",user.username||user.name).run();
     if(body.key==="student_class_results")await academicBind(db,"INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('student','student_class_results',?,?) ON CONFLICT(role,tab_id) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",Number(body.enabled),user.username||user.name).run();
     return {saved:true,key:body.key,enabled:body.enabled};
   }
   if(action==="teacherRule"){
-    if(!teacherRuleKeys.has(body.key)||typeof body.enabled!=="boolean")academicFail("Choose a valid per-teacher work permission.");
+    if(!teacherRuleKeys.has(body.key)||(body.inherit!==true&&typeof body.enabled!=="boolean"))academicFail("Choose a valid per-teacher work permission.");
     const teacher=await academicBind(db,"SELECT id FROM sfa_teachers WHERE id=?",body.teacherId).first();if(!teacher)academicFail("Choose an existing teacher.");
+    if(body.inherit===true){await academicBind(db,"DELETE FROM sfa_portal_teacher_work_rules WHERE teacher_id=? AND rule_key=?",teacher.id,body.key).run();return {saved:true,teacherId:teacher.id,key:body.key,inherit:true};}
     await academicBind(db,`INSERT INTO sfa_portal_teacher_work_rules(teacher_id,rule_key,enabled,updated_by) VALUES(?,?,?,?)
       ON CONFLICT(teacher_id,rule_key) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`,teacher.id,body.key,Number(body.enabled),user.username||user.name).run();
     return {saved:true,teacherId:teacher.id,key:body.key,enabled:body.enabled};
@@ -1204,7 +1225,7 @@ export async function handlePortalAcademics(request,env,user,body){
     if(url.pathname==="/portal/api/access"){
       if(request.method!=="GET")return academicJson({error:"Method unavailable."},405);
       const policies=Object.fromEntries(await Promise.all([
-        ["teacher_previous_attendance",false],["teacher_previous_tests",true],["teacher_edit_test_marks",true],["student_class_results",false]
+        ["teacher_today_attendance_edit",true],["teacher_previous_attendance",false],["teacher_previous_tests",true],["teacher_edit_test_marks",true],["student_class_results",false]
       ].map(async([key,fallback])=>[key,key==="student_class_results"?await portalFeatureAllowed(env.DB,user,key):user.role==="teacher"?await teacherRuleEnabled(env.DB,user.teacherId,key,await policyEnabled(env.DB,key,fallback)):await policyEnabled(env.DB,key,fallback)])));
       return academicJson({features:owner(user)?{}:await roleAccess(env.DB,user),owner:owner(user),policies});
     }else if(url.pathname==="/portal/api/tests/review"){
