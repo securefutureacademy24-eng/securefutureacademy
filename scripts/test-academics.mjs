@@ -207,6 +207,11 @@ const dataCall=async(path,method,body)=>{
   const response=await handlePortalData(new Request("https://portal.test/portal/api/"+path,{method}),env,{role:"owner",username:"owner"},body);
   return {status:response.status,data:await response.json()};
 };
+const authenticatedDataCall=async(path,method,body)=>{
+  const response=await handlePortalAuth(new Request("https://portal.test/portal/api/"+path,{method,headers:{origin:"https://portal.test",cookie:ownerCookie,"content-type":"application/json"},body:JSON.stringify(body)}),env,
+    (request,bindings,user,parsedBody)=>handlePortalData(request,bindings,user,parsedBody));
+  return {status:response.status,data:await response.json()};
+};
 const classCatalog=await call("owner");
 assert.ok(classCatalog.data.classes.some(item=>item.className==="Nursery"&&item.active),"the owner receives the active class catalog");
 assert.ok((await dataCall("roster","GET")).data.classes.includes("12th"),"a class without sections remains selectable");
@@ -354,7 +359,7 @@ assert.equal((await dataCall("students","DELETE",{id:purgeStudent.data.id})).sta
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_students WHERE id=?").get(purgeStudent.data.id).count,0);
 assert.deepEqual(JSON.parse(db.sqlite.prepare("SELECT marks_json FROM sfa_submissions WHERE teacher_id=?").get(purgeTeacher.data.id).marks_json),[],"permanent student deletion removes only that student's historical attendance entries");
 assert.deepEqual(JSON.parse(db.sqlite.prepare("SELECT new_marks_json FROM sfa_portal_attendance_audit WHERE teacher_id=?").get(purgeTeacher.data.id).new_marks_json),[],"attendance audit rows are retained but scrubbed of the deleted student's identity");
-assert.equal((await dataCall("teachers","DELETE",{id:purgeTeacher.data.id})).status,200,"owner can permanently delete an archived teacher after reassigning or deleting students");
+assert.equal((await authenticatedDataCall("teachers","DELETE",{id:purgeTeacher.data.id})).status,200,"authenticated owner DELETE requests reach the handler to permanently delete an archived teacher");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_teachers WHERE id=?").get(purgeTeacher.data.id).count,0);
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_submissions WHERE teacher_id=?").get(purgeTeacher.data.id).count,0,"permanent teacher deletion removes that teacher's attendance submissions");
 const shiftDay=(value,offset)=>new Date(Date.parse(value+"T00:00:00Z")+offset*86_400_000).toISOString().slice(0,10);

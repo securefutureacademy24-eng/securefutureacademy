@@ -237,7 +237,7 @@ export async function handlePortalAuth(request, env, handleData) {
   const path = url.pathname;
   let body;
   if (request.method !== "GET") {
-    if (!["POST", "PUT"].includes(request.method)) return portalJson({error: "Method unavailable."}, 405);
+    if (!["POST", "PUT", "DELETE"].includes(request.method)) return portalJson({error: "Method unavailable."}, 405);
     if (request.headers.get("Origin") !== url.origin) return portalJson({error: "Open the dashboard and try again."}, 403);
     const contentType=request.headers.get("Content-Type")||"";
     const multipart=/^multipart\/form-data(?:\s*;|$)/i.test(contentType)&&request.method==="POST"&&
