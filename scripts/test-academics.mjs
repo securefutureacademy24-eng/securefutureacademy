@@ -97,7 +97,7 @@ assert.match(portalHtml,/Delete credentials/,"owner can clearly delete staff and
 assert.match(portalHtml,/button\("Delete helper","small danger",\(\)=>removeStaffSignIn\("helper",helper\)/,"owner's Helpers page has a clear delete-helper action");
 assert.match(portalHtml,/Delete helper \$\{name\} and their portal account\?/,"helper removal explains that it deletes the helper account and ends sessions");
 assert.match(portalHtml,/async function renderProfile\(\)/,"teachers and students have a profile completion page");
-assert.match(portalHtml,/fieldsByKey\(\["legalName","fatherName","currentAddress","cnic"\]\)/,"teacher self-service profile includes the required legal name field so onboarding can unlock dashboard access");
+assert.match(portalHtml,/fieldsByKey\(\["fatherName","currentAddress","cnic"\]\)/,"teacher self-service profile leaves the owner-managed legal name out of the form");
 assert.match(portalHtml,/Profile requests waiting for review/,"owner dashboard includes a profile review queue");
 assert.match(portalHtml,/async function renderAnnouncements\(/,"portal has a staff and student announcement screen");
 assert.match(portalHtml,/nav-unread-count/,"student and owner navigation has a visible unread conversation badge");
@@ -272,8 +272,15 @@ const profileCall=async(path,method,user,body={})=>{
 };
 assert.equal((await profileCall("profile","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).data.complete,false,"teacher profile starts incomplete until required HR details are filled");
 assert.equal((await profileCall("attendance","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teacher dashboard data is blocked until required HR details are complete");
-const teacherOnboarding=await profileCall("profile","PUT",{role:"teacher",username:"teacher.one",teacherId:"t1"},{values:{legalName:"Teacher One",currentAddress:"Sialkot"}});
-assert.equal(teacherOnboarding.data.completed,true,"teacher onboarding completes the required information");
+const initialTeacherProfile=(await profileCall("profile","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).data;
+assert.deepEqual(initialTeacherProfile.missing,["currentAddress"],"teacher onboarding requires the address but not the owner-managed legal name");
+assert.ok(!initialTeacherProfile.fields.some(row=>row.fieldKey==="legalName"),"teacher self-service fields do not expose legal name");
+assert.equal((await profileCall("profile","PUT",{role:"teacher",username:"teacher.one",teacherId:"t1"},{values:{legalName:"Changed by teacher",currentAddress:"Sialkot"}})).status,403,"teachers cannot change their owner-managed legal name through self-service");
+const teacherOnboarding=await profileCall("profile","PUT",{role:"teacher",username:"teacher.one",teacherId:"t1"},{values:{currentAddress:"Sialkot"}});
+assert.equal(teacherOnboarding.data.completed,true,"teacher onboarding completes with address only, without re-entering owner-managed legal name");
+assert.equal(db.sqlite.prepare("SELECT name FROM sfa_teachers WHERE id='t1'").get().name,"Teacher One","teacher onboarding leaves the owner-entered legal name unchanged");
+const ownerTeacherProfile=(await profileCall("managed-profile?role=teacher&profileId=t1","GET",{role:"owner",username:"owner"})).data;
+assert.ok(ownerTeacherProfile.fields.some(row=>row.fieldKey==="legalName"),"owner can still manage the teacher legal name");
 db.sqlite.prepare("INSERT INTO sfa_portal_users(username,name,role,teacher_id,salt,password_hash,active) VALUES(?,?,?,?,?,?,1)")
   .run("teacher.old","Teacher One","teacher","t1","salt","preserved-hash");
 db.sqlite.prepare("INSERT INTO sfa_portal_sessions(token_hash,username,auth_stamp,expires_at) VALUES(?,?,?,?)")
@@ -509,15 +516,16 @@ assert.equal(Object.hasOwn(teacherRosterData.students[0],"currentSchool"),false,
 assert.equal(teacherRosterData.teachers.length,1,"teacher roster does not disclose the academy-wide staff directory");
 assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"teacher",tabId:"students",enabled:true})).status,400,"owner cannot expose the student directory to teacher roles");
 assert.equal((await profileCall("profile","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,200,"teacher can load only their own profile form");
-const teacherProfileSubmit=await profileCall("profile","PUT",{role:"teacher",username:"teacher.one",teacherId:"t1"},{values:{legalName:"Teacher One Renamed",currentAddress:"Sialkot"}});
+const teacherProfileSubmit=await profileCall("profile","PUT",{role:"teacher",username:"teacher.one",teacherId:"t1"},{values:{currentAddress:"Sialkot updated"}});
 assert.equal(teacherProfileSubmit.status,200,"teacher can submit employment profile changes for review");
 assert.equal(db.sqlite.prepare("SELECT phone FROM sfa_teachers WHERE id='t1'").get().phone,testPhone,"teacher profile submissions do not directly modify the official record");
-const repeatedTeacherRequest=await profileCall("profile","PUT",{role:"teacher",username:"teacher.one",teacherId:"t1"},{values:{legalName:"Teacher One Renamed",currentAddress:"Sialkot"}});
+const repeatedTeacherRequest=await profileCall("profile","PUT",{role:"teacher",username:"teacher.one",teacherId:"t1"},{values:{currentAddress:"Sialkot updated"}});
 assert.equal(repeatedTeacherRequest.data.requestId,teacherProfileSubmit.data.requestId,"resubmitting updates the single pending request instead of duplicating it");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_profile_requests WHERE role='teacher' AND profile_id='t1' AND status='pending'").get().count,1);
 assert.equal((await profileCall("profiles","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"})).status,403,"teachers cannot read the owner review queue");
 const profileFieldList=await profileCall("profiles","GET",{role:"owner",username:"owner"});
 assert.ok(profileFieldList.data.fields.some(row=>row.role==="student"&&row.fieldKey==="dateOfBirth"&&row.enabled),"student admission forms include date of birth");
+assert.ok(!profileFieldList.data.fields.some(row=>row.role==="teacher"&&row.fieldKey==="legalName"),"owner profile-field controls exclude the owner-managed legal name");
 assert.ok(!profileFieldList.data.fields.some(row=>["phone","studentPhone","guardianPhone","emergencyContactPhone"].includes(row.fieldKey)),"self-service profile controls do not ask for contact phone numbers");
 assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"field",role:"student",fieldKey:"guardianName",enabled:true,required:true})).status,400,"parent and guardian names cannot be added to self-service profile fields");
 assert.equal((await profileCall("profile","PUT",{role:"student",username:"student.one",studentId:"s1"},{values:{guardianName:"Should be blocked"}})).status,403,"students cannot submit a parent or guardian name through the profile API");

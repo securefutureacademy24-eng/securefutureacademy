@@ -2590,7 +2590,7 @@
         });
         const fieldsByKey=keys=>rows.filter((_,index)=>keys.includes(visibleFields[index].fieldKey));
         const groups=state.user.role==="teacher"?[
-          make("section",{class:"profile-field-group"},make("h3",{},"Personal details"),...fieldsByKey(["legalName","fatherName","currentAddress","cnic"])),
+          make("section",{class:"profile-field-group"},make("h3",{},"Personal details"),...fieldsByKey(["fatherName","currentAddress","cnic"])),
           make("section",{class:"profile-field-group"},make("h3",{},"Education"),...fieldsByKey(["educationInstitution","educationQualification","educationSubject","educationCompletionYear"])),
           make("section",{class:"profile-field-group"},make("h3",{},"Teaching experience"),...fieldsByKey(["experienceSchool","experienceRole","experienceSubjects","experienceStartDate","experienceEndDate","experienceLeavingReason"])),
           make("section",{class:"profile-field-group"},make("h3",{},"Bank details"),...fieldsByKey(["bankName","bankAccountName","bankAccountNumber"]))
