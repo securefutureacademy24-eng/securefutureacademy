@@ -97,6 +97,7 @@ assert.match(portalHtml,/Delete credentials/,"owner can clearly delete staff and
 assert.match(portalHtml,/button\("Delete helper","small danger",\(\)=>removeStaffSignIn\("helper",helper\)/,"owner's Helpers page has a clear delete-helper action");
 assert.match(portalHtml,/Delete helper \$\{name\} and their portal account\?/,"helper removal explains that it deletes the helper account and ends sessions");
 assert.match(portalHtml,/async function renderProfile\(\)/,"teachers and students have a profile completion page");
+assert.match(portalHtml,/fieldsByKey\(\["legalName","fatherName","currentAddress","cnic"\]\)/,"teacher self-service profile includes the required legal name field so onboarding can unlock dashboard access");
 assert.match(portalHtml,/Profile requests waiting for review/,"owner dashboard includes a profile review queue");
 assert.match(portalHtml,/async function renderAnnouncements\(/,"portal has a staff and student announcement screen");
 assert.match(portalHtml,/nav-unread-count/,"student and owner navigation has a visible unread conversation badge");
