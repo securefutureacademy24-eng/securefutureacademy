@@ -95,11 +95,11 @@ async function ensureTeacherAttendanceSchema(db){
   for(const key of ["absence","late"])await bind(db,"INSERT INTO sfa_portal_teacher_attendance_settings(setting_key,reset_date,updated_by) VALUES(?,?,'system') ON CONFLICT(setting_key) DO NOTHING",key,defaultDay).run();
   teacherAttendanceSchemaReady=true;
 }
-function teacherAttendanceCycles(resetDay,today){
+function teacherAttendanceCycles(resetDay,today,firstRecordDay=""){
   const current=new Date(today+"T00:00:00Z"),currentDay=current.getUTCDate();let year=current.getUTCFullYear(),month=current.getUTCMonth();
   const startFor=(y,m)=>{const last=new Date(Date.UTC(y,m+1,0)).getUTCDate();return new Date(Date.UTC(y,m,Math.min(resetDay,last))).toISOString().slice(0,10);};
   if(currentDay<Math.min(resetDay,new Date(Date.UTC(year,month+1,0)).getUTCDate())){month--;if(month<0){month=11;year--;}}
-  const starts=[];for(let i=0;i<12;i++){const d=new Date(Date.UTC(year,month-i,1));starts.push(startFor(d.getUTCFullYear(),d.getUTCMonth()));}
+  const starts=[];for(let i=0;i<1200;i++){const d=new Date(Date.UTC(year,month-i,1)),start=startFor(d.getUTCFullYear(),d.getUTCMonth());starts.push(start);if(firstRecordDay?start<=firstRecordDay:i===11)break;}
   return starts.map((startDate,index)=>({startDate,endDate:index===0?today:new Date(Date.parse(starts[index-1]+"T00:00:00Z")-86400000).toISOString().slice(0,10)}));
 }
 async function teacherAttendanceRecords(db,method,params,body,user){
@@ -123,12 +123,15 @@ async function teacherAttendanceRecords(db,method,params,body,user){
       FROM sfa_portal_teacher_attendance r JOIN sfa_teachers t ON t.id=r.teacher_id WHERE ${clauses.join(" AND ")}
       ORDER BY r.day DESC,COALESCE(r.time,'') DESC,t.name COLLATE NOCASE LIMIT 1000`,...values).all()).results;
     const allTeachers=user.role==="owner"?(await bind(db,"SELECT id,name FROM sfa_teachers ORDER BY name COLLATE NOCASE").all()).results:[];
-    const minStart=teacherAttendanceCycles(1,today).at(-1).startDate;
+    const firstDayRows=(await bind(db,"SELECT teacher_id AS teacherId,MIN(day) AS firstDay FROM sfa_portal_teacher_attendance"+(teacherId?" WHERE teacher_id=?":"")+" GROUP BY teacher_id",...(teacherId?[teacherId]:[])).all()).results;
+    const firstDays=Object.fromEntries(firstDayRows.map(row=>[row.teacherId,row.firstDay]));
+    const firstRecordDay=firstDayRows.map(row=>row.firstDay).sort()[0]||"";
+    const minStart=firstRecordDay||teacherAttendanceCycles(1,today).at(-1).startDate;
     const countRows=(await bind(db,"SELECT teacher_id AS teacherId,kind,day FROM sfa_portal_teacher_attendance WHERE day>=? AND day<=?"+(teacherId?" AND teacher_id=?":""),...(teacherId?[minStart,today,teacherId]:[minStart,today])).all()).results;
     const monthlyCounts={};
     for(const setting of settings){
       if(teacherId&&setting.teacherId!==teacherId)continue;
-      const cycles=teacherAttendanceCycles(resetDays[setting.teacherId]||1,today).map(cycle=>({...cycle,absenceCount:0,lateCount:0}));
+      const cycles=teacherAttendanceCycles(resetDays[setting.teacherId]||1,today,firstDays[setting.teacherId]||"").map(cycle=>({...cycle,absenceCount:0,lateCount:0}));
       for(const row of countRows){if(row.teacherId!==setting.teacherId)continue;const cycle=cycles.find(item=>row.day>=item.startDate&&row.day<=item.endDate);if(cycle){if(row.kind==="absence")cycle.absenceCount++;else if(row.kind==="late")cycle.lateCount++;}}
       monthlyCounts[setting.teacherId]=cycles;
     }

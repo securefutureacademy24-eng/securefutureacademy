@@ -969,6 +969,7 @@ assert.equal(afterStaffReset.data.resetDays.t1,teacherOneResetDay,"teacher sees 
 assert.equal(afterStaffReset.data.monthlyCounts.t1[0].absenceCount,1,"the current cycle includes this month's records from the selected reset day");
 assert.equal(afterStaffReset.data.monthlyCounts.t1[1].absenceCount,1,"teacher can see the previous monthly absence count");
 assert.equal(afterStaffReset.data.monthlyCounts.t1[2].lateCount,1,"teacher can see older monthly late-arrival history");
+assert.equal(afterStaffReset.data.monthlyCounts.t1.at(-1).lateCount,1,"teacher monthly history extends back to the first saved record");
 const afterSecondTeacherReset=await profileCall("teacher-attendance?teacherId=t2","GET",{role:"owner",username:"owner"});
 assert.equal(afterSecondTeacherReset.data.counts.t2.absence,1,"a teacher's monthly cycle includes the reset day and later records");
 assert.equal(afterSecondTeacherReset.data.resetDays.t2,teacherTwoResetDay,"another teacher's monthly reset day is returned independently");
@@ -976,6 +977,7 @@ const ownerStaffAttendance=await profileCall("teacher-attendance","GET",{role:"o
 assert.equal(ownerStaffAttendance.data.resetDays.t1,teacherOneResetDay,"one teacher's monthly reset day does not overwrite another teacher's setting");
 assert.equal(ownerStaffAttendance.data.resetDays.t2,teacherTwoResetDay);
 assert.equal(ownerStaffAttendance.data.monthlyCounts.t1[1].absenceCount,1,"owner can review the same previous-month counts as the teacher");
+assert.equal(ownerStaffAttendance.data.monthlyCounts.t1.at(-1).lateCount,1,"owner monthly history extends back to the first saved record");
 assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"delete",id:staffAbsence.data.id})).status,200,"owner can remove an incorrect staff attendance record");
 
 const financeCall=async(path,method="GET",user={role:"owner",username:"owner"},body={})=>{
