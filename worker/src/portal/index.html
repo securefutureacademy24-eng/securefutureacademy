@@ -714,9 +714,16 @@
 
     function profileInputOptions(item,managed=false){
       const key=item.fieldKey,dates=["dateOfBirth","experienceStartDate","experienceEndDate"],phones=["phone","studentPhone","guardianPhone","emergencyContactPhone"];
-      return {type:dates.includes(key)?"date":key==="educationCompletionYear"?"number":phones.includes(key)?"tel":"text",
+      return {type:item.isCustom?item.inputType:dates.includes(key)?"date":key==="educationCompletionYear"?"number":phones.includes(key)?"tel":"text",
         ...(key==="educationCompletionYear"?{min:"1900",max:String(new Date().getFullYear()),step:"1"}:{}),
-        maxlength:key.startsWith("marks")?"40":key==="educationCompletionYear"?"4":"240",required:!managed&&Boolean(item.required),autocomplete:"off"};
+        maxlength:key.startsWith("marks")?"40":key==="educationCompletionYear"?"4":item.inputType==="textarea"?"3000":"240",required:!managed&&Boolean(item.required),autocomplete:"off"};
+    }
+
+    function profileControl(item,value="",managed=false){
+      const options=profileInputOptions(item,managed),key=item.fieldKey;
+      if(item.isCustom&&item.inputType==="textarea")return make("textarea",{name:key,rows:"4",maxlength:"3000",required:options.required,autocomplete:"off"},String(value||""));
+      if(item.isCustom&&item.inputType==="select")return dropdown(key,[["","Choose an option"],...(item.options||[]).map(option=>[option,option])],String(value||""),{required:options.required});
+      return textInput(key,String(value||""),options);
     }
 
     function dropdown(name, options, value = "", attrs = {}) {
@@ -2586,7 +2593,7 @@
         const grade=String(profile.className||"").toLocaleLowerCase();
         const visibleFields=profile.fields.filter(item=>!item.fieldKey.startsWith("marks")||grade.includes("10")&&item.fieldKey==="marks9"||grade.includes("11")&&["marks9","marks10"].includes(item.fieldKey)||grade.includes("12")&&["marks9","marks10","marks11"].includes(item.fieldKey));
         const rows=visibleFields.map(item=>{
-          const control=textInput(item.fieldKey,profile.values[item.fieldKey]||"",profileInputOptions(item));
+          const control=profileControl(item,profile.values[item.fieldKey]||"");
           return field(item.label,control,item.required?"Required":"Optional");
         });
         const fieldsByKey=keys=>rows.filter((_,index)=>keys.includes(visibleFields[index].fieldKey));
@@ -2599,6 +2606,8 @@
           make("section",{class:"profile-field-group"},make("h3",{},"Student admission details"),...fieldsByKey(["dateOfBirth","fatherName","currentSchool","homeAddress","studentNumber"])),
           ...(grade.includes("10")||grade.includes("11")||grade.includes("12")?[make("section",{class:"profile-field-group"},make("h3",{},"Previous examination marks"),make("p",{class:"muted"},"Enter the marks from completed school years."),...fieldsByKey(["marks9","marks10","marks11"]))]:[])
         ];
+        const customRows=rows.filter((_,index)=>visibleFields[index].isCustom);
+        if(customRows.length)groups.push(make("section",{class:"profile-field-group"},make("h3",{},"Additional details"),...customRows));
         const form=make("form",{class:"card stack"},make("h2",{},state.user.role==="teacher"?"Employment details":"Admission details"),make("p",{class:"muted"},profile.complete?"Changes are sent to the owner for review. Your official details change after approval.":"Complete the required details below to open your dashboard."),...groups,
           make("button",{type:"submit",class:"button primary",disabled:!profile.fields.length},profile.pending?"Update pending request":"Request owner review"));
         form.addEventListener("submit",async event=>{
@@ -2932,12 +2941,24 @@
           })];
         });
         const profileFieldCard=make("section",{class:"card stack"},make("h2",{},"Profile fields"),make("p",{class:"muted"},"Required fields are completed before a teacher or student can open their dashboard. Optional fields can be added later. Disabled fields are hidden from self-service forms."),table(["Role","Field","Available","Required","Action"],profileFieldRows,"No configurable fields."));
+        const customRole=dropdown("role",[["teacher","Teacher"],["student","Student"]]),customLabel=textInput("label","",{maxlength:"80",required:true,placeholder:"For example: Previous school name"}),customType=dropdown("inputType",[["text","Short text"],["textarea","Long answer"],["date","Date"],["number","Number"],["select","Dropdown"]]),customOptions=make("textarea",{name:"options",rows:"3",placeholder:"For dropdowns, enter one option per line"}),customStatus=note();
+        const customOptionsField=field("Dropdown options",customOptions,"Used only when field type is Dropdown.");customOptionsField.hidden=true;
+        customType.addEventListener("change",()=>{customOptionsField.hidden=customType.value!=="select";});
+        const customFieldForm=make("form",{class:"card stack"},make("h3",{},"Add a custom profile field"),make("p",{class:"muted"},"Create extra information fields for teacher or student profiles. Save each field before it appears in their profile form."),make("div",{class:"toolbar"},field("For",customRole),field("Field name",customLabel),field("Answer type",customType)),customOptionsField,make("div",{class:"actions"},tickbox("Available to this role","enabled",true),tickbox("Required before dashboard access","required",false)),make("button",{type:"submit",class:"button primary"},"Add field"),customStatus);
+        customFieldForm.addEventListener("submit",async event=>{event.preventDefault();const enabled=customFieldForm.querySelector('input[name="enabled"]'),required=customFieldForm.querySelector('input[name="required"]');try{await request("/profiles","PUT",{action:"custom-create",role:customRole.value,label:customLabel.value,inputType:customType.value,options:customOptions.value,enabled:enabled.checked,required:required.checked});showNote(customStatus,"Custom profile field added.","success");navigate("owner");}catch(error){showNote(customStatus,error.message,"error");}});
+        const customFieldCards=profileSettings.customFields.map(item=>{
+          const labelInput=textInput("label",item.label,{maxlength:"80",required:true}),typeInput=dropdown("inputType",[["text","Short text"],["textarea","Long answer"],["date","Date"],["number","Number"],["select","Dropdown"]],item.inputType),optionsInput=make("textarea",{name:"options",rows:"3",placeholder:"One dropdown option per line"},(item.options||[]).join("\n")),fieldStatus=note(),optionsWrap=field("Dropdown options",optionsInput,"One option per line.");
+          optionsWrap.hidden=item.inputType!=="select";typeInput.addEventListener("change",()=>{optionsWrap.hidden=typeInput.value!=="select";});
+          const card=make("section",{class:"card stack"},make("h3",{},(roles[item.role]||item.role)+" · "+item.label),make("div",{class:"toolbar"},field("Field name",labelInput),field("Answer type",typeInput)),optionsWrap,make("div",{class:"actions"},tickbox("Available","enabled",item.enabled),tickbox("Required","required",item.required)),make("div",{class:"actions"},button("Save field","small",async()=>{const checks=card.querySelectorAll('input[type="checkbox"]');try{await request("/profiles","PUT",{action:"custom-update",role:item.role,fieldKey:item.fieldKey,label:labelInput.value,inputType:typeInput.value,options:optionsInput.value,enabled:checks[0].checked,required:checks[1].checked});showNote(fieldStatus,"Field settings saved.","success");navigate("owner");}catch(error){showNote(fieldStatus,error.message,"error");}}),button("Delete field","danger small",async()=>{if(!window.confirm("Delete “"+item.label+"”? This removes the field and its saved answers from all "+roles[item.role].toLowerCase()+" profiles."))return;try{await request("/profiles","PUT",{action:"custom-delete",role:item.role,fieldKey:item.fieldKey});showNote(fieldStatus,"Field and its saved answers deleted.","success");navigate("owner");}catch(error){showNote(fieldStatus,error.message,"error");}})),fieldStatus);
+          return card;
+        });
+        const customFieldsPanel=make("section",{class:"stack"},customFieldForm,make("div",{class:"stack"},...(customFieldCards.length?customFieldCards:[make("div",{class:"card empty"},"No custom profile fields yet.")])));
         const managedRole=dropdown("managedRole",[["teacher","Teacher"],["student","Student"]]),managedPerson=dropdown("managedPerson",[]),managedContent=make("div",{class:"stack"}),managedStatus=note();
         const managedPanel=make("section",{class:"card stack"},make("h2",{},"Teacher and student records"),make("p",{class:"muted"},"Edit admission and HR details directly. Use Clear beside a field to remove its value so the person can enter it again."),make("div",{class:"toolbar"},field("Record type",managedRole),field("Person",managedPerson),button("Load record","small",()=>void loadManagedProfile())),managedStatus,managedContent);
         function updateManagedPeople(){const rows=managedRole.value==="teacher"?state.roster.teachers:state.roster.students;managedPerson.replaceChildren(...[["","Choose a person"],...byName(rows).map(item=>[item.id,item.name+(item.active===false?" · archived":"")])].map(([value,label])=>make("option",{value},label)));managedContent.replaceChildren();}
         async function loadManagedProfile(){if(!managedPerson.value){managedContent.replaceChildren();showNote(managedStatus,"Choose a person first.","error");return;}try{
           const role=managedRole.value,record=await request("/managed-profile?"+new URLSearchParams({role,profileId:managedPerson.value}));
-          const inputs=record.fields.map(item=>{const control=textInput(item.fieldKey,record.values[item.fieldKey]||"",profileInputOptions(item,true));
+          const inputs=record.fields.map(item=>{const control=profileControl(item,record.values[item.fieldKey]||"",true);
             return {key:item.fieldKey,node:make("div",{class:"toolbar"},field(item.label,control,item.required?"Required for dashboard access":"Optional"),button("Clear","danger small",async()=>{if(!window.confirm("Clear "+item.label+" for "+record.name+"? This will require the person to enter it again when required."))return;try{await request("/managed-profile","PUT",{action:"clear",role,profileId:record.id,fieldKey:item.fieldKey});await loadManagedProfile();}catch(error){showNote(managedStatus,error.message,"error");}}))};});
           const pick=keys=>inputs.filter(item=>keys.includes(item.key)).map(item=>item.node),groups=role==="teacher"?[
             make("section",{class:"profile-field-group"},make("h3",{},"Employment details"),...pick(["legalName","currentAddress","fatherName","cnic"])),
@@ -2945,6 +2966,7 @@
             make("section",{class:"profile-field-group"},make("h3",{},"Teaching experience"),...pick(["experienceSchool","experienceRole","experienceSubjects","experienceStartDate","experienceEndDate","experienceLeavingReason"])),
             make("section",{class:"profile-field-group"},make("h3",{},"Bank details"),...pick(["bankName","bankAccountName","bankAccountNumber"]))
           ]:[make("section",{class:"profile-field-group"},make("h3",{},"Student admission details"),...pick(["dateOfBirth","fatherName","currentSchool","homeAddress","studentNumber","marks9","marks10","marks11"]))];
+          const customInputs=inputs.filter(item=>item.key.startsWith("custom_"));if(customInputs.length)groups.push(make("section",{class:"profile-field-group"},make("h3",{},"Additional details"),...customInputs.map(item=>item.node)));
           const form=make("form",{class:"stack"},make("h3",{},record.name+(record.className?" · "+record.className:"")),make("p",{class:"muted"},record.missing.length?"Missing required details: "+record.missing.map(key=>record.fields.find(item=>item.fieldKey===key)?.label||key).join(", "):"Required details are complete."),...groups,make("button",{type:"submit",class:"button primary"},"Save profile"));
           form.addEventListener("submit",async event=>{event.preventDefault();const values=Object.fromEntries(record.fields.map(item=>[item.fieldKey,String(new FormData(form).get(item.fieldKey)||"")]));try{const result=await request("/managed-profile","PUT",{action:"save",role,profileId:record.id,values});showNote(managedStatus,result.missing.length?"Saved. Required fields still missing: "+result.missing.join(", "):"Profile saved.",result.missing.length?"":"success");await loadManagedProfile();}catch(error){showNote(managedStatus,error.message,"error");}});
           managedContent.replaceChildren(form);showNote(managedStatus,"");
@@ -2952,7 +2974,7 @@
         managedRole.addEventListener("change",updateManagedPeople);managedPerson.addEventListener("change",()=>void loadManagedProfile());updateManagedPeople();
         const reviewCards=profileSettings.requests.map(item=>{
           const form=make("form",{class:"card stack"},make("h3",{},item.name+" · "+roles[item.role]),make("p",{class:"muted"},"Submitted "+displayTimestamp(item.submittedAt)),
-            ...item.fields.map(fieldInfo=>field(fieldInfo.label,textInput(fieldInfo.key,String(fieldInfo.value||""),profileInputOptions({fieldKey:fieldInfo.key},true)))),
+            ...item.fields.map(fieldInfo=>{const definition=profileSettings.customFields.find(row=>row.role===item.role&&row.fieldKey===fieldInfo.key)||{fieldKey:fieldInfo.key,label:fieldInfo.label};return field(fieldInfo.label,profileControl(definition,String(fieldInfo.value||""),true));}),
             field("Owner note (optional)",make("textarea",{name:"note",rows:"2",maxlength:"300",placeholder:"Add a note for the person"})),
             make("div",{class:"actions"},make("button",{type:"submit",class:"button primary"},"Approve and save"),make("button",{type:"button",class:"button danger","data-decision":"reject"},"Reject request")));
           const review=async(decision)=>{const values=Object.fromEntries(item.fields.map(fieldInfo=>[fieldInfo.key,String(new FormData(form).get(fieldInfo.key)||"")]));
@@ -2965,7 +2987,7 @@
         const ownerTabBar=make("div",{class:"actions owner-subtabs","role":"tablist","aria-label":"Owner control sections"}),ownerPanel=make("div",{class:"stack"});
         const controlTabs={overview:["Overview",[overview]],permissions:["Permissions",[permissionsPage]],tests:["Test session",[
           make("p",{class:"muted"},"To add a test-session student, assign the student to Pre 9th, 9th, 10th, 11th or 12th on the Students page. Then open this tab, find the student under Student subject enrollment, choose Edit subjects, and select only the subjects they study."),subjectForm,enrollmentTable,passForm]],
-          accounts:["Accounts & profiles",[studentAccounts,profileFieldCard,managedPanel,profileQueue]],security:["Security",[passwordForm]],recovery:["Backup & recovery",[recoveryGuide]]};
+          accounts:["Accounts & profiles",[studentAccounts,profileFieldCard,customFieldsPanel,managedPanel,profileQueue]],security:["Security",[passwordForm]],recovery:["Backup & recovery",[recoveryGuide]]};
         const selectOwnerTab=(key,writeHistory=true)=>{
           if(!controlTabs[key])key="overview";state.ownerControlTab=key;
           ownerTabBar.replaceChildren(...Object.entries(controlTabs).map(([id,[label]])=>button(label,id===key?"primary":"small",()=>selectOwnerTab(id,true),{role:"tab","aria-selected":String(id===key)})));

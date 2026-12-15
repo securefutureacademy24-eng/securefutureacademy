@@ -574,6 +574,12 @@ const profileApproval=await profileCall("profiles","PUT",{role:"owner",username:
 assert.equal(profileApproval.status,200,"owner can edit and approve a submitted profile request");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS total FROM sfa_portal_student_profiles WHERE student_id='s1' AND student_phone IS NOT NULL").get().total,0,"student contact numbers are not collected through profile requests");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS total FROM sfa_guardians WHERE student_id='s1'").get().total,0,"guardian contact numbers remain managed through the owner's student record instead");
+assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"field",role:"student",fieldKey:"dateOfBirth",enabled:true,required:false})).status,200,"owner can change a built-in admission field from required to optional");
+assert.equal((await profileCall("managed-profile","PUT",{role:"owner",username:"owner"},{action:"clear",role:"student",profileId:"s1",fieldKey:"dateOfBirth"})).status,200,"owner can clear the now-optional date of birth");
+assert.ok(!(await profileCall("profile","GET",{role:"student",username:"student.one",studentId:"s1"})).data.missing.includes("dateOfBirth"),"an optional cleared field does not block student dashboard access");
+assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"field",role:"student",fieldKey:"dateOfBirth",enabled:true,required:true})).status,200,"owner can make the admission field mandatory again");
+assert.ok((await profileCall("profile","GET",{role:"student",username:"student.one",studentId:"s1"})).data.missing.includes("dateOfBirth"),"making a field mandatory blocks access until it is entered again");
+assert.equal((await profileCall("managed-profile","PUT",{role:"owner",username:"owner"},{action:"save",role:"student",profileId:"s1",values:{dateOfBirth:"2012-04-20"}})).status,200,"owner can restore a cleared built-in profile value");
 assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_profile_audit WHERE request_id=? AND action='approve'").get(studentRequest.id).count,1,"profile approvals are audited");
 const teacherRequest=profileQueue.data.requests.find(item=>item.role==="teacher");
 assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"review",requestId:teacherRequest.id,decision:"reject",note:"Use academy contact"})).status,200,"owner can reject a profile request");
@@ -963,6 +969,24 @@ const managedCleared=await profileCall("managed-profile?role=student&profileId=s
 assert.equal(managedCleared.data.values.fatherName,"","clearing one field leaves that field blank");
 assert.equal(managedCleared.data.values.homeAddress,"Sialkot","clearing one field preserves the other admission information");
 assert.equal((await profileCall("managed-profile","PUT",{role:"owner",username:"owner"},{action:"save",role:"student",profileId:"s1",values:{fatherName:"Parent One Corrected"}})).status,200,"owner can edit admission profile fields directly");
+
+const customProfileField=await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"custom-create",role:"student",label:"Preferred study language",inputType:"select",options:"English\nUrdu",enabled:true,required:false});
+assert.equal(customProfileField.status,200,"owner can add a custom student profile field");
+let customProfileSettings=await profileCall("profiles","GET",{role:"owner",username:"owner"});
+let savedCustomField=customProfileSettings.data.customFields.find(item=>item.fieldKey===customProfileField.data.fieldKey);
+assert.ok(savedCustomField&&savedCustomField.options.includes("Urdu"),"custom dropdown field and options are returned to owner controls");
+assert.ok((await profileCall("profile","GET",{role:"student",username:"student.one",studentId:"s1"})).data.fields.some(item=>item.fieldKey===customProfileField.data.fieldKey),"enabled custom fields appear in the student's profile form");
+assert.equal((await profileCall("managed-profile","PUT",{role:"owner",username:"owner"},{action:"save",role:"student",profileId:"s1",values:{[customProfileField.data.fieldKey]:"Urdu"}})).status,200,"owner can save a custom profile field answer");
+assert.equal((await profileCall("managed-profile","PUT",{role:"owner",username:"owner"},{action:"clear",role:"student",profileId:"s1",fieldKey:customProfileField.data.fieldKey})).status,200,"owner can clear a custom value for student re-entry");
+assert.equal((await profileCall("managed-profile?role=student&profileId=s1","GET",{role:"owner",username:"owner"})).data.values[customProfileField.data.fieldKey],"","clearing a custom value keeps its field configuration");
+assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"custom-update",role:"student",fieldKey:customProfileField.data.fieldKey,label:"Preferred study language",inputType:"select",options:"English\nUrdu",enabled:true,required:true})).status,200,"owner can edit custom field settings and make it required");
+assert.ok((await profileCall("profile","GET",{role:"student",username:"student.one",studentId:"s1"})).data.missing.includes(customProfileField.data.fieldKey),"a required custom field blocks dashboard access until the student fills it");
+assert.equal((await profileCall("managed-profile","PUT",{role:"owner",username:"owner"},{action:"save",role:"student",profileId:"s1",values:{[customProfileField.data.fieldKey]:"English"}})).status,200,"owner can update a custom field value before removing the field");
+assert.ok(!(await profileCall("profile","GET",{role:"student",username:"student.one",studentId:"s1"})).data.missing.includes(customProfileField.data.fieldKey),"a completed required custom field no longer blocks dashboard access");
+assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"custom-delete",role:"student",fieldKey:customProfileField.data.fieldKey})).status,200,"owner can delete a custom field and its saved answers");
+customProfileSettings=await profileCall("profiles","GET",{role:"owner",username:"owner"});
+assert.ok(!customProfileSettings.data.customFields.some(item=>item.fieldKey===customProfileField.data.fieldKey),"deleted custom profile fields are removed from owner controls");
+assert.equal(JSON.parse(db.sqlite.prepare("SELECT details_json FROM sfa_portal_extended_profiles WHERE role='student' AND profile_id='s1'").get().details_json)[customProfileField.data.fieldKey],undefined,"deleting a custom field also removes its saved answer");
 
 const staffAbsence=await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"save",teacherId:"t1",kind:"absence",day:pakistanToday,note:"Illness"});
 const staffLate=await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"save",teacherId:"t1",kind:"late",day:pakistanToday,time:"08:15",note:"Traffic"});
