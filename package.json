@@ -9,11 +9,18 @@
     "eas-build": "eas build --platform android",
     "ios": "expo run:ios"
   },
-  "expo": {"install": {"exclude": ["expo-modules-core"]}},
+  "expo": {
+    "install": {
+      "exclude": [
+        "expo-modules-core"
+      ]
+    }
+  },
   "dependencies": {
+    "@react-native-community/datetimepicker": "8.4.4",
     "expo": "~54.0.0",
-    "expo-status-bar": "~3.0.0",
     "expo-modules-core": "~3.0.30",
+    "expo-status-bar": "~3.0.0",
     "react": "19.1.0",
     "react-native": "0.81.5",
     "sfa-secure-store": "file:modules/sfa-secure-store"
