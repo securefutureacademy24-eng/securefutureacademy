@@ -16,7 +16,7 @@
     "expo-modules-core": "~3.0.30",
     "react": "19.1.0",
     "react-native": "0.81.5",
-    "sfa-sms": "file:modules/sfa-sms"
+    "sfa-secure-store": "file:modules/sfa-secure-store"
   },
   "devDependencies": {
     "@types/react": "~19.1.10",

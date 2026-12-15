@@ -1,4 +1,4 @@
-package com.securefutureacademy.sfasms
+package com.securefutureacademy.securestore
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec

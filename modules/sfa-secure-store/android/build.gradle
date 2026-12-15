@@ -1,8 +1,8 @@
 apply plugin: 'com.android.library'
 apply plugin: 'expo-module-gradle-plugin'
-group = 'com.securefutureacademy.sfasms'
+group = 'com.securefutureacademy.securestore'
 version = '1.0.0'
 android {
-  namespace 'com.securefutureacademy.sfasms'
+  namespace 'com.securefutureacademy.securestore'
   defaultConfig { versionName '1.0.0' }
 }

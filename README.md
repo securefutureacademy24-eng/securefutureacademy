@@ -1,31 +1,28 @@
 # SFA Owner Companion
 
-Android companion for the Secure Future Academy attendance portal. It pairs through a one-time 8-digit code, receives individual SMS jobs from the portal, and sends them through the phone's default SIM after the owner turns SMS on. The 8-digit field is a pairing code, not a telephone-number field. Student and guardian numbers are entered on the portal and must use international format, for example `+923001234567`.
+Android companion for the Secure Future Academy portal. It pairs with the owner account and provides quick access to attendance, test marks entry and review, monthly fee status, teacher attendance, and editable WhatsApp drafts.
 
-WhatsApp automatic messages remain a separate provider feature in the portal. The companion app only opens WhatsApp draft chats.
+## Features
 
-## What is implemented
+- Academy logo splash with a 1.2-second loading animation.
+- Secure one-time device pairing code and revocable owner device token.
+- Quick attendance mark or correction using the portal’s existing attendance rules.
+- Test marks entry and review, including absent and blank students.
+- Monthly full-period fee tracking and collection view for the owner.
+- Teacher absence and late-arrival records.
+- WhatsApp drafts for absent/on-leave students, missing teacher attendance, and overdue fee periods. The app opens a prefilled chat; the owner reviews and sends it manually in WhatsApp.
 
-- Single-use, ten-minute pairing codes and revocable device tokens.
-- SMS queue and one-at-a-time job claims through the portal.
-- Android SMS permission prompt and explicit owner opt-in before SIM sends.
-- Device token encrypted using Android Keystore.
-- WhatsApp draft deep links from the portal.
+The app does not send SMS or automate WhatsApp messages. It does not request SMS or phone-state permissions. Fees are owner-only; teachers cannot access fee data.
 
-When enabled, the Android foreground service polls the portal in the background and shows an ongoing notification. The phone must remain online. Android may stop long-running background services, so the owner should check the notification and portal delivery log during the school day.
+## Pair the app
 
-## Deploy the portal update
+1. Open **Messages** in the owner portal and choose **Pair owner Android phone**.
+2. Enter the one-time 8-digit code in the app. The code expires after ten minutes and can be used once.
+3. To disconnect, use **Disconnect** in the app or revoke the paired device from the portal.
 
-1. The Worker `sfa-attendance-test` is deployed with D1 binding `DB`; its latest deployment includes the phone pairing API.
-2. Production variable `SFA_SMS_PROVIDER=sim` is configured. `SFA_SMS_SEND` is intentionally not `live`, and the portal SMS channel must remain off until the owner phone is paired and a controlled test is completed.
-3. Install the latest owner companion APK from the EAS build page: https://expo.dev/artifacts/eas/cs8Vv1wjxbqlLLBhhBzNhV3tP-c3nuf9eGcqrsnWDTE.apk
-4. Open the portal's **Messages** page and click **Pair owner Android phone**. Enter the displayed 8 digits in the app. The code expires after ten minutes and is accepted once.
-5. Grant SMS and notification permissions and turn on the app's SIM SMS service. Keep the phone online and confirm its ongoing notification is present.
-6. Send a single test message only to a phone number controlled by the owner. After verifying delivery in the phone and portal log, set `SFA_SMS_SEND=live` in Worker settings and enable the intended SMS channel in the portal. Carrier charges apply.
+## Build an Android preview
 
-## Build and install the Android app
-
-The current preview APK is already built. Future builds from `D:\SFA Attendance\work\android-sim-app` in PowerShell:
+Run these commands in PowerShell from `D:\SFA Attendance\work\android-sim-app`:
 
 ```powershell
 npm install
@@ -33,12 +30,10 @@ npx eas-cli@latest login
 npx eas-cli@latest build --profile preview --platform android
 ```
 
-The EAS build page for the current APK is https://expo.dev/accounts/abdullah42s-team/projects/abdullah/builds/a0d2ef26-adc8-4c29-b656-359bfddd54e6. The APK is version 1.0.1 (Android build 2). Install it on the owner's phone and follow the pairing steps above.
+The app uses Expo project ID `84ba8ea0-6d2e-4994-a93c-8e3be41ea35b` and slug `abdullah`; keep them paired in `app.json`.
 
-## Pairing troubleshooting
+## Troubleshooting
 
-- **Owner portal sign-in:** the owner username is `owner`; use the current `SFA_OWNER_PASSWORD` Worker secret as its password. The academy email is not the portal username.
-- **Can't enter more than eight digits:** expected in the pairing box; paste only the short-lived code shown on the website. Do not enter the owner's phone number there.
-- **Not paired with the site:** first deploy the updated Worker source above. An older deployment does not contain the phone-pairing API. Then generate a fresh code and retry.
-- **Phone numbers:** enter them on the student/teacher profile in the portal, in international format with `+` and country code.
-- If EAS reports the Expo project slug mismatch, keep `slug: "abdullah"` with project ID `84ba8ea0-6d2e-4994-a93c-8e3be41ea35b`; those values must stay linked.
+- **Pairing fails:** deploy the portal Worker update first, then generate a new code and retry.
+- **Portal API unavailable:** confirm the Worker is deployed and the owner account is active.
+- **WhatsApp draft does not open:** install/update WhatsApp and make sure the student has a guardian WhatsApp number saved in the portal.
