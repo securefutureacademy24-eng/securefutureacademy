@@ -245,9 +245,9 @@
     .academic-report-sheet:before{content:"Secure Future Academy (03095219898)";position:absolute;z-index:3;left:0;top:48%;width:100%;text-align:center;color:#153b8324;font-weight:850;font-size:clamp(28px,4vw,42px);letter-spacing:.045em;white-space:nowrap;transform:rotate(-32deg);pointer-events:none}
     .academic-report-head,.academic-report-title,.academic-report-meta,.academic-report-date-list,.academic-report-summary{position:relative;z-index:1}
     .academic-report-watermark{display:none}
-    .loading-state{display:flex;align-items:center;gap:.7rem}.loading-logo{width:2rem;height:2rem;border-radius:50%;border:2px solid #d7e4f2;box-shadow:0 0 0 3px #fff;object-fit:cover;animation:logo-pulse 1s ease-in-out infinite alternate}
+    .loading-state{display:flex;align-items:center;gap:.7rem}.loading-logo{width:2rem;height:2rem;border-radius:50%;border:2px solid #d7e4f2;box-shadow:0 0 0 3px #fff;object-fit:cover;animation:logo-pulse 1.2s ease-in-out infinite alternate}
     .nav-unread-count{display:inline-grid;place-items:center;min-width:1.35rem;height:1.35rem;margin-left:auto;padding:0 .35rem;border-radius:999px;background:#c33c43;color:#fff;font-size:.75rem;font-weight:800;line-height:1}
-    .academy-loader{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:radial-gradient(ellipse at 80% 12%,#e0f3f3,transparent 38%),linear-gradient(145deg,#102b50,#173e78 62%,#137b76);color:#fff;opacity:1;visibility:visible;transition:opacity .35s ease,visibility .35s ease}.academy-loader.dismissed{opacity:0;visibility:hidden;pointer-events:none}.academy-loader-content{display:grid;justify-items:center;gap:1rem;text-align:center}.academy-loader img{width:clamp(5rem,18vw,8rem);height:clamp(5rem,18vw,8rem);object-fit:cover;border-radius:50%;border:3px solid #d5ae52;background:#fff;box-shadow:0 0 0 10px #ffffff1c;animation:logo-pulse 1s ease-in-out infinite alternate}.academy-loader strong{font-size:clamp(1.1rem,4vw,1.5rem);letter-spacing:.02em}.academy-loader small{color:#e1eef8}
+    .academy-loader{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:radial-gradient(ellipse at 80% 12%,#e0f3f3,transparent 38%),linear-gradient(145deg,#102b50,#173e78 62%,#137b76);color:#fff;opacity:1;visibility:visible;transition:opacity .35s ease,visibility .35s ease}.academy-loader.dismissed{opacity:0;visibility:hidden;pointer-events:none}.academy-loader-content{display:grid;justify-items:center;gap:1rem;text-align:center}.academy-loader img{width:clamp(5rem,18vw,8rem);height:clamp(5rem,18vw,8rem);object-fit:cover;border-radius:50%;border:3px solid #d5ae52;background:#fff;box-shadow:0 0 0 10px #ffffff1c;animation:logo-pulse 1.2s ease-in-out infinite alternate}.academy-loader strong{font-size:clamp(1.1rem,4vw,1.5rem);letter-spacing:.02em}.academy-loader small{color:#e1eef8}
     @media(prefers-reduced-motion:reduce){.academy-loader img{animation:none}.academy-loader{transition:none}}
     .button-icon,.nav-icon{width:1.08rem;height:1.08rem;flex:none;vertical-align:middle}.button{display:inline-flex;align-items:center;justify-content:center;gap:.42rem}.nav button{display:flex;align-items:center;gap:.72rem}.nav-icon{color:var(--accent)}
     .attendance-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.attendance-toolbar .field{max-width:none;min-width:0;align-self:start}
@@ -524,7 +524,7 @@
       ["helpers", "Helpers"], ["reports", "Reports"], ["controls", "School days"], ["messaging", "Messages"],
       ["tests", "Test marks entry"], ["test_results", "Test marks review"], ["results", "My results"], ["learning", "Learning materials"], ["student_documents", "Student documents"], ["exam_reminders", "Exam reminders"], ["profile", "My profile"],
       ["announcements", "Announcements"], ["conversation", "Message the owner"], ["inbox", "Student conversations"], ["owner", "Owner controls"],
-      ["finance", "Finances"], ["activity", "Activity"], ["staff_attendance", "Staff attendance"]
+      ["finance", "Finances"], ["fees", "Fees"], ["activity", "Activity"], ["staff_attendance", "Staff attendance"]
     ];
     const roles = { owner: "Owner", teacher: "Teacher", helper: "Helper", student: "Student" };
     const state = { user: null, view: "attendance", access: {}, policies:{}, roster: { teachers: [], students: [], helpers: [] }, teacherId: "", date: today(), unreadCount:0,inboxPage:1,profileComplete:true,profileMissing:[] };
@@ -880,8 +880,8 @@
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
-      const roleViews=teacher?["attendance","attendance_insights","tests","test_results","results","learning","student_documents","profile","announcements","staff_attendance"]:helper?["attendance","tests","test_results","student_documents","announcements"]:student?["results","learning","student_documents","conversation","profile","announcements"]:[];
-      const availableNav = isOwner() ? navItems.filter(([id])=>!['results','conversation','profile','attendance_insights'].includes(id)) : !state.profileComplete&&(teacher||student)?navItems.filter(([id])=>id==="profile"):navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
+      const roleViews=teacher?["attendance","attendance_insights","tests","test_results","results","learning","student_documents","profile","announcements","staff_attendance"]:helper?["attendance","tests","test_results","student_documents","announcements"]:student?["results","fees","learning","student_documents","conversation","profile","announcements"]:[];
+      const availableNav = isOwner() ? navItems.filter(([id])=>!['results','fees','conversation','profile','attendance_insights'].includes(id)) : !state.profileComplete&&(teacher||student)?navItems.filter(([id])=>id==="profile"):navItems.filter(([id])=>roleViews.includes(id)&&state.access[id]!==false);
       const allowedViews=new Set(availableNav.map(([id])=>id));
       state.view = isOwner() ? view : allowedViews.has(view) ? view : availableNav[0]?.[0]||"attendance";
       const route=state.view==="login_page"?"/login_page":"/portal/"+encodeURIComponent(state.view);
@@ -917,7 +917,7 @@
       ({ attendance: renderAttendance, attendance_insights:renderTeacherAttendanceInsights, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
         tests: renderTests, test_results:renderOwnerTestReview, results: isOwner()?renderTestReports:teacher?renderAssignedTeacherReports:renderStudentResults, learning: renderLearning, student_documents:renderStudentDocuments, exam_reminders:renderExamReminders, profile:renderProfile, announcements:renderAnnouncements, conversation: renderStudentConversation,
-        inbox: renderStudentInbox, owner: renderOwnerControls, finance: renderFinance, activity:renderOwnerActivity,staff_attendance:renderTeacherAttendance }[state.view] || renderAttendance)();
+        inbox: renderStudentInbox, owner: renderOwnerControls, finance: renderFinance, fees:renderStudentFees, activity:renderOwnerActivity,staff_attendance:renderTeacherAttendance }[state.view] || renderAttendance)();
       main.focus({ preventScroll: true });
     }
 
@@ -2470,80 +2470,61 @@
     }
 
     function formatPKR(minor){return new Intl.NumberFormat("en-PK",{style:"currency",currency:"PKR",minimumFractionDigits:2}).format(Number(minor||0)/100);}
-    function editFinanceEntry(item=null,preset={}){
-      const students=state.roster.students.filter(student=>student.active).sort((a,b)=>collator.compare(a.name,b.name));
-      const kindOptions=[["fee_charge","Fee charge"],["fee_payment","Fee payment"],["expense","Expense"]];
-      const studentOptions=[["","Choose a student"],...students.map(student=>[student.id,student.name+" · "+student.class_name])];
-      const kindInput=dropdown("kind",kindOptions,item?.kind||preset.kind||"fee_charge");
-      const dueDateInput=textInput("dueDate",item?.dueDate||preset.dueDate||today(),{type:"date",required:(item?.kind||preset.kind||"fee_charge")==="fee_charge"});
-      const dueDateField=field("Fee deadline (required for a fee charge)",dueDateInput);
-      dueDateField.hidden=kindInput.value!=="fee_charge";
-      kindInput.addEventListener("change",()=>{dueDateField.hidden=kindInput.value!=="fee_charge";dueDateInput.required=kindInput.value==="fee_charge";});
-      modal(item?"Edit finance record":"Add finance record",[
-        field("Record type",kindInput),
-        field("Date",textInput("entryDate",item?.entryDate||today(),{type:"date",required:true})),
-        field("Student (required for fee charges and payments)",dropdown("studentId",studentOptions,item?.studentId||preset.studentId||"")),
-        dueDateField,
-        field("Description",textInput("description",item?.description||"",{required:true,maxlength:"240",placeholder:"e.g. December tuition"})),
-        field("Amount (PKR)",textInput("amount",item?(Number(item.amountMinor)/100).toFixed(2):"",{type:"number",min:"0.01",max:"10000000",step:"0.01",required:true})),
-        field("Category",textInput("category",item?.category||"",{maxlength:"80",placeholder:"Tuition, stationery, utilities…"})),
-        field("Receipt or reference",textInput("reference",item?.reference||"",{maxlength:"100"}))
-      ],async form=>{
-        await request("/finance","PUT",{action:"save",...(item?{id:item.id}:{}),kind:value(form,"kind"),entryDate:value(form,"entryDate"),dueDate:value(form,"dueDate"),studentId:value(form,"studentId"),description:value(form,"description"),amount:value(form,"amount"),category:value(form,"category"),reference:value(form,"reference")});
-      });
+    async function renderFinance(){
+      const status=note(),content=make("div",{class:"stack"}),month=textInput("month",today().slice(0,7),{type:"month"}),classFilter=dropdown("classFilter",[["","All classes"],...academyClasses.map(name=>[name,name])],""),search=textInput("search","",{maxlength:"100",placeholder:"Find a student"}),summary=make("div",{class:"finance-stats"}),list=make("div",{class:"stack"}),due=make("div",{class:"stack"});
+      main.replaceChildren(header("Student fees","Set each student’s monthly fee cycle, mark whole periods paid, and prepare WhatsApp drafts for overdue fees."),status,
+        make("section",{class:"card stack"},make("div",{class:"toolbar"},field("Collection month",month),field("Class",classFilter),field("Search",search))),summary,due,list);
+      let data=null;
+      const refresh=async()=>{
+        try{
+          data=await request("/finance?month="+encodeURIComponent(month.value));
+          summary.replaceChildren(...[["Collected this month",formatPKR(data.summary.collectionMinor)],["Payments recorded",String(data.summary.paidPeriods)],["Fee plans active",String(data.summary.configuredStudents)],["Students with overdue periods",String(data.summary.dueStudents)]]
+            .map(([label,value])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},value))));
+          const dueItems=data.duePeriods;
+          const draftButton=button("Prepare overdue fee drafts","small",async()=>{
+            try{const result=await request("/messaging/drafts?kind=fees&date="+encodeURIComponent(data.today));
+              if(!result.drafts.length){showNote(status,result.reason||"No overdue fee drafts are available.");return;}
+              const cards=result.drafts.map(item=>make("article",{class:"card"},make("div",{class:"actions"},make("strong",{},item.name),make("span",{class:"muted"},item.summary)),make("p",{},item.text),item.url?button("Open WhatsApp draft","small",()=>window.open(item.url,"_blank","noopener,noreferrer")):make("p",{class:"muted"},item.issue)));
+              modal("Overdue fee drafts",cards,()=>{});
+            }catch(error){showNote(status,error.message,"error");}
+          });
+          due.replaceChildren(make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Past deadline"),draftButton),dueItems.length?table(["Student","Class","Unpaid fee periods"],data.students.filter(item=>item.duePeriods.length).map(item=>[item.name,item.className,item.duePeriods.map(period=>displayDate(period.start)+" to "+displayDate(period.end)+" · "+formatPKR(period.amountMinor)).join("; ")]),"No fee periods have reached their deadline unpaid."):make("p",{class:"muted"},"No fee periods have reached their deadline unpaid.")));
+          const visible=data.students.filter(item=>(!classFilter.value||item.className===classFilter.value)&&(!search.value||item.name.toLowerCase().includes(search.value.toLowerCase())));
+          list.replaceChildren(...(visible.length?visible.map(student=>{
+            const configure=button(student.feeEnabled?"Edit fee plan":"Set monthly fee","small",()=>editFeeSchedule(student));
+            const periods=student.periods.length?table(["Period","Deadline","Amount","Status","Action"],student.periods.map(period=>[
+              displayDate(period.start)+" to "+displayDate(period.end),displayDate(period.end),formatPKR(period.amountMinor),period.paid?"Paid · "+displayDate(period.paidAt):period.end<=data.today?"Overdue":"Not yet due",
+              period.paid?button("Mark unpaid","small danger",()=>setFeeStatus(student,period,false)):button("Mark paid","small",()=>setFeeStatus(student,period,true))
+            ]),"No fee periods are available."):make("p",{class:"muted"},"No fee periods yet.");
+            return make("section",{class:"card stack"},make("div",{class:"actions"},make("div",{},make("h2",{},student.name),make("span",{class:"muted"},student.className+" · "+(student.teacherName||"No assigned teacher"))),configure),
+              student.feeEnabled?make("p",{class:"muted"},"Monthly fee "+formatPKR(student.amountMinor)+" · Cycle begins "+displayDate(student.cycleStart)):make("p",{class:"muted"},"Fee status is hidden from this student until a fee plan is configured."),
+              student.feeEnabled?periods:null);
+          }):[make("div",{class:"card empty"},"No students match these filters.")]));
+        }catch(error){showNote(status,error.message,"error");}
+      };
+      function editFeeSchedule(student){
+        const amount=textInput("monthlyAmount",student.feeEnabled?(student.amountMinor/100).toFixed(2):"",{type:"number",min:"0.01",max:"10000000",step:"0.01",required:true});
+        const cycle=textInput("cycleStart",student.cycleStart||today(),{type:"date",required:true});
+        modal("Monthly fee plan · "+student.name,[field("Monthly fee (PKR)",amount),field("First period begins on",cycle),make("p",{class:"muted"},"Every period runs from this date to the same date in the next month. Short months are clamped to their last day. Marking payment always covers the complete period.")],async form=>{
+          await request("/finance","PUT",{action:"schedule",studentId:student.id,monthlyAmount:value(form,"monthlyAmount"),cycleStart:value(form,"cycleStart")});await refresh();
+        });
+      }
+      async function setFeeStatus(student,period,paid){
+        try{await request("/finance","PUT",{action:paid?"mark-paid":"mark-unpaid",studentId:student.id,periodStart:period.start,periodEnd:period.end,paidAt:data.today});await refresh();}
+        catch(error){showNote(status,error.message,"error");}
+      }
+      [month,classFilter].forEach(input=>input.addEventListener("change",()=>void refresh()));search.addEventListener("input",()=>void refresh());
+      await refresh();
     }
 
-    async function renderFinance(){
-      const status=note(),content=make("div",{class:"stack"});
-      main.replaceChildren(header("Finances","Owner-only records of fees received and expenses.",button("Add record","primary",()=>editFinanceEntry())),status,content);
-      const filters=make("form",{class:"toolbar card"});
-      const from=textInput("from",today().slice(0,8)+"01",{type:"date"}),to=textInput("to",today(),{type:"date"}),kind=dropdown("kind",[["","All record types"],["fee_charge","Fee charges"],["fee_payment","Fee payments"],["expense","Expenses"]],""),className=dropdown("className",[["","All classes"],...academyClasses.map(name=>[name,name])],""),search=textInput("search","",{maxlength:"100",placeholder:"Search student, description or receipt"}),includeVoided=make("input",{type:"checkbox",name:"includeVoided"});
-      const formStatus=note();let page=1,reminderPage=1;
-      filters.append(field("From",from),field("To",to),field("Type",kind),field("Class",className),field("Search",search),field("Include voided records",includeVoided),make("button",{type:"submit",class:"button"},"Apply filters"));
-      const lifetimeSummary=make("div",{class:"stack"}),academyOverview=make("div",{class:"stack"}),summary=make("div",{class:"finance-stats"}),dueReminders=make("div",{class:"stack"}),results=make("div",{class:"stack"}),historyPane=make("div",{class:"card stack",hidden:true});
-      content.append(make("section",{class:"card stack"},make("h2",{},"How this page works"),make("p",{},"Fee charge records what a student owes. Fee payment records money received and reduces outstanding fees. Expense records academy spending and is not attached to a student. The balance is charges minus payments; net is payments minus expenses. These are manual records, not bank transactions. Voiding removes a mistaken entry from current totals but keeps its reason and audit history.")),academyOverview,lifetimeSummary,filters,formStatus,summary,dueReminders,results,historyPane);
-      const showHistory=async id=>{
-        try{
-          const data=await request("/finance?auditId="+encodeURIComponent(id));
-          historyPane.hidden=false;
-          historyPane.replaceChildren(make("div",{class:"actions"},make("h2",{},"Record history"),button("Close","small",()=>{historyPane.hidden=true;historyPane.replaceChildren();})),
-            table(["When","Action","Changed by","Previous values","New values"],data.audit.map(row=>[
-              displayTimestamp(row.changedAt),row.action,row.changedBy,JSON.stringify(row.oldValue),JSON.stringify(row.newValue)
-            ]),"No changes recorded."));
-        }catch(error){showNote(formStatus,error.message,"error");}
-      };
-      const load=async nextPage=>{
-        page=nextPage;
-        try{
-          const query=new URLSearchParams({from:from.value,to:to.value,kind:kind.value,className:className.value,search:search.value,page:String(page),reminderPage:String(reminderPage),includeVoided:includeVoided.checked?"1":"0"});
-          const data=await request("/finance?"+query.toString());
-          const cards=[["Fee charges",data.summary.charged],["Payments received",data.summary.received],["Period fee balance",data.summary.outstanding],["Expenses",data.summary.expenses],["Net received after expenses",data.summary.net]];
-          summary.replaceChildren(...cards.map(([label,value])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},formatPKR(value)))));
-          const allTimeCards=[["All-time fees charged",data.allTime.charged],["All-time fees received",data.allTime.received],["All-time outstanding",data.allTime.outstanding],["All-time expenses",data.allTime.expenses],["All-time net received",data.allTime.net]];
-          lifetimeSummary.replaceChildren(make("h2",{},"All-time totals"),make("div",{class:"finance-stats"},...allTimeCards.map(([label,value])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},formatPKR(value))))));
-          const classRows=data.academy.classes.map(item=>[item.className,item.count]);
-          academyOverview.replaceChildren(make("section",{class:"card stack"},make("div",{class:"finance-overview-counts"},[["Active students",data.academy.activeStudents],["Active teachers",data.academy.activeTeachers],["Active helpers",data.academy.activeHelpers]].map(([label,count])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},String(count))))),make("h2",{},"Student strength by class"),table(["Class","Active students"],classRows,"No active students.")));
-          const reminderRows=data.reminders.entries.flatMap(item=>[
-            ...(item.overdueMinor>0?[[item,"Overdue",item.earliestOverdueDate,item.overdueMinor]]:[]),
-            ...(item.dueSoonMinor>0?[[item,"Due soon",item.nextDueDate,item.dueSoonMinor]]:[])
-          ]);
-          dueReminders.replaceChildren(make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Owner fee reminders"),make("span",{class:"muted"},data.reminders.overdueStudents+" overdue · "+data.reminders.dueSoonStudents+" due within 7 days · "+data.reminders.totalStudents+" students")),make("p",{class:"muted"},"Payments are applied to the oldest fee charges for reminders. These reminders are shown to the owner only; they do not send messages."),table(["Student","Class","Reminder","Due date","Balance","Action"],reminderRows.map(([item,label,dueDate,amount])=>[item.studentName,item.className,label,dueDate?displayDate(dueDate):"—",formatPKR(amount),button("Record payment","small",()=>editFinanceEntry(null,{kind:"fee_payment",studentId:item.studentId}))]),"No overdue or upcoming fee reminders."),make("div",{class:"actions end"},button("Previous reminders","small",()=>{if(reminderPage>1){reminderPage--;void load(page);}},{disabled:reminderPage<=1}),button("Next reminders","small",()=>{if(reminderPage<data.reminders.pages){reminderPage++;void load(page);}},{disabled:reminderPage>=data.reminders.pages}))));
-          results.replaceChildren(
-            make("div",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Finance records"),make("span",{class:"muted"},data.total+" records · page "+data.page+" of "+data.pages)),
-              table(["Date","Type","Student / class","Deadline","Description","Category / reference","Amount","Actions"],data.entries.map(item=>[
-                displayDate(item.entryDate),({fee_charge:"Fee charge",fee_payment:"Payment",expense:"Expense"})[item.kind],item.studentName?item.studentName+" · "+item.className:"—",item.dueDate?displayDate(item.dueDate):"—",
-                item.description,(item.category||"—")+(item.reference?" · "+item.reference:""),formatPKR(item.amountMinor),
-                make("div",{class:"actions"},item.active?button("Edit","small",()=>editFinanceEntry(item)):null,button("History","small",()=>showHistory(item.id)),item.active?button("Void","small danger",async()=>{
-                  modal("Void finance record",[make("p",{class:"muted"},"This removes it from totals but preserves it in the audit history."),field("Reason",make("textarea",{name:"reason",rows:"3",maxlength:"240",required:true}))],async form=>{await request("/finance","PUT",{action:"void",id:item.id,reason:value(form,"reason")});navigate("finance");});
-                }):button("Restore","small",async()=>{try{await request("/finance","PUT",{action:"restore",id:item.id});void load(page);}catch(error){showNote(formStatus,error.message,"error");}}))
-              ]),"No finance records match these filters."),
-              make("div",{class:"actions end"},button("Previous","small",()=>{if(page>1)void load(page-1);},{disabled:page<=1}),button("Next","small",()=>{if(page<data.pages)void load(page+1);},{disabled:page>=data.pages})))
-            );
-        }catch(error){showNote(formStatus,error.message,"error");}
-      };
-      filters.addEventListener("submit",event=>{event.preventDefault();void load(1);});
-      includeVoided.addEventListener("change",()=>void load(1));
-      await load(1);
+    async function renderStudentFees(){
+      const status=note(),content=make("div",{class:"stack"});main.replaceChildren(header("My fees","View your fee periods and payment status."),status,content);
+      try{
+        const data=await request("/student-fees");
+        if(!data.configured){content.replaceChildren(make("section",{class:"card empty"},"Your fee plan has not been set up yet. Please contact the academy owner."));return;}
+        content.replaceChildren(make("section",{class:"card stack"},make("h2",{},"Monthly fee · "+formatPKR(data.periods.at(-1)?.amountMinor||0)),make("p",{class:"muted"},"Each row shows one complete fee period. Your account can only view its own fee information.")),
+          ...data.periods.map(period=>make("section",{class:"card stack"},make("div",{class:"actions"},make("strong",{},displayDate(period.start)+" to "+displayDate(period.end)),pill(period.paid?"Paid":"Unpaid",period.paid?"good":"")),make("span",{},"PKR "+(Number(period.amountMinor||0)/100).toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2})),make("span",{class:"muted"},period.paid?"Paid on "+displayDate(period.paidAt):"Deadline "+displayDate(period.end))));
+      }catch(error){showNote(status,error.message,"error");}
     }
 
     function editAnnouncement(item=null){
@@ -3112,168 +3093,29 @@
       void load();
     }
 
-    function renderMessaging() {
-      const status = note();
-      const controls = make("div", {class: "stack"});
-      const history = make("div");
-      const activityChannel=dropdown("channel",[["all","All channels"],["sms","SMS"],["whatsapp","WhatsApp"]]);
-      const activityStatus=dropdown("status",[["all","All statuses"],["delivered","Delivered"],["read","Read"],["accepted","Accepted"],["failed","Failed"],["rejected","Rejected"]]);
-      const activityFilters=make("form",{class:"toolbar card"},field("Channel",activityChannel),field("Status",activityStatus),make("button",{type:"submit",class:"button"},"Filter activity"));
-      let activityPage=1;
-      const draftResults = make("div", {class: "stack"});
-      const templateEditors = make("div", {class: "stack"});
-      const draftDate = textInput("draftDate", today(), {type: "date", max: today(), required: true});
-      const draftKind = dropdown("draftKind", [["absences", "Absent students"], ["reminders", "Teacher reminders"]]);
-      const testActions = make("div", {class: "actions"});
-      const testSms = button("Test SMS to owner · selected date", "", () => runTest("sms"), {disabled: true});
-      const testWhatsApp = button("Test WhatsApp to owner · selected date", "", () => runTest("whatsapp"), {disabled: true});
-      const refresh = button("Refresh", "", load);
-      const draftForm = make("form", {class: "toolbar card"}, field("Attendance date (past or today)", draftDate), field("Message type", draftKind),
-        make("button", {type: "submit", class: "button primary"}, "Prepare messages"));
-      main.replaceChildren(header("Messages", "Choose SMS, automatic WhatsApp, or prepared WhatsApp messages.", refresh),
-        make("div", {class: "stack"}, status, controls,
-          make("h2", {}, "Admin WhatsApp draft wording"),
-          make("p", {class: "muted"}, "These templates customize prepared WhatsApp drafts. Automatic WhatsApp and SMS use their provider-approved templates; edit those in the provider and keep their variables aligned here."),
-          templateEditors,
-          make("h2", {}, "WhatsApp drafts"),
-          make("p", {class: "muted"}, "Choose a past school date or today. WhatsApp drafts use attendance recorded for that date. Open each chat, review the prefilled text, then press Send in WhatsApp; opening a draft does not send it. The Test SMS button sends only to the owner. For missed parent SMS, use Queue SMS to this parent on each absent student's card, one at a time."),
-          draftForm,
-          make("div", {class: "card stack"}, make("h3", {}, "Test the selected date"),
-            make("p", {class: "muted"}, "Each test sends one sample only to the owner using the selected date and type. It does not send a historical batch to parents."), testActions),
-          draftResults, make("h2", {}, "Automatic message activity"),activityFilters,history));
-      let generation = 0;
-      let draftGeneration = 0;
-      let canQueueAbsenceSms = false;
-      let smsCatchupDisabledReason = "Turn on Parent absence notices → SMS and finish SMS setup first.";
-
-      async function load() {
-        const current = ++generation;
-        refresh.disabled = true;
-        try {
-          const data = await request("/messaging");
-          if (current !== generation || state.view !== "messaging") return;
-          const readiness = data.readiness;
-          canQueueAbsenceSms = Boolean(data.settings.absences.sms && readiness.sms.available && readiness.sms.templates.absences);
-          smsCatchupDisabledReason = !data.settings.absences.sms
-            ? "Turn on SMS for Parent absence notices first."
-            : !readiness.sms.available ? readiness.sms.reason
-            : !readiness.sms.templates.absences ? "Configure the parent absence SMS template first." : "";
-          testSms.disabled = !readiness.sms.configured;
-          testWhatsApp.disabled = !data.ready;
-          testActions.replaceChildren(testSms, testWhatsApp);
-          const templateLabels = {absences:["Parent absence", "{student}, {date}"], reminders:["Teacher reminder", "{teacher}, {date}"]};
-          templateEditors.replaceChildren(...Object.entries(templateLabels).map(([kind,[label,placeholders]])=>{
-            const editor=make("textarea",{rows:"3",maxlength:"1000","aria-label":label+" template"},data.settings.templates?.[kind]||"");
-            const form=make("form",{class:"stack card"},make("h3",{},label),field("Message wording",editor),
-              make("p",{class:"muted"},"Required placeholders: "+placeholders),
-              make("button",{type:"submit",class:"button primary"},"Save template"));
-            form.addEventListener("submit",async event=>{
-              event.preventDefault(); const save=form.querySelector("button[type=submit]"); save.disabled=true;
-              try { await request("/messaging/settings","PUT",{action:"template",kind,template:editor.value});
-                showNote(status,label+" template saved.","success"); await loadDrafts(); }
-              catch(error){showNote(status,error.message,"error");}
-              finally{save.disabled=false;}
-            });
-            return form;
-          }));
-          controls.replaceChildren(
-            make("div", {class: "card stack"},
-              make("p", {}, "SMS · " + readiness.sms.reason),
-              make("p", {}, "WhatsApp · " + readiness.whatsapp.reason),
-              make("p", {class: "muted"}, "Reminders start at 4:30 p.m. Pakistan time and repeat every 20 minutes until attendance is submitted or reminders are stopped. When Teacher reminders are enabled, the owner also receives a one-time alert for each teacher still missing attendance at 4:30 p.m. Weekly attendance reports are available only in Reports on this dashboard."),
-              make("div", {class:"actions"},button("Pair owner Android phone","",async()=>{try{const result=await request("/messaging/device-code","POST",{});showNote(status,"Enter pairing code "+result.code+" in the owner app. Expires in 10 minutes.","success");}catch(error){showNote(status,error.message,"error");}})),
-              make("p",{class:"muted"},(data.devices||[]).map(device=>device.label+" · "+(device.active?"active":"revoked")+" · last seen "+(device.lastSeen||"never")).join(" | ")||"No owner phone paired yet.")),
-            ...[["absences", "Parent absence notices"], ["reminders", "Teacher reminders"]].map(([kind, title]) =>
-              make("div", {class: "card stack"}, make("h2", {}, title),
-                make("div", {class: "actions"}, Object.entries(data.settings[kind]).map(([channel, enabled]) => {
-                  const label = {sms: "SMS", whatsapp: "Automatic WhatsApp", draft: "Draft WhatsApp"}[channel];
-                  const available = channel === "draft" || readiness[channel].available && (channel !== "sms" || readiness.sms.templates[kind]);
-                  return button(label + " · " + (enabled ? "On" : "Off"), enabled ? "primary" : "", async event => {
-                    event.currentTarget.disabled = true;
-                    try {
-                      await request("/messaging/settings", "PUT", {kind, channel, enabled: !enabled});
-                      showNote(status, title + " — " + label + " " + (!enabled ? "on" : "off") + ".", "success");
-                      await loadDrafts();
-                    } catch (error) { showNote(status, error.message, "error"); }
-                    finally { await load(); }
-                  }, {role: "switch", "aria-checked": String(enabled), disabled: !enabled && !available,
-                    title: available ? label : "Complete this channel's setup before enabling it"});
-                })),
-                kind !== "weekly" ? make("p", {class: "muted"}, "SMS and automatic WhatsApp can both be enabled. Drafts remain available when their switch is on.") : null)),
-            make("details", {class: "card"}, make("summary", {}, "Connection setup"),
-              make("p", {}, "SMS is sent one at a time from the SIM selected in the paired owner app. Test delivery before enabling live absence notices or teacher reminders."),
-              make("p", {}, "WhatsApp needs an eligible academy sender, approved templates and a delivered owner test before live activation. The dashboard switches control each message type after activation.")));
-          void loadActivity();
-        } catch (error) { showNote(status, error.message, "error"); }
-        finally { if (current === generation) refresh.disabled = false; }
-        if (current === generation) await loadDrafts();
+    function renderMessaging(){
+      const status=note(),draftDate=textInput("draftDate",today(),{type:"date",max:today(),required:true}),kind=dropdown("kind",[["absences","Absent or on-leave students"],["reminders","Teachers who missed attendance"],["fees","Unpaid fee periods past deadline"]],"absences"),drafts=make("div",{class:"stack"}),templates=make("div",{class:"stack"});
+      main.replaceChildren(header("WhatsApp drafts","Prepare editable one-to-one messages. Nothing is sent automatically.",button("Pair owner phone","small",async()=>{try{const result=await request("/messaging/device-code","POST",{});showNote(status,"Enter pairing code "+result.code+" in the owner app. It expires in 10 minutes.","success");}catch(error){showNote(status,error.message,"error");}})),status,
+        make("section",{class:"card stack"},make("form",{class:"toolbar",id:"draft-form"},field("Date",draftDate),field("Draft type",kind),make("button",{type:"submit",class:"button primary"},"Prepare drafts")),drafts),
+        make("section",{class:"stack"},make("h2",{},"Edit draft wording"),templates));
+      async function prepare(){
+        try{
+          const data=await request("/messaging/drafts?"+new URLSearchParams({date:draftDate.value,kind:kind.value}));
+          drafts.replaceChildren(...(data.drafts||[]).map(item=>make("article",{class:"card stack"},make("div",{class:"actions"},make("h3",{},item.name),make("span",{class:"muted"},item.phone||"No WhatsApp number")),make("p",{},item.text),item.issue?make("p",{class:"status error"},item.issue):button("Open WhatsApp draft","small",()=>window.open(item.url,"_blank","noopener,noreferrer")))),
+            ...(!data.drafts?.length?[make("div",{class:"card empty"},data.reason||"No drafts are available.")]:[]));
+        }catch(error){showNote(status,error.message,"error");}
       }
-
-      async function loadActivity(){
-        try{const query=new URLSearchParams({page:String(activityPage),channel:activityChannel.value,status:activityStatus.value});const data=await request("/messaging?"+query);
-          history.replaceChildren(table(["Time (Pakistan)","Channel","Message key","Status"],(data.recent||[]).map(item=>[
-            displayTimestamp(item.createdAt),item.key.startsWith("sms-")?"SMS":"WhatsApp",item.key,
-            pill(item.status,/delivered|read/.test(item.status)?"good":/fail|reject/.test(item.status)?"bad":"")
-          ]),"No automatic sends recorded for these filters."),listPager(data.activity.total,data.activity.page,data.activity.pageSize,next=>{activityPage=next;void loadActivity();},"message records"));
-        }catch(error){history.replaceChildren(make("p",{class:"status error"},error.message));}
-      }
-
-      async function loadDrafts(event) {
-        event?.preventDefault();
-        const current = ++draftGeneration;
-        draftResults.replaceChildren(make("p", {}, "Preparing messages…"));
-        try {
-          const data = await request("/messaging/drafts?" + new URLSearchParams({date: draftDate.value, kind: draftKind.value}));
-          if (current !== draftGeneration || state.view !== "messaging") return;
-          draftResults.replaceChildren(...(data.drafts || []).map(draft => {
-            const message = make("textarea", {readonly: true, rows: "3", "aria-label": "Message for " + draft.name}, draft.text);
-            const actions = make("div", {class: "actions"}, button("Copy message", "", async () => {
-              try { await navigator.clipboard.writeText(message.value); showNote(status, "Message copied.", "success"); }
-              catch { message.focus(); message.select(); showNote(status, "Select and copy the message text."); }
-            }));
-            if (draft.url) actions.append(make("a", {class: "button primary", href: draft.url, target: "_blank", rel: "noopener noreferrer"}, "Open WhatsApp draft"));
-            if (draft.issue && draftKind.value === "absences") actions.append(button("Review parent contact", "small", () => {
-              const student = state.roster.students.find(item => item.id === draft.id);
-              if (student) editStudent(student);
-              else { state.view = "students"; navigate("students"); }
-            }));
-            if (draftKind.value === "absences") {
-              const smsActivity = draft.sends.find(send => send.message_key.startsWith("sms-"));
-              let smsAction;
-              smsAction = button(smsActivity ? "SMS " + smsActivity.status : "Queue SMS to this parent", "", async () => {
-                smsAction.disabled = true;
-                try {
-                  const result = await request("/messaging/absence-sms", "POST", {date: draftDate.value, studentId: draft.id});
-                  showNote(status, result.status === "queued"
-                    ? "One SMS queued for " + draft.name + ". The paired phone will send it through the selected SIM."
-                    : "SMS status for " + draft.name + " · " + result.status + ".", "success");
-                  await loadDrafts();
-                } catch (error) { showNote(status, error.message, "error"); smsAction.disabled = false; }
-              }, {disabled: Boolean(draft.issue || smsActivity || !canQueueAbsenceSms),
-                title: draft.issue || (smsActivity ? "An SMS attempt is already recorded; it will not be duplicated." : smsCatchupDisabledReason)});
-              actions.append(smsAction);
-            }
-            return make("div", {class: "card stack"}, make("h3", {}, draft.name), make("p", {class: "muted"}, draft.phone || "No number"),
-              message, draft.issue ? make("p", {class: "status error"}, draft.issue) : null,
-              draft.sends.length ? make("p", {class: "muted"}, "Automatic activity · " + draft.sends.map(send => (send.message_key.startsWith("sms-") ? "SMS " : "WhatsApp ") + send.status).join(", ")) : null, actions);
-          }));
-          if (!data.drafts?.length) draftResults.append(make("div", {class: "card empty"}, data.reason || "No messages are due for this selection."));
-        } catch (error) { if (current === draftGeneration) draftResults.replaceChildren(make("p", {class: "status error"}, error.message)); }
-      }
-
-      async function runTest(channel) {
-        showNote(status, "Sending one sample to the owner…");
-        try {
-          const result = await request("/messaging/test", "POST", {channel, date: draftDate.value, kind: draftKind.value});
-          showNote(status, "Provider status · " + result.status + ". Check the owner's " + (channel === "sms" ? "SMS inbox." : "WhatsApp."));
-        } catch (error) { showNote(status, error.message, "error"); }
-        finally { await load(); }
-      }
-      draftForm.addEventListener("submit", loadDrafts);
-      draftDate.addEventListener("change", loadDrafts);
-      draftKind.addEventListener("change", loadDrafts);
-      activityFilters.addEventListener("submit",event=>{event.preventDefault();activityPage=1;void loadActivity();});
-      void load();
+      document.querySelector("#draft-form").addEventListener("submit",event=>{event.preventDefault();void prepare();});
+      draftDate.addEventListener("change",()=>void prepare());kind.addEventListener("change",()=>void prepare());
+      request("/messaging").then(data=>{
+        const definitions={absences:["Absent or on-leave student","{student}, {status}, {date}"],reminders:["Missed attendance","{teacher}, {date}"],fees:["Overdue fee","{student}, {period}, {summary}"]};
+        templates.replaceChildren(...Object.entries(definitions).map(([id,[title,required]])=>{
+          const editor=make("textarea",{rows:"3",maxlength:"1000","aria-label":title+" wording"},data.settings.templates?.[id]||"");
+          const form=make("form",{class:"card stack"},make("h3",{},title),field("Message",editor),make("p",{class:"muted"},"Required fields: "+required),make("button",{type:"submit",class:"button"},"Save wording"));
+          form.addEventListener("submit",async event=>{event.preventDefault();try{await request("/messaging/settings","PUT",{action:"template",kind:id,template:editor.value});showNote(status,"Draft wording saved.","success");void prepare();}catch(error){showNote(status,error.message,"error");}});return form;
+        }));
+      }).catch(error=>showNote(status,error.message,"error"));
+      void prepare();
     }
 
     try {
@@ -3290,7 +3132,7 @@
     } catch (error) {
       showLogin(error.message);
     }
-    await new Promise(resolve=>setTimeout(resolve,Math.max(0,2000-(performance.now()-loadingStartedAt))));
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,1200-(performance.now()-loadingStartedAt))));
     const academyLoader=document.querySelector("#academy-loader");academyLoader?.classList.add("dismissed");academyLoader?.setAttribute("aria-hidden","true");setTimeout(()=>academyLoader?.remove(),400);
     window.addEventListener("popstate",()=>{
       if(location.pathname==="/login_page"){showLogin();return;}

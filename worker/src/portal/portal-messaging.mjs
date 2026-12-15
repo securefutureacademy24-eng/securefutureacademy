@@ -21,6 +21,7 @@ function portalMessagingConfig(env) {
 }
 
 async function providerSend(env, id, to, template, values, sandbox = false) {
+  return {state:"disabled",language:"whatsapp",detail:"Automatic WhatsApp sending is disabled. Use a manual draft."};
   const language = env.SFA_TEMPLATE_LANGUAGE === "en_GB" ? "en_GB" : "en_US";
   const config = portalMessagingConfig(env);
   if (!config.configured || (config.sandbox && !sandbox)) return {state: "not_configured", language};
@@ -121,6 +122,7 @@ async function handlePortalMessaging(request, env, user, handleData, body) {
     });
   }
   if (path === "/portal/api/messaging/test" && request.method === "POST") {
+    return portalJson({error:"Outbound WhatsApp and SMS sending are disabled. Use editable WhatsApp drafts."},410);
     const channel = body?.channel || "whatsapp";
     const kind = body?.kind || "reminders";
     const day = body?.date || pakistanTime(Date.now()).day;
@@ -153,6 +155,7 @@ async function handlePortalMessaging(request, env, user, handleData, body) {
     }, 502);
   }
   if (path === "/portal/api/messaging/absence-sms" && request.method === "POST") {
+    return portalJson({error:"SMS sending is disabled for this academy."},410);
     const day = typeof body?.date === "string" ? body.date : "";
     const studentId = typeof body?.studentId === "string" ? body.studentId : "";
     if (!/^20\d\d-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) ||

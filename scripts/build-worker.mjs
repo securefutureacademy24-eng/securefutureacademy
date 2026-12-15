@@ -39,7 +39,8 @@ replace('    if (path === "/" && request.method === "GET") {', `    if ((path ==
     }
     if (path.startsWith("/portal/api/")) {
       try {
-        if (path.startsWith("/portal/api/device/")) return await handleSmsDevice(request,env);
+        if (path.startsWith("/portal/api/device/")) return await handleSmsDevice(request,env,(req,e,user,body) =>
+          handlePortalMessaging(req,e,user,handlePortalData,body));
         return await handlePortalAuth(request,env,(req,e,user,body) =>
           handlePortalMessaging(req,e,user,handlePortalData,body));
       } catch {

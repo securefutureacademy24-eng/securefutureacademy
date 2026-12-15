@@ -22,11 +22,13 @@ assert.equal(fresh.reminders.whatsapp,false,"a fresh database does not start aut
 assert.equal(fresh.absences.sms,false,"a fresh database does not start automatic parent SMS sends");
 assert.equal(fresh.reminders.sms,false,"a fresh database does not start automatic teacher SMS sends");
 assert.equal(fresh.absences.draft,true,"manual drafts remain available by default");
+assert.equal(fresh.fees.draft,true,"overdue fee drafts are available by default");
 
 stored.value=JSON.stringify({absences:{sms:false,whatsapp:true,draft:true},reminders:{sms:true,whatsapp:false,draft:false}});
 const existing = await notificationSettings({DB:db,SFA_SEND:"live",SFA_START_DATE:"2026-12-01"});
-assert.equal(existing.absences.whatsapp,true,"an owner's saved WhatsApp choice remains enabled");
-assert.equal(existing.reminders.sms,true,"an owner's saved SMS choice remains enabled");
+assert.equal(existing.absences.whatsapp,false,"legacy automatic WhatsApp switches are forced off");
+assert.equal(existing.reminders.sms,false,"legacy SMS switches are forced off");
 assert.equal(existing.reminders.draft,false,"an owner's saved draft choice remains disabled");
+assert.equal(existing.fees.draft,true,"fee drafts default on when migrating old notification settings");
 
-console.log("Notification configuration checks passed: safe defaults and saved owner switches.");
+console.log("Notification configuration checks passed: automation is disabled and editable draft defaults are preserved.");
