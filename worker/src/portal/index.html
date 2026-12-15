@@ -2523,7 +2523,7 @@
         const data=await request("/student-fees");
         if(!data.configured){content.replaceChildren(make("section",{class:"card empty"},"Your fee plan has not been set up yet. Please contact the academy owner."));return;}
         content.replaceChildren(make("section",{class:"card stack"},make("h2",{},"Monthly fee · "+formatPKR(data.periods.at(-1)?.amountMinor||0)),make("p",{class:"muted"},"Each row shows one complete fee period. Your account can only view its own fee information.")),
-          ...data.periods.map(period=>make("section",{class:"card stack"},make("div",{class:"actions"},make("strong",{},displayDate(period.start)+" to "+displayDate(period.end)),pill(period.paid?"Paid":"Unpaid",period.paid?"good":"")),make("span",{},"PKR "+(Number(period.amountMinor||0)/100).toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2})),make("span",{class:"muted"},period.paid?"Paid on "+displayDate(period.paidAt):"Deadline "+displayDate(period.end))));
+          ...data.periods.map(period=>make("section",{class:"card stack"},make("div",{class:"actions"},make("strong",{},displayDate(period.start)+" to "+displayDate(period.end)),pill(period.paid?"Paid":"Unpaid",period.paid?"good":"")),make("span",{},"PKR "+(Number(period.amountMinor||0)/100).toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2})),make("span",{class:"muted"},period.paid?"Paid on "+displayDate(period.paidAt):"Deadline "+displayDate(period.end)))));
       }catch(error){showNote(status,error.message,"error");}
     }
 
