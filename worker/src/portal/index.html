@@ -2509,13 +2509,14 @@
           due.replaceChildren(make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Past deadline"),draftButton),dueItems.length?table(["Student","Class","Period","Fee deadline","Unpaid amount"],dueItems.map(period=>[period.studentName,period.className,displayDate(period.start)+" to "+displayDate(period.end),displayDate(period.start),formatPKR(period.amountMinor)]),"No unpaid fee period matches these filters."):make("p",{class:"muted"},"No unpaid fee period matches these filters.")));
           list.replaceChildren(...(visible.length?visible.map(student=>{
             const configure=button(student.feeEnabled?"Edit fee plan":"Set monthly fee","small",()=>editFeeSchedule(student));
-            const periods=student.periods.length?table(["Period","Deadline","Amount","Status","Note","Action"],student.periods.map(period=>[
+            const noteButton=button(student.feeNote?"Edit fee note":"Add fee note","small",()=>editStudentFeeNote(student));
+            const periods=student.periods.length?table(["Period","Deadline","Amount","Status","Action"],student.periods.map(period=>[
               displayDate(period.start)+" to "+displayDate(period.end),displayDate(period.start),formatPKR(period.amountMinor),period.paid?"Paid · "+displayDate(period.paidAt)+(period.paidBy?" · by "+period.paidBy:""):period.start<=data.today?"Overdue":"Upcoming",
-              period.note?make("div",{class:"stack"},make("p",{class:"muted"},period.note),button("Edit note","small",()=>editPeriodNote(student,period)),button("Remove note","small danger",()=>void removePeriodNote(student,period))):button("Add note","small",()=>editPeriodNote(student,period)),
               period.paid?button("Mark unpaid","small danger",()=>setFeeStatus(student,period,false)):button("Mark paid","small",()=>setFeeStatus(student,period,true))
             ]),"No fee periods are available."):make("p",{class:"muted"},"No fee periods yet.");
-            return make("section",{class:"card stack"},make("div",{class:"actions"},make("div",{},make("h2",{},student.name),make("span",{class:"muted"},student.className+" · "+(student.teacherName||"No assigned teacher"))),make("div",{class:"actions"},button("Fee history","small",()=>void showFeeHistory(student)),configure)),
+            return make("section",{class:"card stack"},make("div",{class:"actions"},make("div",{},make("h2",{},student.name),make("span",{class:"muted"},student.className+" · "+(student.teacherName||"No assigned teacher"))),make("div",{class:"actions"},button("Fee history","small",()=>void showFeeHistory(student)),noteButton,configure)),
               student.feeEnabled?make("p",{class:"muted"},"Monthly fee "+formatPKR(student.amountMinor)+" · Monthly date "+Number(student.cycleStart.slice(-2))):make("p",{class:"muted"},"Fee status is hidden from this student until a fee plan is configured."),
+              student.feeNote?make("section",{class:"card stack"},make("strong",{},"Owner-only fee note · applies to all periods"),make("p",{},student.feeNote),button("Remove note","small danger",()=>void removeStudentFeeNote(student))):null,
               student.feeEnabled?periods:null);
           }):[make("div",{class:"card empty"},"No students match these filters.")]));
         }catch(error){showNote(status,error.message,"error");}
@@ -2537,14 +2538,14 @@
         while(day>new Date(Date.UTC(year,month,0)).getUTCDate()){month--;if(month<1){month=12;year--;}}
         return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
       }
-      function editPeriodNote(student,period){
-        const input=make("textarea",{name:"note",maxlength:"500",rows:"4",placeholder:"Optional note for this fee period"},period.note||"");
-        modal("Fee note · "+student.name,[field("Period",make("p",{},displayDate(period.start)+" to "+displayDate(period.end))),field("Note",input,"This note stays with the fee period until you change or remove it.")],async form=>{
-          await request("/finance","PUT",{action:"save-note",studentId:student.id,periodStart:period.start,periodEnd:period.end,note:value(form,"note")});await refresh();
+      function editStudentFeeNote(student){
+        const input=make("textarea",{name:"note",maxlength:"500",rows:"4",placeholder:"Optional note about this student's fees"},student.feeNote||"");
+        modal("Fee note · "+student.name,[field("Note",input,"Applies across this student's fee periods. Only the owner can see it; students cannot.")],async form=>{
+          await request("/finance","PUT",{action:"save-note",studentId:student.id,note:value(form,"note")});await refresh();
         });
       }
-      async function removePeriodNote(student,period){
-        try{await request("/finance","PUT",{action:"save-note",studentId:student.id,periodStart:period.start,periodEnd:period.end,note:""});await refresh();}
+      async function removeStudentFeeNote(student){
+        try{await request("/finance","PUT",{action:"save-note",studentId:student.id,note:""});await refresh();}
         catch(error){showNote(status,error.message,"error");}
       }
       async function showFeeHistory(student,page=1){
@@ -2584,7 +2585,7 @@
         const data=await request("/student-fees");
         if(!data.configured){content.replaceChildren(make("section",{class:"card empty"},"Your fee plan has not been set up yet. Please contact the academy owner."));return;}
         content.replaceChildren(make("section",{class:"card stack"},make("h2",{},"Monthly fee · "+formatPKR(data.periods.at(-1)?.amountMinor||0)),make("p",{class:"muted"},"Each row shows one complete fee period. Your account can only view its own fee information.")),
-          ...data.periods.map(period=>make("section",{class:"card stack"},make("div",{class:"actions"},make("strong",{},displayDate(period.start)+" to "+displayDate(period.end)),pill(period.paid?"Paid":period.start<=data.today?"Overdue":"Upcoming",period.paid?"good":period.start<=data.today?"bad":"")),make("span",{},"PKR "+(Number(period.amountMinor||0)/100).toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2})),make("span",{class:"muted"},period.paid?"Paid on "+displayDate(period.paidAt):"Deadline "+displayDate(period.start)),period.note?make("p",{class:"muted"},period.note):null)));
+          ...data.periods.map(period=>make("section",{class:"card stack"},make("div",{class:"actions"},make("strong",{},displayDate(period.start)+" to "+displayDate(period.end)),pill(period.paid?"Paid":period.start<=data.today?"Overdue":"Upcoming",period.paid?"good":period.start<=data.today?"bad":"")),make("span",{},"PKR "+(Number(period.amountMinor||0)/100).toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2})),make("span",{class:"muted"},period.paid?"Paid on "+displayDate(period.paidAt):"Deadline "+displayDate(period.start)))));
       }catch(error){showNote(status,error.message,"error");}
     }
 
