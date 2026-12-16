@@ -2485,16 +2485,20 @@
 
     function formatPKR(minor){return new Intl.NumberFormat("en-PK",{style:"currency",currency:"PKR",minimumFractionDigits:2}).format(Number(minor||0)/100);}
     async function renderFinance(){
-      const status=note(),content=make("div",{class:"stack"}),month=textInput("month",today().slice(0,7),{type:"month"}),classFilter=dropdown("classFilter",[["","All classes"],...academyClasses.map(name=>[name,name])],""),search=textInput("search","",{maxlength:"100",placeholder:"Find a student"}),summary=make("div",{class:"finance-stats"}),list=make("div",{class:"stack"}),due=make("div",{class:"stack"});
+      const status=note(),month=textInput("month",today().slice(0,7),{type:"month"}),classFilter=dropdown("classFilter",[["","All classes"],...academyClasses.map(name=>[name,name])],""),search=textInput("search","",{maxlength:"100",placeholder:"Find a student"}),deadlineFilter=textInput("deadlineDate","",{type:"date"}),feeStatus=dropdown("feeStatus",[["all","All fee statuses"],["overdue","Overdue"],["current-unpaid","Current period unpaid"],["current-paid","Current period paid"],["no-plan","No fee plan"]],"all"),summary=make("div",{class:"finance-stats"}),list=make("div",{class:"stack"}),due=make("div",{class:"stack"});
       main.replaceChildren(header("Student fees","Set each student’s monthly fee cycle, mark whole periods paid, and prepare WhatsApp drafts for overdue fees."),status,
-        make("section",{class:"card stack"},make("div",{class:"toolbar"},field("Collection month",month),field("Class",classFilter),field("Search",search))),summary,due,list);
+        make("section",{class:"card stack"},make("div",{class:"toolbar"},field("Collection month",month),field("Class",classFilter),field("Search",search),field("Deadline date",deadlineFilter,"Optional · choose one exact calendar date."),field("Fee status",feeStatus))),summary,due,list);
       let data=null;
       const refresh=async()=>{
         try{
           data=await request("/finance?month="+encodeURIComponent(month.value));
           summary.replaceChildren(...[["Collected this month",formatPKR(data.summary.collectionMinor)],["Payments recorded",String(data.summary.paidPeriods)],["Fee plans active",String(data.summary.configuredStudents)],["Students with overdue periods",String(data.summary.dueStudents)]]
             .map(([label,value])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},value))));
-          const dueItems=data.duePeriods;
+          const matchesCommonFilters=item=>(!classFilter.value||item.className===classFilter.value)&&(!search.value||item.name.toLowerCase().includes(search.value.toLowerCase()));
+          const matchesDeadline=item=>!deadlineFilter.value||[...(item.periods||[]),...(item.duePeriods||[])].some(period=>period.end===deadlineFilter.value);
+          const matchesStatus=item=>feeStatus.value==="all"||(feeStatus.value==="overdue"&&item.duePeriods.length>0)||(feeStatus.value==="current-unpaid"&&item.feeEnabled&&item.currentPeriod&&!item.currentPeriod.paid)||(feeStatus.value==="current-paid"&&item.feeEnabled&&item.currentPeriod?.paid)||(feeStatus.value==="no-plan"&&!item.feeEnabled);
+          const visible=data.students.filter(item=>matchesCommonFilters(item)&&matchesDeadline(item)&&matchesStatus(item));
+          const dueItems=data.students.filter(item=>matchesCommonFilters(item)&&matchesStatus(item)).flatMap(item=>item.duePeriods.filter(period=>!deadlineFilter.value||period.end===deadlineFilter.value).map(period=>({...period,studentName:item.name,className:item.className})));
           const draftButton=button("Prepare overdue fee drafts","small",async()=>{
             try{const result=await request("/messaging/drafts?kind=fees&date="+encodeURIComponent(data.today));
               if(!result.drafts.length){showNote(status,result.reason||"No overdue fee drafts are available.");return;}
@@ -2502,8 +2506,7 @@
               modal("Overdue fee drafts",cards,()=>{});
             }catch(error){showNote(status,error.message,"error");}
           });
-          due.replaceChildren(make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Past deadline"),draftButton),dueItems.length?table(["Student","Class","Unpaid fee periods"],data.students.filter(item=>item.duePeriods.length).map(item=>[item.name,item.className,item.duePeriods.map(period=>displayDate(period.start)+" to "+displayDate(period.end)+" · "+formatPKR(period.amountMinor)).join("; ")]),"No fee periods have reached their deadline unpaid."):make("p",{class:"muted"},"No fee periods have reached their deadline unpaid.")));
-          const visible=data.students.filter(item=>(!classFilter.value||item.className===classFilter.value)&&(!search.value||item.name.toLowerCase().includes(search.value.toLowerCase())));
+          due.replaceChildren(make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Past deadline"),draftButton),dueItems.length?table(["Student","Class","Fee deadline","Unpaid amount"],dueItems.map(period=>[period.studentName,period.className,displayDate(period.end),formatPKR(period.amountMinor)]),"No unpaid fee period matches these filters."):make("p",{class:"muted"},"No unpaid fee period matches these filters.")));
           list.replaceChildren(...(visible.length?visible.map(student=>{
             const configure=button(student.feeEnabled?"Edit fee plan":"Set monthly fee","small",()=>editFeeSchedule(student));
             const periods=student.periods.length?table(["Period","Deadline","Amount","Status","Action"],student.periods.map(period=>[
@@ -2527,7 +2530,7 @@
         try{await request("/finance","PUT",{action:paid?"mark-paid":"mark-unpaid",studentId:student.id,periodStart:period.start,periodEnd:period.end,paidAt:data.today});await refresh();}
         catch(error){showNote(status,error.message,"error");}
       }
-      [month,classFilter].forEach(input=>input.addEventListener("change",()=>void refresh()));search.addEventListener("input",()=>void refresh());
+      [month,classFilter,deadlineFilter,feeStatus].forEach(input=>input.addEventListener("change",()=>void refresh()));search.addEventListener("input",()=>void refresh());
       await refresh();
     }
 
