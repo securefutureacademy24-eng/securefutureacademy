@@ -2485,9 +2485,9 @@
 
     function formatPKR(minor){return new Intl.NumberFormat("en-PK",{style:"currency",currency:"PKR",minimumFractionDigits:2}).format(Number(minor||0)/100);}
     async function renderFinance(){
-      const status=note(),month=textInput("month",today().slice(0,7),{type:"month"}),classFilter=dropdown("classFilter",[["","All classes"],...academyClasses.map(name=>[name,name])],""),search=textInput("search","",{maxlength:"100",placeholder:"Find a student"}),deadlineFilter=textInput("deadlineDate","",{type:"date"}),feeStatus=dropdown("feeStatus",[["all","All fee statuses"],["overdue","Overdue"],["current-unpaid","Current period unpaid"],["current-paid","Current period paid"],["no-plan","No fee plan"]],"all"),summary=make("div",{class:"finance-stats"}),list=make("div",{class:"stack"}),due=make("div",{class:"stack"});
+      const status=note(),month=textInput("month",today().slice(0,7),{type:"month"}),classFilter=dropdown("classFilter",[["","All classes"],...academyClasses.map(name=>[name,name])],""),search=textInput("search","",{maxlength:"100",placeholder:"Find a student"}),deadlineFilter=textInput("deadlineDay","",{type:"number",min:"1",max:"31",step:"1",placeholder:"1–31"}),feeStatus=dropdown("feeStatus",[["all","All fee statuses"],["overdue","Overdue"],["current-unpaid","Current period unpaid"],["current-paid","Current period paid"],["no-plan","No fee plan"]],"all"),summary=make("div",{class:"finance-stats"}),list=make("div",{class:"stack"}),due=make("div",{class:"stack"});
       main.replaceChildren(header("Student fees","Set each student’s monthly fee cycle, mark whole periods paid, and prepare WhatsApp drafts for overdue fees."),status,
-        make("section",{class:"card stack"},make("div",{class:"toolbar"},field("Collection month",month),field("Class",classFilter),field("Search",search),field("Deadline date",deadlineFilter,"Optional · choose one exact calendar date."),field("Fee status",feeStatus))),summary,due,list);
+        make("section",{class:"card stack"},make("div",{class:"toolbar"},field("Collection month",month),field("Class",classFilter),field("Search",search),field("Deadline day (1–31)",deadlineFilter,"Optional · recurring day of the month, without month or year."),field("Fee status",feeStatus))),summary,due,list);
       let data=null;
       const refresh=async()=>{
         try{
@@ -2495,10 +2495,10 @@
           summary.replaceChildren(...[["Collected this month",formatPKR(data.summary.collectionMinor)],["Payments recorded",String(data.summary.paidPeriods)],["Fee plans active",String(data.summary.configuredStudents)],["Students with overdue periods",String(data.summary.dueStudents)]]
             .map(([label,value])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},value))));
           const matchesCommonFilters=item=>(!classFilter.value||item.className===classFilter.value)&&(!search.value||item.name.toLowerCase().includes(search.value.toLowerCase()));
-          const matchesDeadline=item=>!deadlineFilter.value||[...(item.periods||[]),...(item.duePeriods||[])].some(period=>period.end===deadlineFilter.value);
+          const matchesDeadline=item=>!deadlineFilter.value||[...(item.periods||[]),...(item.duePeriods||[])].some(period=>Number(period.end.slice(-2))===Number(deadlineFilter.value));
           const matchesStatus=item=>feeStatus.value==="all"||(feeStatus.value==="overdue"&&item.duePeriods.length>0)||(feeStatus.value==="current-unpaid"&&item.feeEnabled&&item.currentPeriod&&!item.currentPeriod.paid)||(feeStatus.value==="current-paid"&&item.feeEnabled&&item.currentPeriod?.paid)||(feeStatus.value==="no-plan"&&!item.feeEnabled);
           const visible=data.students.filter(item=>matchesCommonFilters(item)&&matchesDeadline(item)&&matchesStatus(item));
-          const dueItems=data.students.filter(item=>matchesCommonFilters(item)&&matchesStatus(item)).flatMap(item=>item.duePeriods.filter(period=>!deadlineFilter.value||period.end===deadlineFilter.value).map(period=>({...period,studentName:item.name,className:item.className})));
+          const dueItems=data.students.filter(item=>matchesCommonFilters(item)&&matchesStatus(item)).flatMap(item=>item.duePeriods.filter(period=>!deadlineFilter.value||Number(period.end.slice(-2))===Number(deadlineFilter.value)).map(period=>({...period,studentName:item.name,className:item.className})));
           const draftButton=button("Prepare overdue fee drafts","small",async()=>{
             try{const result=await request("/messaging/drafts?kind=fees&date="+encodeURIComponent(data.today));
               if(!result.drafts.length){showNote(status,result.reason||"No overdue fee drafts are available.");return;}
@@ -2514,17 +2514,27 @@
               period.paid?button("Mark unpaid","small danger",()=>setFeeStatus(student,period,false)):button("Mark paid","small",()=>setFeeStatus(student,period,true))
             ]),"No fee periods are available."):make("p",{class:"muted"},"No fee periods yet.");
             return make("section",{class:"card stack"},make("div",{class:"actions"},make("div",{},make("h2",{},student.name),make("span",{class:"muted"},student.className+" · "+(student.teacherName||"No assigned teacher"))),configure),
-              student.feeEnabled?make("p",{class:"muted"},"Monthly fee "+formatPKR(student.amountMinor)+" · Cycle begins "+displayDate(student.cycleStart)):make("p",{class:"muted"},"Fee status is hidden from this student until a fee plan is configured."),
+              student.feeEnabled?make("p",{class:"muted"},"Monthly fee "+formatPKR(student.amountMinor)+" · Monthly date "+Number(student.cycleStart.slice(-2))):make("p",{class:"muted"},"Fee status is hidden from this student until a fee plan is configured."),
               student.feeEnabled?periods:null);
           }):[make("div",{class:"card empty"},"No students match these filters.")]));
         }catch(error){showNote(status,error.message,"error");}
       };
       function editFeeSchedule(student){
         const amount=textInput("monthlyAmount",student.feeEnabled?(student.amountMinor/100).toFixed(2):"",{type:"number",min:"0.01",max:"10000000",step:"0.01",required:true});
-        const cycle=textInput("cycleStart",student.cycleStart||today(),{type:"date",required:true});
-        modal("Monthly fee plan · "+student.name,[field("Monthly fee (PKR)",amount),field("First period begins on",cycle),make("p",{class:"muted"},"Every period runs from this date to the same date in the next month. Short months are clamped to their last day. Marking payment always covers the complete period.")],async form=>{
-          await request("/finance","PUT",{action:"schedule",studentId:student.id,monthlyAmount:value(form,"monthlyAmount"),cycleStart:value(form,"cycleStart")});await refresh();
+        const existingDay=student.feeEnabled?Number(student.cycleStart.slice(-2)):Number(today().slice(-2));
+        const dueDay=textInput("dueDay",String(existingDay),{type:"number",min:"1",max:"31",step:"1",required:true});
+        modal("Monthly fee plan · "+student.name,[field("Monthly fee (PKR)",amount),field("Fee date each month (1–31)",dueDay),make("p",{class:"muted"},"Choose the recurring day only. Each fee period runs from that day to the same day next month; short months use their last day. Marking payment covers the complete period.")],async form=>{
+          const day=Number(value(form,"dueDay"));
+          if(!Number.isInteger(day)||day<1||day>31)throw new Error("Choose a monthly fee date from 1 to 31.");
+          await request("/finance","PUT",{action:"schedule",studentId:student.id,monthlyAmount:value(form,"monthlyAmount"),cycleStart:feeCycleStart(day,student)});await refresh();
         });
+      }
+      function feeCycleStart(day,student){
+        if(student.feeEnabled&&Number(student.cycleStart.slice(-2))===day)return student.cycleStart;
+        let [year,month,currentDay]=today().split("-").map(Number);
+        if(day>currentDay){month--;if(month<1){month=12;year--;}}
+        while(day>new Date(Date.UTC(year,month,0)).getUTCDate()){month--;if(month<1){month=12;year--;}}
+        return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
       }
       async function setFeeStatus(student,period,paid){
         try{await request("/finance","PUT",{action:paid?"mark-paid":"mark-unpaid",studentId:student.id,periodStart:period.start,periodEnd:period.end,paidAt:data.today});await refresh();}
