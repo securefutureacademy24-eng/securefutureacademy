@@ -639,12 +639,6 @@ assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM sfa_portal_test_ab
 const teacherOwnOutcome=await call("tests/requests?mine=1","GET",{...teacher,username:"teacher.two",teacherId:"t2"});
 assert.equal(teacherOwnOutcome.data.requests[0].status,"approved","teacher can see when their request was approved");
 assert.equal(teacherOwnOutcome.data.requests[0].reviewedBy,"owner","teacher outcome includes the reviewing owner");
-const teacherDailySummary=await call("tests?date="+date,"GET",{...teacher,username:"teacher.two",teacherId:"t2"});
-assert.deepEqual(teacherDailySummary.data.dailyMarks.map(row=>row.studentId),["s2"],"a teacher's dated summary includes their entered marks and assigned students");
-assert.equal(teacherDailySummary.data.dailyMarks[0].subjectName,subject.name,"daily summaries include readable subject names");
-assert.equal(teacherDailySummary.data.dailyMarks[0].totalMarks,50,"daily summaries include subject totals");
-assert.equal((await call("tests?date="+date,"GET",teacher)).data.dailyMarks.length,1,"teachers cannot see other teachers' results for students outside their assigned roster");
-assert.equal((await call("tests?date="+date,"GET")).data.dailyMarks.length,2,"the owner can see all teachers' submitted subject marks for the date");
 const teacherScopedReport=await call("tests/report?from="+date+"&to="+date,"GET",teacher);
 assert.equal(teacherScopedReport.status,200,"assigned teacher can view and download test reports");
 assert.ok(teacherScopedReport.data.rows.every(row=>row.studentId!=="s2"),"teacher report results are restricted to assigned students");
@@ -653,7 +647,6 @@ assert.equal((await call("tests","PUT",{...teacher,username:"teacher.two",teache
 db.sqlite.prepare("UPDATE sfa_portal_test_marks SET updated_by='teacher.two' WHERE student_id='s1'").run();
 listing=await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher);
 assert.equal(listing.data.marks.s1,41,"a student's assigned main teacher can see an existing mark entered by another teacher");
-assert.ok(listing.data.dailyMarks.some(row=>row.studentId==="s1"&&row.editor==="teacher.two"),"the assigned main teacher's daily summary shows results entered by other teachers for their student");
 assert.match((await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42]],correctionNote:""})).data.error,/short reason/ ,"teacher cannot submit a correction request without a reason");
 const correctedMainTeacherEntry=await call("tests","PUT",teacher,{date,className:"9th",subjectId:subject.id,totalMarks:60,marks:[["s1",42]],correctionNote:"Corrected after checking the answer sheet."});
 assert.equal(correctedMainTeacherEntry.data.requestPending,true,"the assigned main teacher also requests approval for changes to a saved result");

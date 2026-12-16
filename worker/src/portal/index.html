@@ -252,7 +252,6 @@
     @media(prefers-reduced-motion:reduce){.academy-loader img{animation:none}.academy-loader{transition:none}}
     .button-icon,.nav-icon{width:1.08rem;height:1.08rem;flex:none;vertical-align:middle}.button{display:inline-flex;align-items:center;justify-content:center;gap:.42rem}.nav button{display:flex;align-items:center;gap:.72rem}.nav-icon{color:var(--accent)}
     .attendance-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.attendance-toolbar .field{max-width:none;min-width:0;align-self:start}
-    .daily-mark-grid{display:grid;gap:.55rem}.daily-mark-card{display:grid;gap:.45rem;padding:.75rem;border:1px solid var(--line);border-radius:11px;background:#fff}.daily-mark-card>header{display:flex;justify-content:space-between;align-items:center;gap:.5rem}.daily-mark-entries{display:flex;flex-wrap:wrap;gap:.35rem}.daily-mark-entry{display:grid;gap:.12rem;padding:.4rem .55rem;border:1px solid #dce6f0;border-radius:8px;background:#f7faff;font-size:.88rem}.daily-mark-entry small{color:var(--muted)}
     .missing-groups{display:grid;gap:.65rem}.missing-group{display:grid;gap:.35rem;padding:.75rem;border:1px solid var(--line);border-radius:12px;background:#fff}.missing-group header{display:flex;justify-content:space-between;gap:.7rem;align-items:center}.missing-group ul{margin:0;padding-left:1.2rem;color:var(--muted)}
     .chat-thread{display:flex;flex-direction:column;gap:.7rem;max-height:65vh;overflow:auto;padding:.25rem}.chat-bubble{max-width:min(88%,40rem);padding:.75rem .9rem;border:1px solid var(--line);border-radius:16px;background:#f4f7fb;overflow-wrap:anywhere}.chat-bubble.owner{align-self:flex-end;background:#e6f3ef;border-color:#bfddd3}.chat-bubble small{display:block;margin-top:.35rem;color:var(--muted);font-size:.75rem}
     .academic-report-head{display:grid;justify-items:center;text-align:center;gap:8px;border-bottom:3px solid #c79b26;padding-bottom:16px;margin-bottom:16px}
@@ -1914,7 +1913,6 @@
       const subjectId = dropdown("subjectId", [["","Loading subjects…"]], "");
       const total = textInput("totalMarks", "100", {type:"number", min:"0.01", max:"100000", step:"any", required:true});
       const roster = make("div", {class:"stack"});
-      const dailySummary=make("section",{class:"card stack"},make("p",{class:"muted"},"Choose a date and load the saved marks for that day."));
       const correctionRequests=isOwner()?make("section",{class:"card stack"},make("h2",{},"Teacher correction requests")):null;
       const correctionHistory=state.user?.role==="teacher"?make("section",{class:"card stack"},make("h2",{},"My correction requests")):null;
       const audit = make("div", {class:"stack"});
@@ -1923,9 +1921,8 @@
       correctionNoteField.hidden=true;
       const completeness=make("p",{class:"status",role:"status","aria-live":"polite"});
       const save = make("button", {type:"submit", class:"button primary"}, "Save test marks");
-      let model = {subjects:[],students:[],marks:{},audit:[],dailyMarks:[]},submittedDailyMarks=[];
+      let model = {subjects:[],students:[],marks:{},audit:[]};
       let auditRows=[],auditOffset=0,auditHasMore=false;
-      let dailyPage=1;
       const historyActions=isOwner()?make("div",{class:"actions"},button("Download loaded history CSV","",()=>downloadCsv("SFA-test-mark-history.csv",
         ["Changed (Pakistan time)","Test date","Class","Subject","Student","Changed by","Change","Previous","New","Total marks"],
         auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Test marks",row.previousMarks??"New",row.newMarks,row.totalMarks]))),button("Load older changes","",loadOlder)):null;
@@ -1934,13 +1931,8 @@
         model.students.map(student=>{const absent=Boolean(model.absences?.[student.id]);const mark=model.marks?.[student.id];return ["Secure Future Academy",date.value,className.value,subjectId.selectedOptions[0]?.textContent,total.value,student.name,absent?"":mark??"",absent?"":mark==null?"":(Number(mark)/Number(total.value)*100).toFixed(2)+"%",absent?"Absent":"Present"];})),{disabled:true}):null;
       const printButton=isOwner()?button("Print / Save PDF","",()=>printTestResults(model,{date:date.value,className:className.value,subject:subjectId.selectedOptions[0]?.textContent,total:total.value}),{disabled:true}):null;
       const form = make("form", {class:"stack"}, make("div", {class:"toolbar card"}, field("Test date",date),field("Class",className),field("Subject",subjectId),field("Maximum marks",total,"The highest score a student can receive for this subject and test. Obtained marks cannot exceed this number.")), correctionNoteField,roster,completeness, save);
-      const submittedDate=textInput("submittedMarksDate",today(),{type:"date",max:today(),required:true});
-      const submittedForm=isOwner()?make("form",{class:"toolbar card"},field("Submitted marks date",submittedDate),make("button",{type:"submit",class:"button"},"Load submitted marks")):null;
       const entryPanel=make("section",{class:"stack"},...(correctionRequests?[correctionRequests]:[]),...(correctionHistory?[correctionHistory]:[]),form,make("details",{class:"card"},make("summary",{},"Complete change history · loaded 10 rows at a time"),audit,historyActions));
-      const submittedPanel=isOwner()?make("section",{class:"stack",hidden:true},submittedForm,dailySummary):null;
-      const markTabs=isOwner()?make("div",{class:"actions"},button("Enter marks","primary",()=>showMarksTab("entry")),button("Submitted marks","",()=>showMarksTab("submitted"))):null;
-      main.replaceChildren(header("Test session marks",isOwner()?"Record dated results or review submitted lists for a selected date.":"Record dated results for your assigned test-session students.",exportButton,printButton),status,...(markTabs?[markTabs]:[]),entryPanel,...(submittedPanel?[submittedPanel]:[]));
-      function showMarksTab(tab){if(!isOwner()||!submittedPanel)return;const entry=tab==="entry";entryPanel.hidden=!entry;submittedPanel.hidden=entry;markTabs.querySelectorAll("button").forEach((item,index)=>item.classList.toggle("primary",index===(entry?0:1)));}
+      main.replaceChildren(header("Test session marks",isOwner()?"Record test results and manage teacher correction requests.":"Record dated results for your assigned test-session students.",exportButton,printButton),status,entryPanel);
       let loadToken=0;
       let correctionRequestPage=1;
       function updateCompleteness(){
@@ -1980,36 +1972,6 @@
           auditRows.map(row=>[displayTimestamp(row.changedAt),displayDate(row.date),row.className,row.subjectName,row.studentName,row.changedBy,row.changeType==="attendance"?"Attendance status":"Test marks",row.previousMarks??"New",row.newMarks,row.totalMarks]),"No test mark changes yet."));
         if(historyActions?.lastChild)historyActions.lastChild.disabled=!auditHasMore;
       }
-      function fillDailySummary(day=submittedDate.value,dailyRows=model.dailyMarks||[]){
-        const grouped=new Map();
-        for(const row of dailyRows){
-          const key=row.className+"/"+row.studentId;
-          if(!grouped.has(key))grouped.set(key,{studentId:row.studentId,name:row.studentName,className:row.className,entries:[]});
-          grouped.get(key).entries.push(row);
-        }
-        const students=[...grouped.values()];
-        if(!students.length){dailySummary.replaceChildren(make("h2",{},"Submitted marks for "+displayDate(day)),make("p",{class:"muted"},"No test marks have been submitted for this date yet."));return;}
-        const page=Math.min(dailyPage,Math.max(1,Math.ceil(students.length/10)));dailyPage=page;
-        const cards=students.slice((page-1)*10,page*10).map(student=>make("article",{class:"daily-mark-card"},
-          make("header",{},make("strong",{},student.name+" · "+student.className),make("span",{class:"subtext"},student.entries.length+" subject"+(student.entries.length===1?"":"s"))),
-          make("div",{class:"daily-mark-entries"},...student.entries.map(row=>make("div",{class:"daily-mark-entry"},
-            make("strong",{},row.subjectName+" "+(row.absent?"Absent":row.obtained+"/"+row.totalMarks)),
-            make("small",{},"Entered by "+(row.teacherName||row.editor))))),
-          make("div",{class:"actions"},...student.entries.map(row=>button("Open "+row.subjectName,"small",async()=>{
-            className.value=row.className;subjectId.value=row.subjectId;date.value=submittedDate.value;total.value=String(row.totalMarks);showMarksTab("entry");await load();form.scrollIntoView({behavior:"smooth",block:"start"});
-          })) )));
-        dailySummary.replaceChildren(make("h2",{},"Submitted marks for "+displayDate(day)),
-          make("p",{class:"muted"},"Subject-by-subject results are grouped by student. This owner view includes marks, absences, and blank entries from submitted lists."),
-          make("div",{class:"daily-mark-grid"},...cards),listPager(students.length,page,10,next=>{dailyPage=next;fillDailySummary(submittedDate.value,submittedDailyMarks);},"students"));
-      }
-      async function loadSubmittedMarks(){
-        if(!submittedDate.value){showNote(status,"Choose a date to load submitted marks.","error");return;}
-        dailySummary.replaceChildren(make("p",{class:"muted"},"Loading submitted marks…"));
-        try{const query=new URLSearchParams({date:submittedDate.value});const data=await request("/tests?"+query);submittedDailyMarks=data.dailyMarks||[];dailyPage=1;fillDailySummary(submittedDate.value,submittedDailyMarks);}
-        catch(error){dailySummary.replaceChildren(make("p",{class:"status error"},error.message));}
-      }
-      if(submittedForm)submittedForm.addEventListener("submit",event=>{event.preventDefault();void loadSubmittedMarks();});
-      if(isOwner()){showMarksTab("entry");void loadSubmittedMarks();}
       async function loadCorrectionRequests(page=correctionRequestPage){
         if(!correctionRequests)return;
         correctionRequestPage=page;
@@ -2069,7 +2031,6 @@
           className.replaceChildren(...(model.classes||[]).map(name=>make("option",{value:name},name)));
           if((model.classes||[]).includes(selectedClass))className.value=selectedClass;
           else if(model.classes?.length){className.value=model.classes[0];await load();return;}
-          dailyPage=1;
           auditRows=model.audit||[];auditOffset=model.auditOffset||0;auditHasMore=Boolean(model.auditHasMore);fillAudit();
           const currentSubject=subjectId.value;
           subjectId.replaceChildren(...[["","Select subject"],...(model.subjects||[]).map(item=>[item.id,item.name])]
