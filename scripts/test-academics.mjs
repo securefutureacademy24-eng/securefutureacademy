@@ -279,7 +279,7 @@ assert.equal((await call("owner","PUT",undefined,{action:"classAdd",name:"Unused
 assert.equal((await call("owner","PUT",undefined,{action:"classRemove",name:"Unused Archive"})).status,200);
 assert.equal((await call("owner","PUT",undefined,{action:"classDelete",name:"Unused Archive"})).status,200,"owner can permanently delete an archived class with no dependent data");
 assert.equal((await call("owner")).data.classes.some(item=>item.className==="Unused Archive"),false,"permanently deleted classes leave the class list");
-const profileCall=async(path,method,user,body={})=>{
+const profileCall=async(path,method,user,body)=>{
   const response=await handlePortalData(new Request("https://portal.test/portal/api/"+path,{method}),env,user,body);
   return {status:response.status,data:await response.json()};
 };

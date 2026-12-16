@@ -449,7 +449,8 @@ async function ownProfile(db,user,method,body){
 async function ownerManagedProfile(db,method,params,body,user){
   if(user.role!=="owner")fail("Only the owner can manage staff and admission records.",403);
   await ensureProfileWorkflowSchema(db);
-  const role=typeof (body.role||params.get("role"))==="string"?(body.role||params.get("role")):"",id=typeof (body.profileId||params.get("profileId"))==="string"?(body.profileId||params.get("profileId")):"";
+  const requestedRole=body?.role||params.get("role"),requestedId=body?.profileId||params.get("profileId");
+  const role=typeof requestedRole==="string"?requestedRole:"",id=typeof requestedId==="string"?requestedId:"";
   if(!["teacher","student"].includes(role)||!id)fail("Choose a teacher or student record.");
   const person=role==="teacher"?await bind(db,"SELECT id,name FROM sfa_teachers WHERE id=?",id).first():await bind(db,"SELECT id,name,class_name AS className FROM sfa_students WHERE id=?",id).first();
   if(!person)fail("That person record was not found.",404);
