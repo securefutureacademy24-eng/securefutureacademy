@@ -232,6 +232,7 @@
     dialog{background:white;color:var(--ink);border:1px solid var(--line);border-radius:13px;padding:1.2rem;width:min(calc(100% - 2rem),34rem);max-height:calc(100dvh - 2rem);overflow:auto;box-shadow:0 15px 65px #092a3560}
     dialog::backdrop{background:#1027299c}
     .fields{display:grid;gap:.74rem;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .test-edit-dialog{width:min(calc(100% - 1rem),54rem)}.test-edit-roster{display:grid;gap:.5rem;max-height:min(58dvh,38rem);overflow:auto;padding:.1rem}.test-edit-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,.34fr) auto;align-items:center;gap:.65rem;padding:.65rem .75rem;border:1px solid var(--line);border-radius:10px;background:linear-gradient(145deg,#fff,#f7fafc)}.test-edit-row .field{margin:0}.test-edit-row .field-label{font-size:.78rem}.test-edit-row .check{margin:0;white-space:nowrap}
     .wide{grid-column:1 / -1}
     .spacer{height:.25rem}
     .site-footer{max-width:75rem;margin:auto;padding:1.15rem clamp(1rem,4vw,2rem) 1.8rem;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;color:var(--muted);font-size:.84rem}
@@ -1683,7 +1684,7 @@
     }
 
     async function renderOwnerTestReview(){
-      const teacherView=state.user?.role==="teacher",helperView=state.user?.role==="helper";
+      const ownerView=isOwner(),teacherView=state.user?.role==="teacher",helperView=state.user?.role==="helper";
       if(!isOwner()&&!teacherView&&!helperView){navigate("attendance");return;}
       const status=note(),date=textInput("reviewDate",today(),{type:"date",max:today(),required:true});
       const ownTeacher=teacherView?state.roster.teachers.find(item=>item.id===state.user.teacherId):null;
@@ -1716,6 +1717,42 @@
       const studentMatches=name=>!studentFilter.value.trim()||String(name||"").toLocaleLowerCase().includes(studentFilter.value.trim().toLocaleLowerCase());
       function counts(entries){return entries.reduce((total,entry)=>{if(entry.status==="absent")total.absent++;else if(entry.status==="blank")total.blank++;else total.entered++;return total;},{entered:0,absent:0,blank:0});}
       function countLabel(value){return value.entered+" entered · "+value.absent+" absent · "+value.blank+" blank";}
+      async function openTestEdit(test){
+        if(!ownerView||!test.testId||!test.subjectId)return;
+        try{
+          const params=new URLSearchParams({date:test.date,className:test.className,subjectId:test.subjectId});
+          const saved=await request("/tests?"+params);
+          if(!saved.test)throw new Error("This saved test is no longer available. Refresh the results and try again.");
+          const total=textInput("totalMarks",String(saved.test.totalMarks),{type:"number",min:"0.01",max:"100000",step:"any",required:true});
+          const roster=make("div",{class:"test-edit-roster"}),scoreInputs=[];
+          for(const student of saved.students){
+            const absent=tickbox("Absent","absent_"+student.id,Boolean(saved.absences?.[student.id]));
+            const score=textInput("mark_"+student.id,saved.absences?.[student.id]?"":String(saved.marks?.[student.id]??""),{type:"number",min:"0",max:total.value,step:"any",inputmode:"decimal","aria-label":"Obtained marks for "+student.name});
+            scoreInputs.push(score);
+            score.disabled=Boolean(saved.absences?.[student.id]);
+            absent.querySelector("input").addEventListener("change",event=>{score.disabled=event.currentTarget.checked;if(event.currentTarget.checked)score.value="";});
+            roster.append(make("article",{class:"test-edit-row"},make("strong",{},student.name),field("Obtained marks",score),absent));
+          }
+          total.addEventListener("input",()=>scoreInputs.forEach(score=>score.max=total.value));
+          const dialog=make("dialog",{class:"test-edit-dialog","aria-labelledby":"test-edit-title"}),message=note(),submit=make("button",{type:"submit",class:"button primary"},"Save changes");
+          const form=make("form",{class:"stack"},make("h2",{id:"test-edit-title"},"Edit test results"),make("p",{class:"muted"},test.className+" · "+test.subjectName+" · "+displayDate(test.date)),
+            field("Maximum marks",total,"Leave a student's score empty for Blank, or check Absent."),make("div",{class:"test-edit-roster"},...Array.from(roster.children)),message,make("div",{class:"actions end"},button("Cancel","",()=>dialog.close()),submit));
+          form.addEventListener("submit",async event=>{
+            event.preventDefault();submit.disabled=true;showNote(message,"");
+            try{
+              const values=new FormData(form),marks=saved.students.map(student=>{
+                const absent=values.get("absent_"+student.id)==="on",obtained=String(values.get("mark_"+student.id)||"").trim();
+                return [student.id,absent?"0":obtained,absent];
+              });
+              await request("/tests","PUT",{date:test.date,className:test.className,subjectId:test.subjectId,totalMarks:total.value,marks});
+              dialog.close();await load();showNote(status,"Test results saved. Changes are recorded in the test history.","success");
+            }catch(error){showNote(message,error.message,"error");}
+            finally{submit.disabled=false;}
+          });
+          dialog.addEventListener("close",()=>{if(dialogRoot.contains(dialog))dialogRoot.replaceChildren();});
+          dialog.append(form);dialogRoot.replaceChildren(dialog);dialog.showModal();
+        }catch(error){showNote(status,error.message,"error");}
+      }
       function updateSubjectFilter(){
         const selected=subjectFilter.value,known=new Map((model.subjects||[]).map(item=>[item.id,item.name]));
         for(const row of [...(model.availableLists||[]),...(model.records||[]),...(model.lists||[])])if(row.subjectId&&row.subjectName)known.set(row.subjectId,row.subjectName);
@@ -1784,7 +1821,7 @@
         for(const record of model.records||[]){
           if(!byClass.has(record.className))byClass.set(record.className,new Map());
           const tests=byClass.get(record.className);
-          if(!tests.has(record.testId))tests.set(record.testId,{date:record.date,className:record.className,subjectName:record.subjectName,totalMarks:record.totalMarks,
+          if(!tests.has(record.testId))tests.set(record.testId,{testId:record.testId,date:record.date,className:record.className,subjectId:record.subjectId,subjectName:record.subjectName,totalMarks:record.totalMarks,
             listSubmittedBy:record.lastListSubmittedBy,listSubmittedAt:record.lastListSubmittedAt,legacyList:record.legacyList,entries:[]});
           tests.get(record.testId).entries.push(record);
         }
@@ -1825,7 +1862,7 @@
                 roster.length?table(["Student","List status"],roster.map(student=>[student.name,noList?"No list submitted":"No entry available"]),"No assigned students match this filter."):make("p",{class:"subtext"},test.available?.studentCount+" assigned students; none match the search."));
             }
             const summary=counts(test.entries||[]),visible=test.visibleEntries||[];
-            return make("section",{class:"stack test-review-subject"},make("div",{class:"actions"},make("h3",{},test.subjectName),pill(countLabel(summary),summary.blank?"warn":"good")),
+            return make("section",{class:"stack test-review-subject"},make("div",{class:"actions"},make("h3",{},test.subjectName),pill(countLabel(summary),summary.blank?"warn":"good"),ownerView&&test.testId?button("Edit results","small",()=>void openTestEdit(test),{"aria-label":"Edit "+test.subjectName+" results for "+test.className}):null),
             make("p",{class:"muted"},"List last submitted by "+test.listSubmittedBy+" · "+displayTimestamp(test.listSubmittedAt)+" · Maximum "+test.totalMarks),
               test.legacyList?make("p",{class:"status"},"Older test list reconstructed from saved results. Earlier blank fields may not be available."):null,
               table(["Student","Result","Entered by","Entered at"],visible.map(entry=>[
