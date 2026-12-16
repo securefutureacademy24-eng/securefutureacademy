@@ -1718,14 +1718,18 @@
       function counts(entries){return entries.reduce((total,entry)=>{if(entry.status==="absent")total.absent++;else if(entry.status==="blank")total.blank++;else total.entered++;return total;},{entered:0,absent:0,blank:0});}
       function countLabel(value){return value.entered+" entered · "+value.absent+" absent · "+value.blank+" blank";}
       async function openTestEdit(test){
-        if(!ownerView||!test.testId||!test.subjectId)return;
+        if((!ownerView&&!teacherView)||!test.testId||!test.subjectId)return;
         try{
           const params=new URLSearchParams({date:test.date,className:test.className,subjectId:test.subjectId});
           const saved=await request("/tests?"+params);
           if(!saved.test)throw new Error("This saved test is no longer available. Refresh the results and try again.");
+          if(teacherView&&!saved.canEdit)throw new Error(saved.pendingCorrection?"A correction request is already waiting for the owner.":"The owner has disabled test-mark editing for your account.");
+          const editableStudents=saved.students.filter(student=>ownerView||!saved.lockedStudents?.[student.id]);
+          const needsApproval=teacherView&&Boolean(saved.test.complete);
           const total=textInput("totalMarks",String(saved.test.totalMarks),{type:"number",min:"0.01",max:"100000",step:"any",required:true});
           const roster=make("div",{class:"test-edit-roster"}),scoreInputs=[];
-          for(const student of saved.students){
+          const lockedCount=teacherView?Object.keys(saved.lockedStudents||{}).length:0;
+          for(const student of editableStudents){
             const absent=tickbox("Absent","absent_"+student.id,Boolean(saved.absences?.[student.id]));
             const score=textInput("mark_"+student.id,saved.absences?.[student.id]?"":String(saved.marks?.[student.id]??""),{type:"number",min:"0",max:total.value,step:"any",inputmode:"decimal","aria-label":"Obtained marks for "+student.name});
             scoreInputs.push(score);
@@ -1735,18 +1739,22 @@
           }
           total.addEventListener("input",()=>scoreInputs.forEach(score=>score.max=total.value));
           const dialog=make("dialog",{class:"test-edit-dialog","aria-labelledby":"test-edit-title"}),message=note(),submit=make("button",{type:"submit",class:"button primary"},"Save changes");
+          if(needsApproval)submit.textContent="Request owner approval";
+          const reason=needsApproval?field("Reason for correction",make("textarea",{name:"correctionNote",rows:"3",maxlength:"500",required:true,placeholder:"Explain what needs to change"}),"Required for a completed test list. The current results remain unchanged until the owner approves."):null;
           const modalHeading=make("div",{class:"test-edit-modal-heading"},make("h2",{id:"test-edit-title"},"Edit test results"),button("×","small test-edit-close",()=>dialog.close(),{"aria-label":"Close edit results","title":"Close"}));
           const form=make("form",{class:"stack"},modalHeading,make("p",{class:"muted"},test.className+" · "+test.subjectName+" · "+displayDate(test.date)),
-            field("Maximum marks",total,"Leave a student's score empty for Blank, or check Absent."),make("div",{class:"test-edit-roster"},...Array.from(roster.children)),message,make("div",{class:"actions end"},button("Cancel","",()=>dialog.close()),submit));
+            field("Maximum marks",total,"Leave a student's score empty for Blank, or check Absent."),needsApproval?make("p",{class:"status"},"This list is complete. Your changes will be sent to the owner for approval."):null,
+            lockedCount?make("p",{class:"muted"},lockedCount+" student row"+(lockedCount===1?" is":"s are")+" locked by the existing teacher permissions and will remain unchanged."):null,
+            make("div",{class:"test-edit-roster"},...Array.from(roster.children)),reason,message,make("div",{class:"actions end"},button("Cancel","",()=>dialog.close()),submit));
           form.addEventListener("submit",async event=>{
             event.preventDefault();submit.disabled=true;showNote(message,"");
             try{
-              const values=new FormData(form),marks=saved.students.map(student=>{
+              const values=new FormData(form),marks=editableStudents.map(student=>{
                 const absent=values.get("absent_"+student.id)==="on",obtained=String(values.get("mark_"+student.id)||"").trim();
                 return [student.id,absent?"0":obtained,absent];
               });
-              await request("/tests","PUT",{date:test.date,className:test.className,subjectId:test.subjectId,totalMarks:total.value,marks});
-              dialog.close();await load();showNote(status,"Test results saved. Changes are recorded in the test history.","success");
+              const result=await request("/tests","PUT",{date:test.date,className:test.className,subjectId:test.subjectId,totalMarks:total.value,marks,...(needsApproval?{correctionNote:values.get("correctionNote")}:{})});
+              dialog.close();await load();showNote(status,result.requestPending?"Correction request sent to the owner. The saved results remain unchanged until approval.":"Test results saved. Changes are recorded in the test history.","success");
             }catch(error){showNote(message,error.message,"error");}
             finally{submit.disabled=false;}
           });
@@ -1793,7 +1801,7 @@
           }
           const cards=scopedLists.slice((page-1)*10,page*10).map(list=>{
             const allEntries=list.entries||[],visible=allEntries.filter(entry=>studentMatches(entry.studentName)),summary=counts(allEntries);
-            return make("article",{class:"card stack test-review-list"},make("div",{class:"actions"},make("h2",{},list.className+" · "+list.subjectName),pill(countLabel(summary),summary.blank?"warn":"good")),
+            return make("article",{class:"card stack test-review-list"},make("div",{class:"actions"},make("h2",{},list.className+" · "+list.subjectName),pill(countLabel(summary),summary.blank?"warn":"good"),!list.historicalSnapshot?button("Edit results","small",()=>void openTestEdit(list),{"aria-label":"Edit "+list.subjectName+" results for "+list.className}):null),
               make("p",{class:"muted"},"Submitted by "+list.submittedBy+" · "+displayTimestamp(list.submittedAt)+" · Maximum "+list.totalMarks),
               list.historicalSnapshot?make("p",{class:"status"},"Older test list reconstructed from saved results. Original blank fields may not be available."):null,
               table(["Student","Status / marks","Marks entered by","Entry time"],visible.map(entry=>[
