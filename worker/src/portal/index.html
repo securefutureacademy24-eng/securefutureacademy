@@ -232,7 +232,7 @@
     dialog{background:white;color:var(--ink);border:1px solid var(--line);border-radius:13px;padding:1.2rem;width:min(calc(100% - 2rem),34rem);max-height:calc(100dvh - 2rem);overflow:auto;box-shadow:0 15px 65px #092a3560}
     dialog::backdrop{background:#1027299c}
     .fields{display:grid;gap:.74rem;grid-template-columns:repeat(2,minmax(0,1fr))}
-    .test-edit-dialog{width:min(calc(100% - 1rem),54rem)}.test-edit-roster{display:grid;gap:.5rem;max-height:min(58dvh,38rem);overflow:auto;padding:.1rem}.test-edit-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,.34fr) auto;align-items:center;gap:.65rem;padding:.65rem .75rem;border:1px solid var(--line);border-radius:10px;background:linear-gradient(145deg,#fff,#f7fafc)}.test-edit-row .field{margin:0}.test-edit-row .field-label{font-size:.78rem}.test-edit-row .check{margin:0;white-space:nowrap}
+    .test-edit-dialog{width:min(calc(100% - 1rem),54rem)}.test-edit-modal-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.test-edit-modal-heading h2{margin:0}.test-edit-close{width:2.45rem;height:2.45rem;min-width:2.45rem;padding:0;font-size:1.55rem;line-height:1}.test-edit-roster{display:grid;gap:.5rem;max-height:min(58dvh,38rem);overflow:auto;padding:.1rem}.test-edit-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,.34fr) auto;align-items:center;gap:.65rem;padding:.65rem .75rem;border:1px solid var(--line);border-radius:10px;background:linear-gradient(145deg,#fff,#f7fafc)}.test-edit-row .field{margin:0}.test-edit-row .field-label{font-size:.78rem}.test-edit-row .check{margin:0;white-space:nowrap}
     .wide{grid-column:1 / -1}
     .spacer{height:.25rem}
     .site-footer{max-width:75rem;margin:auto;padding:1.15rem clamp(1rem,4vw,2rem) 1.8rem;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;color:var(--muted);font-size:.84rem}
@@ -1735,7 +1735,8 @@
           }
           total.addEventListener("input",()=>scoreInputs.forEach(score=>score.max=total.value));
           const dialog=make("dialog",{class:"test-edit-dialog","aria-labelledby":"test-edit-title"}),message=note(),submit=make("button",{type:"submit",class:"button primary"},"Save changes");
-          const form=make("form",{class:"stack"},make("h2",{id:"test-edit-title"},"Edit test results"),make("p",{class:"muted"},test.className+" · "+test.subjectName+" · "+displayDate(test.date)),
+          const modalHeading=make("div",{class:"test-edit-modal-heading"},make("h2",{id:"test-edit-title"},"Edit test results"),button("×","small test-edit-close",()=>dialog.close(),{"aria-label":"Close edit results","title":"Close"}));
+          const form=make("form",{class:"stack"},modalHeading,make("p",{class:"muted"},test.className+" · "+test.subjectName+" · "+displayDate(test.date)),
             field("Maximum marks",total,"Leave a student's score empty for Blank, or check Absent."),make("div",{class:"test-edit-roster"},...Array.from(roster.children)),message,make("div",{class:"actions end"},button("Cancel","",()=>dialog.close()),submit));
           form.addEventListener("submit",async event=>{
             event.preventDefault();submit.disabled=true;showNote(message,"");
