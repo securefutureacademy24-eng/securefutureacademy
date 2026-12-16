@@ -283,7 +283,7 @@ async function feeDraftRecipients(db,day){
     const offset=feeOffsetAt(person.cycleStart,day),due=[];
     for(let n=Math.max(0,offset-119);n<=offset;n++){
       const period=feePeriodFor(person.cycleStart,n);
-      if(period.end<=day&&!paidSet.has(person.id+"|"+period.start))due.push({...period,amountMinor:Number(person.amountMinor)});
+      if(period.start<=day&&!paidSet.has(person.id+"|"+period.start))due.push({...period,amountMinor:Number(person.amountMinor)});
     }
     if(!due.length)continue;
     const total=due.reduce((sum,item)=>sum+item.amountMinor,0);

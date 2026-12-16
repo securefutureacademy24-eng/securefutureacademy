@@ -2495,10 +2495,10 @@
           summary.replaceChildren(...[["Collected this month",formatPKR(data.summary.collectionMinor)],["Payments recorded",String(data.summary.paidPeriods)],["Fee plans active",String(data.summary.configuredStudents)],["Students with overdue periods",String(data.summary.dueStudents)]]
             .map(([label,value])=>make("article",{class:"card finance-stat"},make("span",{class:"muted"},label),make("strong",{},value))));
           const matchesCommonFilters=item=>(!classFilter.value||item.className===classFilter.value)&&(!search.value||item.name.toLowerCase().includes(search.value.toLowerCase()));
-          const matchesDeadline=item=>!deadlineFilter.value||[...(item.periods||[]),...(item.duePeriods||[])].some(period=>Number(period.end.slice(-2))===Number(deadlineFilter.value));
+          const matchesDeadline=item=>!deadlineFilter.value||[...(item.periods||[]),...(item.duePeriods||[])].some(period=>Number(period.start.slice(-2))===Number(deadlineFilter.value));
           const matchesStatus=item=>feeStatus.value==="all"||(feeStatus.value==="overdue"&&item.duePeriods.length>0)||(feeStatus.value==="current-unpaid"&&item.feeEnabled&&item.currentPeriod&&!item.currentPeriod.paid)||(feeStatus.value==="current-paid"&&item.feeEnabled&&item.currentPeriod?.paid)||(feeStatus.value==="no-plan"&&!item.feeEnabled);
           const visible=data.students.filter(item=>matchesCommonFilters(item)&&matchesDeadline(item)&&matchesStatus(item));
-          const dueItems=data.students.filter(item=>matchesCommonFilters(item)&&matchesStatus(item)).flatMap(item=>item.duePeriods.filter(period=>!deadlineFilter.value||Number(period.end.slice(-2))===Number(deadlineFilter.value)).map(period=>({...period,studentName:item.name,className:item.className})));
+          const dueItems=data.students.filter(item=>matchesCommonFilters(item)&&matchesStatus(item)).flatMap(item=>item.duePeriods.filter(period=>!deadlineFilter.value||Number(period.start.slice(-2))===Number(deadlineFilter.value)).map(period=>({...period,studentName:item.name,className:item.className})));
           const draftButton=button("Prepare overdue fee drafts","small",async()=>{
             try{const result=await request("/messaging/drafts?kind=fees&date="+encodeURIComponent(data.today));
               if(!result.drafts.length){showNote(status,result.reason||"No overdue fee drafts are available.");return;}
@@ -2506,14 +2506,15 @@
               modal("Overdue fee drafts",cards,()=>{});
             }catch(error){showNote(status,error.message,"error");}
           });
-          due.replaceChildren(make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Past deadline"),draftButton),dueItems.length?table(["Student","Class","Fee deadline","Unpaid amount"],dueItems.map(period=>[period.studentName,period.className,displayDate(period.end),formatPKR(period.amountMinor)]),"No unpaid fee period matches these filters."):make("p",{class:"muted"},"No unpaid fee period matches these filters.")));
+          due.replaceChildren(make("section",{class:"card stack"},make("div",{class:"actions"},make("h2",{},"Past deadline"),draftButton),dueItems.length?table(["Student","Class","Period","Fee deadline","Unpaid amount"],dueItems.map(period=>[period.studentName,period.className,displayDate(period.start)+" to "+displayDate(period.end),displayDate(period.start),formatPKR(period.amountMinor)]),"No unpaid fee period matches these filters."):make("p",{class:"muted"},"No unpaid fee period matches these filters.")));
           list.replaceChildren(...(visible.length?visible.map(student=>{
             const configure=button(student.feeEnabled?"Edit fee plan":"Set monthly fee","small",()=>editFeeSchedule(student));
-            const periods=student.periods.length?table(["Period","Deadline","Amount","Status","Action"],student.periods.map(period=>[
-              displayDate(period.start)+" to "+displayDate(period.end),displayDate(period.end),formatPKR(period.amountMinor),period.paid?"Paid · "+displayDate(period.paidAt):period.end<=data.today?"Overdue":"Not yet due",
+            const periods=student.periods.length?table(["Period","Deadline","Amount","Status","Note","Action"],student.periods.map(period=>[
+              displayDate(period.start)+" to "+displayDate(period.end),displayDate(period.start),formatPKR(period.amountMinor),period.paid?"Paid · "+displayDate(period.paidAt)+(period.paidBy?" · by "+period.paidBy:""):period.start<=data.today?"Overdue":"Upcoming",
+              period.note?make("div",{class:"stack"},make("p",{class:"muted"},period.note),button("Edit note","small",()=>editPeriodNote(student,period)),button("Remove note","small danger",()=>void removePeriodNote(student,period))):button("Add note","small",()=>editPeriodNote(student,period)),
               period.paid?button("Mark unpaid","small danger",()=>setFeeStatus(student,period,false)):button("Mark paid","small",()=>setFeeStatus(student,period,true))
             ]),"No fee periods are available."):make("p",{class:"muted"},"No fee periods yet.");
-            return make("section",{class:"card stack"},make("div",{class:"actions"},make("div",{},make("h2",{},student.name),make("span",{class:"muted"},student.className+" · "+(student.teacherName||"No assigned teacher"))),configure),
+            return make("section",{class:"card stack"},make("div",{class:"actions"},make("div",{},make("h2",{},student.name),make("span",{class:"muted"},student.className+" · "+(student.teacherName||"No assigned teacher"))),make("div",{class:"actions"},button("Fee history","small",()=>void showFeeHistory(student)),configure)),
               student.feeEnabled?make("p",{class:"muted"},"Monthly fee "+formatPKR(student.amountMinor)+" · Monthly date "+Number(student.cycleStart.slice(-2))):make("p",{class:"muted"},"Fee status is hidden from this student until a fee plan is configured."),
               student.feeEnabled?periods:null);
           }):[make("div",{class:"card empty"},"No students match these filters.")]));
@@ -2536,6 +2537,39 @@
         while(day>new Date(Date.UTC(year,month,0)).getUTCDate()){month--;if(month<1){month=12;year--;}}
         return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
       }
+      function editPeriodNote(student,period){
+        const input=make("textarea",{name:"note",maxlength:"500",rows:"4",placeholder:"Optional note for this fee period"},period.note||"");
+        modal("Fee note · "+student.name,[field("Period",make("p",{},displayDate(period.start)+" to "+displayDate(period.end))),field("Note",input,"This note stays with the fee period until you change or remove it.")],async form=>{
+          await request("/finance","PUT",{action:"save-note",studentId:student.id,periodStart:period.start,periodEnd:period.end,note:value(form,"note")});await refresh();
+        });
+      }
+      async function removePeriodNote(student,period){
+        try{await request("/finance","PUT",{action:"save-note",studentId:student.id,periodStart:period.start,periodEnd:period.end,note:""});await refresh();}
+        catch(error){showNote(status,error.message,"error");}
+      }
+      async function showFeeHistory(student,page=1){
+        const dialog=make("dialog",{"aria-labelledby":"fee-history-title"}),content=make("div",{class:"stack"});
+        const close=button("Close","",()=>dialog.close());
+        dialog.append(make("section",{class:"stack"},make("div",{class:"actions"},make("h2",{id:"fee-history-title"},"Fee history · "+student.name),close),content));
+        dialog.addEventListener("close",()=>{if(dialogRoot.firstChild===dialog)dialogRoot.replaceChildren();});
+        dialogRoot.replaceChildren(dialog);dialog.showModal();
+        content.replaceChildren(make("p",{class:"muted"},"Loading fee history…"));
+        try{
+          const history=await request("/finance?"+new URLSearchParams({historyStudentId:student.id,historyPage:String(page)}));
+          const json=value=>{try{return JSON.parse(value||"{}");}catch{return {};}};
+          const describe=row=>{
+            const old=json(row.oldJson),next=json(row.newJson),date=row.periodStart?displayDate(row.periodStart):"—";
+            if(row.action==="mark_paid")return "Paid "+formatPKR(next.amountMinor)+" for period starting "+date+" · payment date "+displayDate(next.paidAt)+(old.paid_at?" · previous payment was "+displayDate(old.paid_at):"");
+            if(row.action==="mark_unpaid")return "Removed paid status for period starting "+date+((old.paidAt||old.paid_at)?" · was paid on "+displayDate(old.paidAt||old.paid_at):"");
+            if(row.action.startsWith("note_"))return (old.note?"Previous note: "+old.note+" · ":"")+(next.note?"Note: "+next.note:"Note removed");
+            const oldAmount=old.monthlyAmountMinor??old.monthly_amount_minor,nextAmount=next.monthlyAmountMinor??next.monthly_amount_minor;
+            const oldStart=old.cycleStart??old.cycle_start,nextStart=next.cycleStart??next.cycle_start;
+            return (oldAmount!=null?"Previous fee "+formatPKR(oldAmount)+" · ":"")+(nextAmount!=null?"New fee "+formatPKR(nextAmount)+" · ":"")+"Monthly day "+(nextStart||oldStart?Number((nextStart||oldStart).slice(-2)):"—");
+          };
+          const rows=history.history.map(row=>[displayTimestamp(row.changedAt),({mark_paid:"Marked paid",mark_unpaid:"Marked unpaid",schedule_create:"Fee plan created",schedule_edit:"Fee plan updated",note_add:"Note added",note_edit:"Note changed",note_remove:"Note removed"})[row.action]||row.action,describe(row),"Owner"]);
+          content.replaceChildren(rows.length?table(["Changed at","Action","Details","Changed by"],rows,"No fee history yet."):make("div",{class:"empty"},"No fee history yet."),history.total>history.pageSize?listPager(history.total,history.page,history.pageSize,next=>void showFeeHistory(student,next),"changes"):null);
+        }catch(error){content.replaceChildren(make("p",{class:"status error"},error.message));}
+      }
       async function setFeeStatus(student,period,paid){
         try{await request("/finance","PUT",{action:paid?"mark-paid":"mark-unpaid",studentId:student.id,periodStart:period.start,periodEnd:period.end,paidAt:data.today});await refresh();}
         catch(error){showNote(status,error.message,"error");}
@@ -2550,7 +2584,7 @@
         const data=await request("/student-fees");
         if(!data.configured){content.replaceChildren(make("section",{class:"card empty"},"Your fee plan has not been set up yet. Please contact the academy owner."));return;}
         content.replaceChildren(make("section",{class:"card stack"},make("h2",{},"Monthly fee · "+formatPKR(data.periods.at(-1)?.amountMinor||0)),make("p",{class:"muted"},"Each row shows one complete fee period. Your account can only view its own fee information.")),
-          ...data.periods.map(period=>make("section",{class:"card stack"},make("div",{class:"actions"},make("strong",{},displayDate(period.start)+" to "+displayDate(period.end)),pill(period.paid?"Paid":"Unpaid",period.paid?"good":"")),make("span",{},"PKR "+(Number(period.amountMinor||0)/100).toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2})),make("span",{class:"muted"},period.paid?"Paid on "+displayDate(period.paidAt):"Deadline "+displayDate(period.end)))));
+          ...data.periods.map(period=>make("section",{class:"card stack"},make("div",{class:"actions"},make("strong",{},displayDate(period.start)+" to "+displayDate(period.end)),pill(period.paid?"Paid":period.start<=data.today?"Overdue":"Upcoming",period.paid?"good":period.start<=data.today?"bad":"")),make("span",{},"PKR "+(Number(period.amountMinor||0)/100).toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2})),make("span",{class:"muted"},period.paid?"Paid on "+displayDate(period.paidAt):"Deadline "+displayDate(period.start)),period.note?make("p",{class:"muted"},period.note):null)));
       }catch(error){showNote(status,error.message,"error");}
     }
 

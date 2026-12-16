@@ -510,6 +510,12 @@ async function ensureFeeTrackerSchema(db){
     changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_fee_audit_student ON sfa_portal_fee_audit(student_id,id DESC)").run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS sfa_portal_fee_notes(
+    student_id TEXT NOT NULL REFERENCES sfa_students(id) ON DELETE CASCADE,period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,note TEXT NOT NULL,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(student_id,period_start)
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS sfa_portal_fee_notes_student ON sfa_portal_fee_notes(student_id,period_start)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_fee_migration_state(id INTEGER PRIMARY KEY CHECK(id=1),completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const migrated=await db.prepare("SELECT id FROM sfa_portal_fee_migration_state WHERE id=1").first();
   if(!migrated){
@@ -543,6 +549,20 @@ async function ownerFeeTracker(db,method,params,body,user){
   await ensureFeeTrackerSchema(db);
   const actor=user.username||user.name||"owner";
   if(method==="GET"){
+    const historyStudentId=params.get("historyStudentId")||"";
+    if(historyStudentId){
+      const student=await bind(db,"SELECT id,name FROM sfa_students WHERE id=? AND active=1",historyStudentId).first();
+      if(!student)fail("Active student not found.",404);
+      const pageRaw=Number(params.get("historyPage")||1);
+      if(!Number.isInteger(pageRaw)||pageRaw<1||pageRaw>100000)fail("Choose a valid fee history page.");
+      const pageSize=50,offset=(pageRaw-1)*pageSize;
+      const [count,rows]=await Promise.all([
+        bind(db,"SELECT COUNT(*) AS total FROM sfa_portal_fee_audit WHERE student_id=?",student.id).first(),
+        bind(db,`SELECT action,period_start AS periodStart,old_json AS oldJson,new_json AS newJson,changed_by AS changedBy,changed_at AS changedAt
+          FROM sfa_portal_fee_audit WHERE student_id=? ORDER BY id DESC LIMIT ? OFFSET ?`,student.id,pageSize+1,offset).all()
+      ]);
+      return {student,history:rows.results.slice(0,pageSize),page:pageRaw,pageSize,total:Number(count.total)};
+    }
     const today=dayInPakistan().slice(0,10),month=params.get("month")||today.slice(0,7);
     if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(month))fail("Choose a valid fee collection month.");
     const students=(await db.prepare(`SELECT s.id,s.name,s.class_name AS className,s.teacher_id AS teacherId,t.name AS teacherName,
@@ -555,17 +575,19 @@ async function ownerFeeTracker(db,method,params,body,user){
       p.amount_minor AS amountMinor,p.paid_at AS paidAt,p.paid_by AS paidBy
       FROM sfa_portal_fee_period_payments p`).all()).results;
     const paymentMap=new Map(payments.map(row=>[row.studentId+"|"+row.periodStart,row]));
+    const noteRows=(await db.prepare("SELECT student_id AS studentId,period_start AS periodStart,note,updated_by AS updatedBy,updated_at AS updatedAt FROM sfa_portal_fee_notes").all()).results;
+    const noteMap=new Map(noteRows.map(row=>[row.studentId+"|"+row.periodStart,row]));
     const monthStart=month+"-01",monthEnd=feeMonthBoundary(monthStart,1);
     const monthPayments=payments.filter(row=>row.paidAt>=monthStart&&row.paidAt<monthEnd);
     const rows=students.map(student=>{
       if(!student.feeEnabled||!student.cycleStart)return {...student,feeEnabled:false,periods:[],currentPeriod:null,duePeriods:[]};
       const offset=feeOffsetAt(student.cycleStart,today),current=feePeriodFor(student.cycleStart,offset);
-      const history=Array.from({length:12},(_,i)=>feePeriodFor(student.cycleStart,offset-i)).filter(period=>period.start>=student.cycleStart).reverse();
-      const periods=history.map(period=>{const payment=paymentMap.get(student.id+"|"+period.start);return {...period,amountMinor:Number(payment?.amountMinor??student.amountMinor),paid:Boolean(payment),paidAt:payment?.paidAt||"",paidBy:payment?.paidBy||""};});
+      const history=Array.from({length:13},(_,i)=>feePeriodFor(student.cycleStart,offset+1-i)).filter(period=>period.start>=student.cycleStart).reverse();
+      const periods=history.map(period=>{const key=student.id+"|"+period.start,payment=paymentMap.get(key),note=noteMap.get(key);return {...period,amountMinor:Number(payment?.amountMinor??student.amountMinor),paid:Boolean(payment),paidAt:payment?.paidAt||"",paidBy:payment?.paidBy||"",note:note?.note||""};});
       const duePeriods=[];
       for(let n=Math.max(0,offset-119);n<=offset;n++){
         const period=feePeriodFor(student.cycleStart,n),payment=paymentMap.get(student.id+"|"+period.start);
-        if(period.end<=today&&!payment)duePeriods.push({...period,amountMinor:Number(student.amountMinor)});
+        if(period.start<=today&&!payment)duePeriods.push({...period,amountMinor:Number(student.amountMinor)});
       }
       const currentPayment=paymentMap.get(student.id+"|"+current.start);
       return {...student,feeEnabled:true,amountMinor:Number(student.amountMinor),currentPeriod:{...current,amountMinor:Number(currentPayment?.amountMinor??student.amountMinor),paid:Boolean(currentPayment),paidAt:currentPayment?.paidAt||""},periods,duePeriods};
@@ -600,6 +622,29 @@ async function ownerFeeTracker(db,method,params,body,user){
     if(current){await db.batch([bind(db,"UPDATE sfa_portal_fee_schedules SET active=0,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE student_id=?",actor,studentId),bind(db,"INSERT INTO sfa_portal_fee_audit(student_id,action,old_json,new_json,changed_by) VALUES(?,?,?,?,?)",studentId,"schedule_disabled",JSON.stringify(current),"{}",actor)]);}
     return {saved:true};
   }
+  if(action==="save-note"){
+    const periodStart=validDay(body.periodStart,"Fee period start date").value,periodEnd=validDay(body.periodEnd,"Fee period deadline").value;
+    const schedule=await bind(db,"SELECT * FROM sfa_portal_fee_schedules WHERE student_id=? AND active=1",studentId).first();
+    if(!schedule)fail("Set up this student's monthly fee first.",409);
+    const offset=feeOffsetAt(schedule.cycle_start,periodStart),expected=feePeriodFor(schedule.cycle_start,offset);
+    if(expected.start!==periodStart||expected.end!==periodEnd||periodStart<schedule.cycle_start)fail("That fee period does not match the student's monthly cycle.");
+    const note=String(body.note||"").trim();
+    if(note.length>500)fail("Fee notes must be 500 characters or fewer.");
+    const old=await bind(db,"SELECT period_end AS periodEnd,note,updated_by AS updatedBy,updated_at AS updatedAt FROM sfa_portal_fee_notes WHERE student_id=? AND period_start=?",studentId,periodStart).first();
+    if(note){
+      await db.batch([
+        bind(db,`INSERT INTO sfa_portal_fee_notes(student_id,period_start,period_end,note,updated_by) VALUES(?,?,?,?,?)
+          ON CONFLICT(student_id,period_start) DO UPDATE SET period_end=excluded.period_end,note=excluded.note,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`,studentId,periodStart,periodEnd,note,actor),
+        bind(db,"INSERT INTO sfa_portal_fee_audit(student_id,action,period_start,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?)",studentId,old?"note_edit":"note_add",periodStart,JSON.stringify(old||{}),JSON.stringify({periodEnd,note}),actor)
+      ]);
+    }else if(old){
+      await db.batch([
+        bind(db,"DELETE FROM sfa_portal_fee_notes WHERE student_id=? AND period_start=?",studentId,periodStart),
+        bind(db,"INSERT INTO sfa_portal_fee_audit(student_id,action,period_start,old_json,new_json,changed_by) VALUES(?,?,?,?,?,?)",studentId,"note_remove",periodStart,JSON.stringify(old),"{}",actor)
+      ]);
+    }
+    return {saved:true,removed:!note};
+  }
   if(action==="mark-paid"||action==="mark-unpaid"){
     const periodStart=validDay(body.periodStart,"Fee period start date").value,periodEnd=validDay(body.periodEnd,"Fee period deadline").value;
     const schedule=await bind(db,"SELECT * FROM sfa_portal_fee_schedules WHERE student_id=? AND active=1",studentId).first();
@@ -631,10 +676,12 @@ async function studentFeeView(db,user){
   const student=await bind(db,"SELECT s.id,s.name,fs.monthly_amount_minor AS amountMinor,fs.cycle_start AS cycleStart,fs.active AS feeEnabled FROM sfa_students s LEFT JOIN sfa_portal_fee_schedules fs ON fs.student_id=s.id WHERE s.id=? AND s.active=1",user.studentId).first();
   if(!student)fail("Student record not found.",404);
   if(!student.feeEnabled||!student.cycleStart)return {student:{id:student.id,name:student.name},configured:false,periods:[]};
-  const today=dayInPakistan().slice(0,10),offset=feeOffsetAt(student.cycleStart,today),periods=Array.from({length:24},(_,i)=>feePeriodFor(student.cycleStart,offset-i)).filter(period=>period.start>=student.cycleStart).reverse();
-  const paid=(await bind(db,"SELECT period_start AS periodStart,period_end AS periodEnd,amount_minor AS amountMinor,paid_at AS paidAt FROM sfa_portal_fee_period_payments WHERE student_id=? ORDER BY period_start DESC LIMIT 24",student.id).all()).results;
+  const today=dayInPakistan().slice(0,10),offset=feeOffsetAt(student.cycleStart,today),periods=Array.from({length:25},(_,i)=>feePeriodFor(student.cycleStart,offset+1-i)).filter(period=>period.start>=student.cycleStart).reverse();
+  const paid=(await bind(db,"SELECT period_start AS periodStart,period_end AS periodEnd,amount_minor AS amountMinor,paid_at AS paidAt FROM sfa_portal_fee_period_payments WHERE student_id=? ORDER BY period_start DESC LIMIT 25",student.id).all()).results;
+  const notes=(await bind(db,"SELECT period_start AS periodStart,note FROM sfa_portal_fee_notes WHERE student_id=?",student.id).all()).results;
   const map=new Map(paid.map(item=>[item.periodStart,item]));
-  return {student:{id:student.id,name:student.name},configured:true,periods:periods.map(period=>{const item=map.get(period.start);return {...period,amountMinor:Number(item?.amountMinor??student.amountMinor),paid:Boolean(item),paidAt:item?.paidAt||""};})};
+  const noteMap=new Map(notes.map(item=>[item.periodStart,item.note]));
+  return {student:{id:student.id,name:student.name},configured:true,today,periods:periods.map(period=>{const item=map.get(period.start);return {...period,amountMinor:Number(item?.amountMinor??student.amountMinor),paid:Boolean(item),paidAt:item?.paidAt||"",note:noteMap.get(period.start)||""};})};
 }
 
 function financeInteger(value,label){
