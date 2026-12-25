@@ -183,8 +183,13 @@ INSERT INTO sfa_portal_tab_settings(role,tab_id,enabled,updated_by) VALUES('stud
 `;
 async function ensureSchema(db) {
   if (schemaReady) return;
+  // Seed defaults once. Repeating seeds on each Worker start would recreate
+  // subjects and classes that the owner has renamed or deleted.
+  await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_catalog_seed (catalog TEXT PRIMARY KEY)").run();
+  const existingTables=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('sfa_portal_classes','sfa_portal_subjects')").all()).results.map(row=>row.name));
+  const seeded=new Set((await db.prepare("SELECT catalog FROM sfa_portal_catalog_seed").all()).results.map(row=>row.catalog));
   for (const statement of schema.split(";").map(value=>value.trim()).filter(Boolean)) {
-    await db.prepare(statement).run();
+    if(!statement.startsWith("INSERT OR IGNORE INTO sfa_portal_subjects"))await db.prepare(statement).run();
   }
   const testColumns=(await db.prepare("PRAGMA table_info(sfa_portal_tests)").all()).results;
   if(!testColumns.some(column=>column.name==="completed_at")){
@@ -193,16 +198,28 @@ async function ensureSchema(db) {
     await db.prepare("UPDATE sfa_portal_tests SET completed_at=COALESCE(updated_at,CURRENT_TIMESTAMP) WHERE completed_at IS NULL").run();
   }
   const classColumns=(await db.prepare("PRAGMA table_info(sfa_portal_classes)").all()).results.map(column=>column.name);
-  if(!classColumns.includes("test_session_enabled"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN test_session_enabled INTEGER NOT NULL DEFAULT 0 CHECK(test_session_enabled IN (0,1))").run();
-  if(!classColumns.includes("subject_assignable"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN subject_assignable INTEGER NOT NULL DEFAULT 0 CHECK(subject_assignable IN (0,1))").run();
+  if(!classColumns.includes("test_session_enabled")){
+    await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN test_session_enabled INTEGER NOT NULL DEFAULT 0 CHECK(test_session_enabled IN (0,1))").run();
+    await db.prepare("UPDATE sfa_portal_classes SET test_session_enabled=1 WHERE class_name IN ('Pre 9th','9th','10th','11th','12th')").run();
+  }
+  if(!classColumns.includes("subject_assignable")){
+    await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN subject_assignable INTEGER NOT NULL DEFAULT 0 CHECK(subject_assignable IN (0,1))").run();
+    await db.prepare("UPDATE sfa_portal_classes SET subject_assignable=1 WHERE class_name IN ('Extra','Pre 9th','9th','10th','11th','12th')").run();
+  }
   if(!classColumns.includes("parent_class_name"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN parent_class_name TEXT").run();
   if(!classColumns.includes("section_name"))await db.prepare("ALTER TABLE sfa_portal_classes ADD COLUMN section_name TEXT").run();
-  for (const [position,className] of classes.entries()) {
-    const testEligible=["Pre 9th","9th","10th","11th","12th"].includes(className),subjectAssignable=testEligible||className==="Extra";
-    await academicBind(db,"INSERT INTO sfa_portal_classes(class_name,position,updated_by,test_session_enabled,subject_assignable) VALUES(?,?,'system',?,?) ON CONFLICT(class_name) DO NOTHING",className,position,Number(testEligible),Number(subjectAssignable)).run();
+  if(!seeded.has("classes")){
+    const statements=existingTables.has("sfa_portal_classes")?[]:classes.map((className,position)=>{
+      const testEligible=["Pre 9th","9th","10th","11th","12th"].includes(className),subjectAssignable=testEligible||className==="Extra";
+      return academicBind(db,"INSERT OR IGNORE INTO sfa_portal_classes(class_name,position,updated_by,test_session_enabled,subject_assignable) VALUES(?,?,'system',?,?)",className,position,Number(testEligible),Number(subjectAssignable));
+    });
+    await db.batch([...statements,db.prepare("INSERT OR IGNORE INTO sfa_portal_catalog_seed(catalog) VALUES('classes')")]);
   }
-  await academicBind(db,"UPDATE sfa_portal_classes SET test_session_enabled=1,subject_assignable=1 WHERE class_name IN ('Pre 9th','9th','10th','11th','12th')").run();
-  await academicBind(db,"UPDATE sfa_portal_classes SET subject_assignable=1 WHERE class_name='Extra'").run();
+  if(!seeded.has("subjects")){
+    const seedStatement=schema.split(";").map(value=>value.trim()).find(value=>value.startsWith("INSERT OR IGNORE INTO sfa_portal_subjects"));
+    await db.batch([...(existingTables.has("sfa_portal_subjects")?[]:[db.prepare(seedStatement)]),
+      db.prepare("INSERT OR IGNORE INTO sfa_portal_catalog_seed(catalog) VALUES('subjects')")]);
+  }
   portalClasses=(await academicBind(db,"SELECT class_name FROM sfa_portal_classes WHERE active=1 ORDER BY position,class_name COLLATE NOCASE").all()).results.map(row=>row.class_name);
   schemaReady = true;
 }

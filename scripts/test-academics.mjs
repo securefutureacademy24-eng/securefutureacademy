@@ -222,6 +222,22 @@ const authenticatedDataCall=async(path,method,body)=>{
 };
 const classCatalog=await call("owner");
 assert.ok(classCatalog.data.classes.some(item=>item.className==="Nursery"&&item.active),"the owner receives the active class catalog");
+// A fresh Worker isolate must preserve the owner's class settings.
+db.prepare("UPDATE sfa_portal_classes SET test_session_enabled=0,subject_assignable=0 WHERE class_name='9th'").run();
+const restartedAcademics=await import("../worker/src/portal/portal-academics.mjs?fresh-isolate");
+const restartedClasses=await restartedAcademics.getPortalClasses(db);
+const disabledClass=restartedClasses.find(item=>item.className==="9th");
+assert.equal(disabledClass.testSession,0,"Worker restart preserves disabled test sessions");
+assert.equal(disabledClass.subjectAssignable,0,"Worker restart preserves disabled subject assignments");
+db.prepare("UPDATE sfa_portal_classes SET test_session_enabled=1,subject_assignable=1 WHERE class_name='9th'").run();
+db.prepare("UPDATE sfa_portal_subjects SET name='English Language' WHERE id='subject-english'").run();
+db.prepare("DELETE FROM sfa_portal_subjects WHERE id='subject-geography'").run();
+const anotherRestart=await import("../worker/src/portal/portal-academics.mjs?second-fresh-isolate");
+await anotherRestart.getPortalClasses(db);
+assert.equal(db.prepare("SELECT name FROM sfa_portal_subjects WHERE id='subject-english'").first().name,"English Language","restarts preserve renamed subjects");
+assert.equal(db.prepare("SELECT name FROM sfa_portal_subjects WHERE id='subject-geography'").first(),null,"restarts do not recreate deleted subjects");
+db.prepare("UPDATE sfa_portal_subjects SET name='English' WHERE id='subject-english'").run();
+db.prepare("INSERT INTO sfa_portal_subjects(id,name) VALUES('subject-geography','Geography')").run();
 assert.ok((await dataCall("roster","GET")).data.classes.includes("12th"),"a class without sections remains selectable");
 let sectionResult=await call("owner","PUT",undefined,{action:"classSectionAdd",parentClassName:"12th",sectionName:"ICS PHY"});
 assert.equal(sectionResult.status,200,"owner can add a section under an existing class");
