@@ -423,7 +423,7 @@ async function listStudentDocuments(db,user,params){
   if(user.role==="student"&&selectedId!==user.studentId)fail("Students can open only their own document cards.",403);
   if(selectedId){
     if(selectedId.length>160||!(await studentDocumentAccess(db,user,selectedId)))fail("You do not have access to this student's documents.",403);
-    const student=await bind(db,"SELECT id,name,class_name AS className,teacher_id AS teacherId FROM sfa_students WHERE id=? AND active=1",selectedId).first();
+    const student=await bind(db,"SELECT s.id,s.name,s.class_name AS className,s.teacher_id AS teacherId,t.name AS teacherName FROM sfa_students s LEFT JOIN sfa_teachers t ON t.id=s.teacher_id WHERE s.id=? AND s.active=1",selectedId).first();
     if(!student)fail("Student not found or inactive.",404);
     const nodes=await bind(db,`SELECT id,student_id AS studentId,parent_id AS parentId,node_type AS nodeType,title,description,url,
       position,active,created_at AS createdAt,updated_at AS updatedAt FROM sfa_portal_student_document_nodes

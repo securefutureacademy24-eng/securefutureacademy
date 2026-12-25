@@ -48,7 +48,9 @@ result=await docs(owner,"PUT",{action:"node",studentId:"s1",nodeType:"category",
 assert.equal(result.status,200);const nested=result.data.id;
 result=await docs(owner,"PUT",{action:"node",studentId:"s1",nodeType:"link",parentId:nested,title:"Term report",url:"https://drive.google.com/file/d/example/view",description:"Latest report"});
 assert.equal(result.status,200);const link=result.data.id;
-assert.equal((await docs(teacher1,"GET",{},"?studentId=s1")).status,200,"assigned teacher can view the student's document cards");
+const assignedDocuments=await docs(teacher1,"GET",{},"?studentId=s1");
+assert.equal(assignedDocuments.status,200,"assigned teacher can view the student's document cards");
+assert.equal(assignedDocuments.data.student.teacherName,"Teacher One","document detail identifies the assigned teacher by name");
 assert.equal((await docs(teacher2,"GET",{},"?studentId=s1")).status,403,"other teachers cannot open an unshared student's cards");
 assert.equal((await docs(owner,"PUT",{action:"grantTeacher",studentId:"s1",teacherId:"t2",enabled:true})).status,200);
 assert.equal((await docs(teacher2,"GET",{},"?studentId=s1")).status,200,"owner-granted teachers can open the student's cards");
