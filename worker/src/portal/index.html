@@ -2330,7 +2330,7 @@
           controls.push(button("Add nested category","small primary",()=>editNode(null,"category")),button("Add Drive card","small",()=>editNode(null,"link")),button("Teacher access","small",()=>manageTeacherAccess()));
         }
         const empty=categories.length||links.length?null:make("div",{class:"card empty"},ownerView?"No categories or document links yet. Add a category or Drive card to begin.":"No documents have been added for this student yet.");
-        main.replaceChildren(title,status,controls.length?make("div",{class:"actions"},...controls):null,cards,resources,empty);
+        main.replaceChildren(title,status,...(controls.length?[make("div",{class:"actions"},...controls)]:[]),cards,resources,...(empty?[empty]:[]));
       }
       function editNode(node,nodeType=node?.nodeType||"category"){
         const name=textInput("title",node?.title||"",{required:true,maxlength:nodeType==="category"?"60":"120"});
@@ -2568,7 +2568,7 @@
             return (oldAmount!=null?"Previous fee "+formatPKR(oldAmount)+" · ":"")+(nextAmount!=null?"New fee "+formatPKR(nextAmount)+" · ":"")+"Monthly day "+(nextStart||oldStart?Number((nextStart||oldStart).slice(-2)):"—");
           };
           const rows=history.history.map(row=>[displayTimestamp(row.changedAt),({mark_paid:"Marked paid",mark_unpaid:"Marked unpaid",schedule_create:"Fee plan created",schedule_edit:"Fee plan updated",note_add:"Note added",note_edit:"Note changed",note_remove:"Note removed"})[row.action]||row.action,describe(row),"Owner"]);
-          content.replaceChildren(rows.length?table(["Changed at","Action","Details","Changed by"],rows,"No fee history yet."):make("div",{class:"empty"},"No fee history yet."),history.total>history.pageSize?listPager(history.total,history.page,history.pageSize,next=>void showFeeHistory(student,next),"changes"):null);
+          content.replaceChildren(rows.length?table(["Changed at","Action","Details","Changed by"],rows,"No fee history yet."):make("div",{class:"empty"},"No fee history yet."),...(history.total>history.pageSize?[listPager(history.total,history.page,history.pageSize,next=>void showFeeHistory(student,next),"changes")]:[]));
         }catch(error){content.replaceChildren(make("p",{class:"status error"},error.message));}
       }
       async function setFeeStatus(student,period,paid){
