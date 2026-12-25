@@ -531,7 +531,7 @@ async function ensureFeeTrackerSchema(db){
     for(const row of oldNotes)if(!latestByStudent.has(row.studentId))latestByStudent.set(row.studentId,row);
     await db.batch([
       ...[...latestByStudent.values()].map(row=>db.prepare("INSERT OR IGNORE INTO sfa_portal_fee_student_notes(student_id,note,updated_by,updated_at) VALUES(?,?,?,?)").bind(row.studentId,row.note,row.updatedBy,row.updatedAt)),
-      db.prepare("INSERT INTO sfa_portal_fee_note_migration_state(id) VALUES(1)")
+      db.prepare("INSERT OR IGNORE INTO sfa_portal_fee_note_migration_state(id) VALUES(1)")
     ]);
   }
   await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_fee_migration_state(id INTEGER PRIMARY KEY CHECK(id=1),completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -539,9 +539,9 @@ async function ensureFeeTrackerSchema(db){
   if(!migrated){
     // The owner explicitly approved clearing the legacy ledger when switching to full-period fees.
     const tables=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('sfa_portal_finance_audit','sfa_portal_finance_entries')").all()).results.map(row=>row.name));
-    const migration=[...(tables.has("sfa_portal_finance_audit")?[db.prepare("DELETE FROM sfa_portal_finance_audit")]:[]),
-      ...(tables.has("sfa_portal_finance_entries")?[db.prepare("DELETE FROM sfa_portal_finance_entries")]:[]),
-      db.prepare("INSERT INTO sfa_portal_fee_migration_state(id) VALUES(1)")];
+    const migration=[...(tables.has("sfa_portal_finance_audit")?[db.prepare("DELETE FROM sfa_portal_finance_audit WHERE NOT EXISTS(SELECT 1 FROM sfa_portal_fee_migration_state WHERE id=1)")]:[]),
+      ...(tables.has("sfa_portal_finance_entries")?[db.prepare("DELETE FROM sfa_portal_finance_entries WHERE NOT EXISTS(SELECT 1 FROM sfa_portal_fee_migration_state WHERE id=1)")]:[]),
+      db.prepare("INSERT OR IGNORE INTO sfa_portal_fee_migration_state(id) VALUES(1)")];
     await db.batch(migration);
   }
   feeTrackerSchemaReady=true;

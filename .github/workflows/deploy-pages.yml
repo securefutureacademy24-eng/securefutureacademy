@@ -37,6 +37,7 @@ jobs:
           node scripts/check-public-safety.mjs
           node scripts/test-academics.mjs
           node scripts/test-catalog-initialization.mjs
+          node scripts/test-fee-initialization.mjs
           node scripts/test-student-documents-and-exams.mjs
           node scripts/test-notification-config.mjs
           node scripts/test-report-pages.mjs
