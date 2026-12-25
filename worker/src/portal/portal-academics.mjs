@@ -694,7 +694,7 @@ async function getTestReport(db, url, user) {
     if(!own?.className||!eligibleClasses.includes(own.className)||className!==own.className)academicFail("You can only request the anonymous report for your own class.",403);
     if(!(await portalFeatureAllowed(db,user,"student_class_results")))academicFail("The owner has not enabled anonymous class result reports for this account.",403);
   }
-  const teacherClass=className&&user.role==="teacher"?await academicBind(db,`SELECT 1 FROM sfa_students WHERE active=1 AND class_name IN (${reportClasses.map(()=>"?").join(",")}) AND teacher_id=? LIMIT 1`,...reportClasses,user.teacherId).first():null;
+  const teacherClass=className&&user.role==="teacher"?await academicBind(db,"SELECT 1 FROM sfa_students WHERE active=1 AND class_name IN (SELECT value FROM json_each(?)) AND teacher_id=? LIMIT 1",JSON.stringify(reportClasses),user.teacherId).first():null;
   if(user.role==="teacher"&&className&&!teacherClass)academicFail("Choose a class containing your assigned students.",403);
   if(user.role==="teacher"&&studentId){
     const assigned=await academicBind(db,"SELECT 1 FROM sfa_students WHERE id=? AND active=1 AND teacher_id=?",studentId,user.teacherId).first();
@@ -703,7 +703,7 @@ async function getTestReport(db, url, user) {
 
   const filters = ["t.test_date BETWEEN ? AND ?"];
   const values = [from, to];
-  if (className) { filters.push(`t.class_name IN (${reportClasses.map(()=>"?").join(",")})`); values.push(...reportClasses); }
+  if (className) { filters.push("t.class_name IN (SELECT value FROM json_each(?))"); values.push(JSON.stringify(reportClasses)); }
   if (studentId) { filters.push("s.id=?"); values.push(studentId); }
   if (subjectId) { filters.push("t.subject_id=?"); values.push(subjectId); }
   if(teacherId) { filters.push("s.teacher_id=?"); values.push(teacherId); }
@@ -723,7 +723,7 @@ async function getTestReport(db, url, user) {
     ORDER BY t.test_date DESC,t.class_name COLLATE NOCASE,p.name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 10001`, ...values).all();
   if (result.results.length > 10000) academicFail("This report has more than 10,000 mark rows. Narrow the date range or select a class or student.", 413);
   const students = studentClassReport?[]:className&&(owner(user)||user.role==="teacher")
-    ? (await academicBind(db,`SELECT id,name,class_name AS sectionName FROM sfa_students WHERE active=1 AND class_name IN (${reportClasses.map(()=>"?").join(",")}) ${teacherId?"AND teacher_id=?":""} ORDER BY class_name COLLATE NOCASE,name COLLATE NOCASE`,...(teacherId?[...reportClasses,teacherId]:reportClasses)).all()).results.map(row=>({...row,className}))
+    ? (await academicBind(db,`SELECT id,name,class_name AS sectionName FROM sfa_students WHERE active=1 AND class_name IN (SELECT value FROM json_each(?)) ${teacherId?"AND teacher_id=?":""} ORDER BY class_name COLLATE NOCASE,name COLLATE NOCASE`,JSON.stringify(reportClasses),...(teacherId?[teacherId]:[])).all()).results.map(row=>({...row,className}))
     : [...new Map(result.results.map(row => [row.studentId, {id:row.studentId,name:row.studentName,className:row.className}])).values()]
       .sort((a,b)=>a.className.localeCompare(b.className)||a.name.localeCompare(b.name));
   const tests = [...new Map(result.results.map(row => [row.testId, {id:row.testId,date:row.date,className:className||row.className,
@@ -736,20 +736,20 @@ async function getTestReport(db, url, user) {
         ELSE CASE json_extract(mark.value,'$[1]') WHEN 'A' THEN 3 WHEN 'L' THEN 2 WHEN 'P' THEN 1 ELSE 0 END END) AS statusCode
       FROM sfa_students s JOIN sfa_submissions sub ON sub.day BETWEEN ? AND ?
       JOIN json_each(sub.marks_json) mark ON json_extract(mark.value,'$[0]')=s.id
-      WHERE s.active=1 ${reportClasses.length?`AND s.class_name IN (${reportClasses.map(()=>"?").join(",")})`:""} ${studentId?"AND s.id=?":""} ${teacherId?"AND s.teacher_id=? AND sub.teacher_id=?":""}
-      GROUP BY s.id,sub.day HAVING statusCode>0 LIMIT 20001`,from,to,...reportClasses,...(studentId?[studentId]:[]),...(teacherId?[teacherId,teacherId]:[])).all()).results
+      WHERE s.active=1 ${reportClasses.length?"AND s.class_name IN (SELECT value FROM json_each(?))":""} ${studentId?"AND s.id=?":""} ${teacherId?"AND s.teacher_id=? AND sub.teacher_id=?":""}
+      GROUP BY s.id,sub.day HAVING statusCode>0 LIMIT 20001`,from,to,...(reportClasses.length?[JSON.stringify(reportClasses)]:[]),...(studentId?[studentId]:[]),...(teacherId?[teacherId,teacherId]:[])).all()).results
       .filter(row=>tests.some(test=>test.date===row.date))
       .map(row=>({studentId:row.studentId,date:row.date,status:Number(row.statusCode)===3?"Absent":Number(row.statusCode)===2?"Leave":"Present"}));
     if(attendance.length>20000)academicFail("This class report has too many attendance statuses. Narrow the date range.",413);
   }
   const attendanceByStudentDate=new Map(attendance.map(row=>[row.studentId+"/"+row.date,row.status]));
   if(tests.length){
-    const leaveClasses=reportClasses.length?`AND s.class_name IN (${reportClasses.map(()=>"?").join(",")})`:"";
+    const leaveClasses=reportClasses.length?"AND s.class_name IN (SELECT value FROM json_each(?))":"";
     const leaves=(await academicBind(db,`SELECT DISTINCT s.id AS studentId,l.day AS date FROM sfa_portal_student_leaves l
       JOIN sfa_students s ON s.id=l.student_id AND s.active=1
       WHERE l.day BETWEEN ? AND ? ${leaveClasses} ${studentId?"AND s.id=?":""} ${teacherId?"AND s.teacher_id=?":""}
         AND EXISTS(SELECT 1 FROM sfa_portal_tests t WHERE t.test_date=l.day AND t.class_name=s.class_name COLLATE NOCASE
-          AND EXISTS(SELECT 1 FROM sfa_portal_test_submissions submitted WHERE submitted.test_id=t.id))`,from,to,...reportClasses,...(studentId?[studentId]:[]),...(teacherId?[teacherId]:[])).all()).results;
+          AND EXISTS(SELECT 1 FROM sfa_portal_test_submissions submitted WHERE submitted.test_id=t.id))`,from,to,...(reportClasses.length?[JSON.stringify(reportClasses)]:[]),...(studentId?[studentId]:[]),...(teacherId?[teacherId]:[])).all()).results;
     for(const row of leaves)attendanceByStudentDate.set(row.studentId+"/"+row.date,"Leave");
   }
   const subjects=user.role==="student"

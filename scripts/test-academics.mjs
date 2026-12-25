@@ -140,7 +140,7 @@ assert.match(portalHtml,/activity:"reports"/ ,"owner activity has a dedicated na
 
 class BoundStatement {
   constructor(db, sql, values = []) { this.db=db; this.sql=sql; this.values=values; }
-  bind(...values) { return new BoundStatement(this.db,this.sql,values); }
+  bind(...values) { assert.ok(values.length<=100,"D1 permits at most 100 bound parameters"); return new BoundStatement(this.db,this.sql,values); }
   first() { return this.db.prepare(this.sql).get(...this.values) ?? null; }
   all() { return {results:this.db.prepare(this.sql).all(...this.values)}; }
   run() { const result=this.db.prepare(this.sql).run(...this.values); return {meta:{changes:Number(result.changes)}}; }
@@ -500,6 +500,11 @@ const sectionGroupReport=await call("tests/report?from="+sectionReportDate+"&to=
 assert.deepEqual(sectionGroupReport.data.rows.map(row=>row.studentId).sort(),["section-report-1","section-report-2"],"selecting a parent class includes all active section results");
 assert.ok(sectionGroupReport.data.students.some(row=>row.sectionName==="12th · ICS PHY")&&sectionGroupReport.data.students.some(row=>row.sectionName==="12th · ICS Stats"),"aggregated class report retains each student's enrolled section");
 assert.equal((await call("tests/report?from="+sectionReportDate+"&to="+sectionReportDate+"&className=12th%20%C2%B7%20ICS%20PHY")).data.rows.length,1,"selecting one section still filters the class report to that section");
+for(let i=0;i<105;i++)db.prepare("INSERT INTO sfa_portal_classes(class_name,parent_class_name,section_name,test_session_enabled) VALUES(?,'12th',?,1)").bind("Audit section "+i,"Audit "+i).run();
+const manySections=await call("tests/report?from="+sectionReportDate+"&to="+sectionReportDate+"&className=12th");
+assert.equal(manySections.status,200,"class reports support more than 100 sections within D1's parameter limit");
+assert.equal(manySections.data.rows.length,2,"large section filters preserve existing results");
+db.prepare("DELETE FROM sfa_portal_classes WHERE parent_class_name='12th' AND class_name LIKE 'Audit section %'").run();
 await dataCall("students","PUT",{id:"section-report-1",name:"Physics Result Student",class_name:"12th · ICS PHY",teacher_id:"t1",active:false});
 await dataCall("students","PUT",{id:"section-report-2",name:"Statistics Result Student",class_name:"12th · ICS Stats",teacher_id:"t1",active:false});
 assert.equal((await call("owner","PUT",undefined,{action:"subject",id:subject.id,name:"Statistics Plus",active:true})).status,200,"owner can rename an existing subject");
