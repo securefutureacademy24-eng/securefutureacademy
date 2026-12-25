@@ -685,6 +685,7 @@ async function ownerFeeTracker(db,method,params,body,user){
 
 async function studentFeeView(db,user){
   if(user.role!=="student")fail("Only the student's own account can view fee details.",403);
+  if(!(await portalFeatureAllowed(db,user,"fees")))fail("The owner has disabled fee access for this account.",403);
   await ensureFeeTrackerSchema(db);
   const student=await bind(db,"SELECT s.id,s.name,fs.monthly_amount_minor AS amountMinor,fs.cycle_start AS cycleStart,fs.active AS feeEnabled FROM sfa_students s LEFT JOIN sfa_portal_fee_schedules fs ON fs.student_id=s.id WHERE s.id=? AND s.active=1",user.studentId).first();
   if(!student)fail("Student record not found.",404);

@@ -739,6 +739,10 @@ assert.equal(absenceReport.data.rows[0].absent,true,"student and owner reports c
 assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s1",username:"student.one",password:"student-secret-123",active:true})).status,200,"owner can create a student sign-in");
 assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s4",username:"student.lower",password:"student-secret-123",active:true})).status,200,"owner can create student sign-ins for students outside test-session classes");
 const student={role:"student",username:"student.one",studentId:"s1"};
+assert.equal((await call("owner","PUT",undefined,{action:"individualPermissions",role:"student",userKey:"s1",permissions:[{permission:"fees",enabled:false,inherit:false}]})).status,200,"owner can disable one student's fee view");
+assert.equal((await handlePortalData(new Request("https://portal.test/portal/api/student-fees"),env,student,{})).status,403,"disabled fee access is enforced by the API");
+assert.equal((await call("access","GET",{role:"student",studentId:"s4",username:"student.lower"})).data.features.fees,true,"another student's fee access is unaffected");
+assert.equal((await call("owner","PUT",undefined,{action:"individualPermissions",role:"student",userKey:"s1",permissions:[{permission:"fees",inherit:true}]})).status,200,"owner can restore inherited fee access");
 assert.equal((await call("owner","PUT",undefined,{action:"individualPermissions",role:"student",userKey:"s1",permissions:[{permission:"student_documents",enabled:false,inherit:false},{permission:"profile",enabled:true,inherit:false}]})).status,200,"owner can atomically override several permissions for one student");
 assert.equal((await call("access","GET",student)).data.features.student_documents,false,"individual permission overrides the student group setting");
 assert.equal((await call("access","GET",student)).data.features.profile,true,"the individual profile-change override is reflected in effective access");

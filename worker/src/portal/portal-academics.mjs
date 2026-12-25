@@ -9,7 +9,7 @@ const academicFail = (message, status) => { throw new AcademicError(message, sta
 const academicBind = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const academicJson = (value, status = 200) => Response.json(value, {status, headers:{"Cache-Control":"no-store"}});
 const owner = user => user.role === "owner";
-const roleFeatures = {teacher:["attendance","attendance_insights","tests","test_results","results","learning","student_documents","profile","announcements"],helper:["attendance","tests","test_results","student_documents","announcements"],student:["results","learning","student_documents","conversation","profile","announcements","student_class_results"]};
+const roleFeatures = {teacher:["attendance","attendance_insights","tests","test_results","results","learning","student_documents","profile","announcements"],helper:["attendance","tests","test_results","student_documents","announcements"],student:["results","learning","student_documents","conversation","profile","announcements","student_class_results","fees"]};
 const validDate = value => {
   if (typeof value !== "string" || !/^20\d\d-\d\d-\d\d$/.test(value)) academicFail("Enter a valid test date.");
   const date = new Date(value + "T00:00:00Z");
