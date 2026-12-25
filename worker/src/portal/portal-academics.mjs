@@ -959,7 +959,13 @@ async function saveStudentLogin(db,body) {
   if((!existing||typeof password==="string"&&password.length>0)&&
     (typeof password!=="string"||password.length<7||password.length>160)) academicFail("Use a student password with 7–160 characters.");
   if(!existing&&!active) academicFail("Create the student login before disabling it.");
-  if(!password){await academicBind(db,"UPDATE sfa_portal_student_users SET active=?,updated_at=CURRENT_TIMESTAMP WHERE student_id=?",Number(active),studentId).run();return {saved:true};}
+  if(!password){
+    await db.batch([
+      academicBind(db,"UPDATE sfa_portal_student_users SET username=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE student_id=?",username,Number(active),studentId),
+      ...(existing&&(existing.username!==username||!active)?[academicBind(db,"DELETE FROM sfa_portal_sessions WHERE username=?",existing.username)]:[])
+    ]);
+    return {saved:true};
+  }
   const salt=Array.from(crypto.getRandomValues(new Uint8Array(24)),byte=>byte.toString(16).padStart(2,"0")).join("");
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
   const hash=Array.from(new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:new TextEncoder().encode(salt),iterations:100000},key,256)),byte=>byte.toString(16).padStart(2,"0")).join("");

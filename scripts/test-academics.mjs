@@ -1277,7 +1277,7 @@ assert.ok(logged.some(line=>line.includes("no such column: sfa_portal_tab_settin
 const bundledPortal=(await import(process.env.SFA_WORKER_BUILD_OUTPUT?pathToFileURL(process.env.SFA_WORKER_BUILD_OUTPUT).href:new URL("../worker/dist/index.mjs",import.meta.url).href)).default;
 const makeLogin=async(username,password)=>{
   const response=await bundledPortal.fetch(new Request("https://portal.test/portal/api/login",{
-    method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username,password})
+    method:"POST",headers:{origin:"https://portal.test","content-type":"application/json","CF-Connecting-IP":"test-"+username},body:JSON.stringify({username,password})
   }),env);
   assert.equal(response.status,200,"bundled Worker accepts valid credentials for "+username);
   return response.headers.get("Set-Cookie").split(";")[0];
@@ -1310,13 +1310,25 @@ assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentI
 const studentAuditCookie=await makeLogin("student.audit","student-audit-password");
 const studentAuditSession=await bundledGet("session",studentAuditCookie);
 assert.equal(studentAuditSession.data.user.studentId,"s1");
-assert.equal((await bundledGet("finance",studentAuditCookie)).status,403,"student cannot read owner fee management");
-assert.equal((await bundledGet("managed-profile?role=student&profileId=s2",studentAuditCookie)).status,403,"student cannot read another managed profile");
-assert.equal((await bundledGet("student-fees",studentAuditCookie)).status,200,"student can open their own fee view");
+assert.equal((await dataCall("helpers","PUT",{name:"Conflicting Helper",username:"student.audit",
+  password:"helper-audit-password",active:true})).status,400,"staff cannot claim a student's username");
+assert.equal((await dataCall("teachers","PUT",{id:"t1",name:"Teacher One Renamed",phone:testPhone,
+  username:"student.audit",previousUsername:"teacher.audit",active:true})).status,400,"teacher rename cannot claim a student's username");
+assert.equal((await bundledGet("session",studentAuditCookie)).data.user.studentId,"s1","the student's session remains valid");
+assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s1",username:"student.renamed",password:"",active:true})).status,200);
+assert.equal((await bundledGet("session",studentAuditCookie)).data.user,null,"renaming a student revokes old sessions");
+const renamedStudentCookie=await makeLogin("student.renamed","student-audit-password");
+assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s1",username:"student.renamed",password:"",active:false})).status,200);
+assert.equal((await bundledGet("session",renamedStudentCookie)).data.user,null,"disabling a student revokes existing sessions");
+assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s1",username:"student.audit",password:"",active:true})).status,200);
+const activeStudentCookie=await makeLogin("student.audit","student-audit-password");
+assert.equal((await bundledGet("finance",activeStudentCookie)).status,403,"student cannot read owner fee management");
+assert.equal((await bundledGet("managed-profile?role=student&profileId=s2",activeStudentCookie)).status,403,"student cannot read another managed profile");
+assert.equal((await bundledGet("student-fees",activeStudentCookie)).status,200,"student can open their own fee view");
 const logoutAudit=await bundledPortal.fetch(new Request("https://portal.test/portal/api/logout",{
-  method:"POST",headers:{origin:"https://portal.test","content-type":"application/json",cookie:studentAuditCookie},body:"{}"
+  method:"POST",headers:{origin:"https://portal.test","content-type":"application/json",cookie:activeStudentCookie},body:"{}"
 }),env);
 assert.equal(logoutAudit.status,200);
-assert.equal((await bundledGet("session",studentAuditCookie)).data.user,null,"logout revokes the old session");
+assert.equal((await bundledGet("session",activeStudentCookie)).data.user,null,"logout revokes the old session");
 db.sqlite.close();
 console.log("Academic portal checks passed: owner controls, multi-teacher grants, per-student subjects, mark edits, audit and server validation.");

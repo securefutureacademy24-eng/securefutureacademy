@@ -57,6 +57,10 @@ export async function prepareCredentialChange(db, {username, name, role, teacher
   if (!["teacher", "helper"].includes(role) || (role === "teacher" && !teacherId)) {
     throw credentialError("Invalid staff role.");
   }
+
+  await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_student_users (username TEXT PRIMARY KEY, student_id TEXT NOT NULL UNIQUE REFERENCES sfa_students(id) ON DELETE CASCADE, salt TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  const studentAccount=await db.prepare("SELECT username FROM sfa_portal_student_users WHERE username=?").bind(username).first();
+  if(studentAccount)throw credentialError("That username is already assigned to a student.");
   const requested = await db.prepare("SELECT username, role, teacher_id FROM sfa_portal_users WHERE username = ?")
     .bind(username).first();
   if (requested && (requested.role !== role || (requested.teacher_id ?? null) !== teacherId)) {
