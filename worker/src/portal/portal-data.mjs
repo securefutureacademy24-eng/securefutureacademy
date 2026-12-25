@@ -412,7 +412,10 @@ async function ownProfile(db,user,method,body){
   const profile=await profileValues(db,user.role,id);
   const settings=await profileFieldSettings(db,user.role);
   const missing=profileMissing(user.role,profile.className,profile.values,settings);
-  if(!missing.length&&!(await portalFeatureAllowed(db,user,"profile")))fail("The owner has disabled profile access for your account.",403);
+  if(!missing.length&&!(await portalFeatureAllowed(db,user,"profile"))){
+    if(method==="GET")return {complete:true,missing:[],available:false,fields:[],values:{},recent:[],pending:null};
+    fail("The owner has disabled profile editing for your account.",403);
+  }
   if(method==="GET"){
     const [pending,recent]=await Promise.all([
       bind(db,"SELECT id,changes_json AS changesJson,submitted_at AS submittedAt FROM sfa_portal_profile_requests WHERE role=? AND profile_id=? AND status='pending'",user.role,id).first(),

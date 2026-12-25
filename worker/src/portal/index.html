@@ -818,7 +818,7 @@
       if(["teacher","student"].includes(state.user.role)){
         const [,profile]=await Promise.all([refreshAccess(),request("/profile")]);
         state.profileComplete=Boolean(profile.complete);state.profileMissing=profile.missing||[];
-        if(state.user.role==="teacher"&&state.profileComplete)await refreshRoster();
+        if(state.user.role==="teacher"&&state.profileComplete&&(state.access.attendance||state.access.students||state.access.student_documents))await refreshRoster();
       }else{
         await Promise.all([refreshAccess(),state.user.role!=="student"?refreshRoster():Promise.resolve()]);
       }
@@ -2668,7 +2668,7 @@
         form.addEventListener("submit",async event=>{
           event.preventDefault();const values=Object.fromEntries(visibleFields.map(item=>[item.fieldKey,String(new FormData(form).get(item.fieldKey)||"")]));
           const submit=form.querySelector("button[type=submit]");submit.disabled=true;
-          try{const result=await request("/profile","PUT",{values});if(result.completed){state.profileComplete=true;state.profileMissing=[];showNote(status,"Your required profile is complete. Opening your dashboard…","success");await refreshRoster();setTimeout(()=>navigate(state.user.role==="student"?"results":"attendance"),500);}else{showNote(status,"Your profile changes are waiting for owner review.","success");await renderProfile();}}
+          try{const result=await request("/profile","PUT",{values});if(result.completed){state.profileComplete=true;state.profileMissing=[];showNote(status,"Your required profile is complete. Opening your dashboard…","success");if(state.user.role==="teacher")await loadUserContext();setTimeout(()=>navigate(state.user.role==="student"?"results":"attendance"),500);}else{showNote(status,"Your profile changes are waiting for owner review.","success");await renderProfile();}}
           catch(error){showNote(status,error.message,"error");submit.disabled=false;}
         });
         const pending=profile.pending?make("div",{class:"card stack"},make("h2",{},"Request pending"),make("p",{},"Submitted "+displayTimestamp(profile.pending.submittedAt)),
