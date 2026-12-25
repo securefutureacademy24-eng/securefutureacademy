@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { changeOwnerPassword, handlePortalAuth } from "../worker/src/portal/portal-auth.mjs";
 import { handlePortalAcademics } from "../worker/src/portal/portal-academics.mjs";
 import { handlePortalData } from "../worker/src/portal/portal-data.mjs";
@@ -1271,5 +1272,51 @@ assert.equal(failedSchemaResponse.status,500,"schema errors keep a generic serve
 assert.equal((await failedSchemaResponse.json()).error,"The portal could not complete this request. Check the database setup and try again.","schema details are not sent to the browser");
 assert.ok(logged.some(line=>line.includes("no such column: sfa_portal_tab_settings.enabled")),"server logs include the sanitized D1 failure detail");
 
+// Exercise the actual bundled Worker, including cookies and the full request
+// dispatcher, using only this in-memory database.
+const bundledPortal=(await import(process.env.SFA_WORKER_BUILD_OUTPUT?pathToFileURL(process.env.SFA_WORKER_BUILD_OUTPUT).href:new URL("../worker/dist/index.mjs",import.meta.url).href)).default;
+const makeLogin=async(username,password)=>{
+  const response=await bundledPortal.fetch(new Request("https://portal.test/portal/api/login",{
+    method:"POST",headers:{origin:"https://portal.test","content-type":"application/json"},body:JSON.stringify({username,password})
+  }),env);
+  assert.equal(response.status,200,"bundled Worker accepts valid credentials for "+username);
+  return response.headers.get("Set-Cookie").split(";")[0];
+};
+const bundledGet=async(path,cookie)=>{
+  const response=await bundledPortal.fetch(new Request("https://portal.test/portal/api/"+path,{headers:{cookie}}),env);
+  return {status:response.status,data:await response.json()};
+};
+assert.equal((await dataCall("teachers","PUT",{id:"t1",name:"Teacher One Renamed",phone:testPhone,
+  username:"teacher.audit",password:"teacher-audit-password",active:true})).status,200);
+const teacherAuditCookie=await makeLogin("teacher.audit","teacher-audit-password");
+const teacherAuditSession=await bundledGet("session",teacherAuditCookie);
+assert.equal(teacherAuditSession.data.user.role,"teacher");
+assert.equal(teacherAuditSession.data.user.teacherId,"t1");
+assert.equal((await bundledGet("owner",teacherAuditCookie)).status,403,"teacher cannot open owner controls through the bundled Worker");
+assert.equal((await bundledGet("access",teacherAuditCookie)).status,200,"teacher can load permissions after signing in");
+assert.equal((await bundledGet("roster",teacherAuditCookie)).status,200,"teacher can load the assigned roster");
+assert.equal((await bundledGet("finance",teacherAuditCookie)).status,403,"teacher cannot open owner finance");
+assert.equal((await dataCall("helpers","PUT",{name:"Audit Helper",username:"helper.audit",
+  password:"helper-audit-password",active:true})).status,200);
+const helperAuditCookie=await makeLogin("helper.audit","helper-audit-password");
+assert.equal((await bundledGet("session",helperAuditCookie)).data.user.role,"helper");
+assert.equal((await bundledGet("access",helperAuditCookie)).status,200,"helper can load permissions after signing in");
+assert.equal((await bundledGet("owner",helperAuditCookie)).status,403,"helper cannot open owner controls");
+const crossOriginWrite=await bundledPortal.fetch(new Request("https://portal.test/portal/api/owner",{
+  method:"PUT",headers:{origin:"https://other.test","content-type":"application/json",cookie:ownerCookie},body:"{}"
+}),env);
+assert.equal(crossOriginWrite.status,403,"cross-origin mutations are rejected by the bundled Worker");
+assert.equal((await call("owner","PUT",undefined,{action:"studentLogin",studentId:"s1",username:"student.audit",password:"student-audit-password",active:true})).status,200);
+const studentAuditCookie=await makeLogin("student.audit","student-audit-password");
+const studentAuditSession=await bundledGet("session",studentAuditCookie);
+assert.equal(studentAuditSession.data.user.studentId,"s1");
+assert.equal((await bundledGet("finance",studentAuditCookie)).status,403,"student cannot read owner fee management");
+assert.equal((await bundledGet("managed-profile?role=student&profileId=s2",studentAuditCookie)).status,403,"student cannot read another managed profile");
+assert.equal((await bundledGet("student-fees",studentAuditCookie)).status,200,"student can open their own fee view");
+const logoutAudit=await bundledPortal.fetch(new Request("https://portal.test/portal/api/logout",{
+  method:"POST",headers:{origin:"https://portal.test","content-type":"application/json",cookie:studentAuditCookie},body:"{}"
+}),env);
+assert.equal(logoutAudit.status,200);
+assert.equal((await bundledGet("session",studentAuditCookie)).data.user,null,"logout revokes the old session");
 db.sqlite.close();
 console.log("Academic portal checks passed: owner controls, multi-teacher grants, per-student subjects, mark edits, audit and server validation.");
