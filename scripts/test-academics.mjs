@@ -585,7 +585,11 @@ const teacherRequest=profileQueue.data.requests.find(item=>item.role==="teacher"
 assert.equal((await profileCall("profiles","PUT",{role:"owner",username:"owner"},{action:"review",requestId:teacherRequest.id,decision:"reject",note:"Use academy contact"})).status,200,"owner can reject a profile request");
 assert.equal(db.sqlite.prepare("SELECT phone FROM sfa_teachers WHERE id='t1'").get().phone,testPhone,"rejected profile requests leave official records unchanged");
 assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"profile",enabled:false})).status,200,"owner can disable student profile completion");
-assert.equal((await profileCall("profile","GET",{role:"student",username:"student.one",studentId:"s1"})).status,403,"disabled profile access is also blocked by the server");
+const disabledProfile=await profileCall("profile","GET",{role:"student",username:"student.one",studentId:"s1"});
+assert.equal(disabledProfile.status,200,"login can check profile completion when editing is disabled");
+assert.equal(disabledProfile.data.complete,true);
+assert.deepEqual(disabledProfile.data.fields,[],"disabled profile fields are not exposed");
+assert.equal((await profileCall("profile","PUT",{role:"student",username:"student.one",studentId:"s1"},{values:{fatherName:"Changed"}})).status,403,"disabled profile editing remains blocked by the server");
 assert.equal((await call("owner","PUT",undefined,{action:"tab",role:"student",tabId:"profile",enabled:true})).status,200,"owner can restore student profile completion");
 await call("owner","PUT",undefined,{action:"testPermission",teacherId:"t1",enabled:false});
 assert.equal((await call("tests?date="+date+"&className=9th&subjectId="+subject.id,"GET",teacher)).status,403,"revoking one teacher does not grant access to another");
@@ -720,7 +724,8 @@ assert.equal((await call("access","GET",{role:"student",username:"student.lower"
 assert.equal((await call("owner","PUT",undefined,{action:"individualPermissions",role:"student",userKey:"s1",permissions:[{permission:"student_documents",enabled:true,inherit:true},{permission:"profile",enabled:true,inherit:true}]})).status,200,"owner can return individual permissions to the role-group settings");
 assert.equal((await call("owner","PUT",undefined,{action:"individualPermissions",role:"student",userKey:"s1",permissions:[{permission:"profile",enabled:true,inherit:false},{permission:"profile",enabled:false,inherit:false}]})).status,400,"bulk permission edits reject duplicate or conflicting permission rows");
 assert.equal((await call("owner","PUT",undefined,{action:"individualPermission",role:"student",userKey:"s1",permission:"profile",enabled:false,inherit:false})).status,200,"owner can disable profile-change requests for one student");
-assert.equal((await profileCall("profile","GET",student)).status,403,"a student without profile-change access cannot submit a change request");
+assert.deepEqual((await profileCall("profile","GET",student)).data.fields,[],"a student without profile-change access sees no editable fields");
+assert.equal((await profileCall("profile","PUT",student,{values:{fatherName:"Changed"}})).status,403,"a student without profile-change access cannot submit a change request");
 assert.equal((await call("owner","PUT",undefined,{action:"individualPermission",role:"student",userKey:"s1",permission:"profile",inherit:true})).status,200,"owner can restore profile-change access from the student group default");
 assert.equal((await profileCall("profile","GET",student)).data.complete,true,"student admission details must be complete before using dashboard features");
 assert.equal((await profileCall("profile","PUT",{role:"student",username:"other.student",studentId:"s4"},{values:{dateOfBirth:"2013-02-14",fatherName:"Parent Four",currentSchool:"Town School",homeAddress:"Sialkot"}})).data.completed,true,"other class students complete their admission profile before portal features");
@@ -995,8 +1000,16 @@ assert.equal(secondTeacherAbsence.status,200,"owner can record a second teacher'
 assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"reset",teacherId:"t2",resetDay:teacherTwoResetDay})).status,200,"another teacher can have a different monthly reset day");
 assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"reset",teacherId:"t2",resetDay:32})).status,400,"monthly reset day is limited to 1 through 31");
 assert.equal((await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"reset",resetDay:3})).status,400,"monthly reset setting must identify its teacher");
-const previousCycleAbsence=await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"save",teacherId:"t1",kind:"absence",day:shiftDay(pakistanToday,-15)});
-const olderCycleLate=await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"save",teacherId:"t1",kind:"late",day:shiftDay(pakistanToday,-45),time:"08:20"});
+const cycleStartBeforeToday=(resetDay,monthsBack)=>{
+  const [year,month,day]=pakistanToday.split("-").map(Number);
+  let date=new Date(Date.UTC(year,month-1,1));
+  if(day<Math.min(resetDay,new Date(Date.UTC(year,month,0)).getUTCDate()))date.setUTCMonth(date.getUTCMonth()-1);
+  date.setUTCMonth(date.getUTCMonth()-monthsBack);
+  const last=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate();
+  date.setUTCDate(Math.min(resetDay,last));return date.toISOString().slice(0,10);
+};
+const previousCycleAbsence=await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"save",teacherId:"t1",kind:"absence",day:cycleStartBeforeToday(teacherOneResetDay,1)});
+const olderCycleLate=await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"save",teacherId:"t1",kind:"late",day:cycleStartBeforeToday(teacherOneResetDay,2),time:"08:20"});
 assert.equal(previousCycleAbsence.status,200);assert.equal(olderCycleLate.status,200);
 const afterStaffReset=await profileCall("teacher-attendance?teacherId=t1","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"});
 assert.equal(afterStaffReset.data.counts.t1.absence,1,"current absence count includes records since the recurring reset day");assert.equal(afterStaffReset.data.counts.t1.late,1,"current late-arrival count shares the teacher's monthly reset day");

@@ -99,6 +99,6 @@ assert.match(html,/action:"missing-attendance",date:missingDate\.value/,"missed 
 assert.match(html,/latest 30 days/,"attendance reports explain the default 30-day window");
 assert.match(html,/button\("Download PNG"/,"attendance and test reports can be downloaded as PNG images");
 assert.match(html,/\.report-preview-list,\.attendance-report-preview\{display:none!important\}/,"mobile report views hide previews and keep download controls visible");
-assert.match(html,/submittedPanel=isOwner\(\)\?make\("section"/,"only the owner gets the submitted-marks area inside test entry");
+assert.doesNotMatch(html,/submittedPanel=isOwner\(\)\?make\("section"/,"the redundant submitted-marks tab is removed from test entry");
 assert.match(html,/row\.status==="blank"\?"Not entered"/,"blank submitted test entries remain distinct from missed or poor scores");
 console.log("Report checks passed: submitted-only tests, class/teacher-scoped student filters, date-grouped output, no attendance column, missed absent/leave tests, 30-day attendance reports, anonymous summaries, watermark layering, branding and PDF output.");
