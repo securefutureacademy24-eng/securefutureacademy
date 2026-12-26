@@ -505,6 +505,8 @@ for(let i=0;i<105;i++)db.prepare("INSERT INTO sfa_portal_classes(class_name,pare
 const manySections=await call("tests/report?from="+sectionReportDate+"&to="+sectionReportDate+"&className=12th");
 assert.equal(manySections.status,200,"class reports support more than 100 sections within D1's parameter limit");
 assert.equal(manySections.data.rows.length,2,"large section filters preserve existing results");
+const manySectionReview=await call("tests/review?date="+sectionReportDate);
+assert.equal(manySectionReview.status,200,"unfiltered test review supports more than 100 active sections within D1's parameter limit");
 db.prepare("DELETE FROM sfa_portal_classes WHERE parent_class_name='12th' AND class_name LIKE 'Audit section %'").run();
 await dataCall("students","PUT",{id:"section-report-1",name:"Physics Result Student",class_name:"12th · ICS PHY",teacher_id:"t1",active:false});
 await dataCall("students","PUT",{id:"section-report-2",name:"Statistics Result Student",class_name:"12th · ICS Stats",teacher_id:"t1",active:false});

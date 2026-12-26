@@ -477,7 +477,6 @@ async function getOwnerTestReview(db,url,user){
   const subjects=(await academicBind(db,"SELECT id,name FROM sfa_portal_subjects WHERE active=1 ORDER BY name COLLATE NOCASE").all()).results;
   let availableLists=[];
   if(scopeNames.length){
-    const placeholders=scopeNames.map(()=>"?").join(",");
     const rosterRows=await academicBind(db,`SELECT s.class_name AS className,ss.subject_id AS subjectId,p.name AS subjectName,
       COUNT(DISTINCT s.id) AS studentCount,json_group_array(json_object('id',s.id,'name',s.name)) AS studentsJson,
       t.id AS testId,CASE WHEN t.id IS NULL THEN 0 ELSE 1 END AS hasSavedTest,
@@ -488,9 +487,9 @@ async function getOwnerTestReview(db,url,user){
       LEFT JOIN sfa_portal_tests t ON t.test_date=? AND t.class_name=s.class_name COLLATE NOCASE AND t.subject_id=ss.subject_id
       LEFT JOIN sfa_portal_test_submissions latest ON latest.id=(SELECT newest.id FROM sfa_portal_test_submissions newest
         WHERE newest.test_id=t.id ORDER BY newest.submitted_at DESC LIMIT 1)
-      WHERE s.active=1 AND s.class_name IN (${placeholders})${user.role==="teacher"?" AND s.teacher_id=?":""}
+      WHERE s.active=1 AND s.class_name IN (SELECT value FROM json_each(?))${user.role==="teacher"?" AND s.teacher_id=?":""}
       GROUP BY s.class_name,ss.subject_id,p.name,t.id,latest.submitted_name,t.created_by,latest.submitted_teacher_id
-      ORDER BY s.class_name COLLATE NOCASE,p.name COLLATE NOCASE`,teacherId,date,...scopeNames,...(user.role==="teacher"?[user.teacherId]:[])).all();
+      ORDER BY s.class_name COLLATE NOCASE,p.name COLLATE NOCASE`,teacherId,date,JSON.stringify(scopeNames),...(user.role==="teacher"?[user.teacherId]:[])).all();
     availableLists=rosterRows.results.map(row=>{let students=[];try{students=JSON.parse(row.studentsJson)||[];}catch{}
       return {...row,studentCount:Number(row.studentCount||0),hasSavedTest:Boolean(row.hasSavedTest),selectedTeacherHasList:Boolean(row.selectedTeacherHasList),students};});
   }
