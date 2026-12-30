@@ -100,6 +100,13 @@ CREATE TABLE IF NOT EXISTS sfa_portal_test_blanks (
   student_id TEXT NOT NULL REFERENCES sfa_students(id), updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(test_id,student_id)
 );
+CREATE TABLE IF NOT EXISTS sfa_portal_test_deletions (
+  test_id TEXT NOT NULL REFERENCES sfa_portal_tests(id) ON DELETE CASCADE, student_id TEXT NOT NULL,
+  PRIMARY KEY(test_id,student_id)
+);
+CREATE TABLE IF NOT EXISTS sfa_portal_test_deletion_audit (
+  id TEXT PRIMARY KEY, deleted_by TEXT NOT NULL, deleted_at TEXT NOT NULL, scope_json TEXT NOT NULL, snapshot_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sfa_portal_test_status_audit (
   id INTEGER PRIMARY KEY,test_id TEXT NOT NULL,test_date TEXT NOT NULL,class_name TEXT NOT NULL,subject_name TEXT NOT NULL,
   student_id TEXT NOT NULL,student_name TEXT NOT NULL,changed_by TEXT NOT NULL,previous_status TEXT,new_status TEXT NOT NULL,
@@ -409,6 +416,9 @@ async function getTests(db, url, user) {
       for(const row of prior.results)priorByStudent.set(row.student_id,row);
       const blankRows=await academicBind(db,"SELECT student_id FROM sfa_portal_test_blanks WHERE test_id=?",test.id).all();
       for(const row of blankRows.results)explicitBlanks.add(row.student_id);
+      const removed=(await academicBind(db,"SELECT student_id FROM sfa_portal_test_deletions WHERE test_id=?",test.id).all()).results;
+      const removedIds=new Set(removed.map(row=>row.student_id));
+      students=students.filter(student=>!removedIds.has(student.id));
     }
     for(const student of students){
       const row=priorByStudent.get(student.id);
@@ -499,7 +509,7 @@ async function getOwnerTestReview(db,url,user){
     const rows=await academicBind(db,`SELECT sub.id,sub.test_id AS testId,sub.submitted_name AS submittedBy,
       sub.submitted_at AS submittedAt,sub.entries_json AS entriesJson,sub.source,
       t.test_date AS date,t.class_name AS className,t.subject_id AS subjectId,p.name AS subjectName,
-      t.total_marks AS totalMarks
+      t.total_marks AS totalMarks,(SELECT json_group_array(d.student_id) FROM sfa_portal_test_deletions d WHERE d.test_id=t.id) AS removedJson
       FROM sfa_portal_test_submissions sub JOIN sfa_portal_tests t ON t.id=sub.test_id
       JOIN sfa_portal_subjects p ON p.id=t.subject_id
       WHERE sub.submitted_teacher_id=? AND t.test_date=?${classFilter}
@@ -509,6 +519,9 @@ async function getOwnerTestReview(db,url,user){
     for(const row of rows.results){
       if(latest.has(row.testId))continue;
       let entries=[];try{entries=JSON.parse(row.entriesJson)||[];}catch{}
+      let removed=[];try{removed=JSON.parse(row.removedJson)||[];}catch{}
+      const removedIds=new Set(removed);
+      entries=entries.filter(entry=>!removedIds.has(String(entry.studentId)));
       if(assignedStudentIds)entries=entries.filter(entry=>assignedStudentIds.has(String(entry.studentId)));
       latest.set(row.testId,{id:row.id,testId:row.testId,date:row.date,className:row.className,subjectId:row.subjectId,
         subjectName:row.subjectName,totalMarks:Number(row.totalMarks),submittedBy:row.submittedBy,submittedAt:row.submittedAt,
@@ -537,7 +550,7 @@ async function getOwnerTestReview(db,url,user){
     LEFT JOIN sfa_portal_users entry_user ON entry_user.username=COALESCE(a.marked_by,m.updated_by)
     LEFT JOIN sfa_portal_test_submissions latest ON latest.id=(SELECT newest.id FROM sfa_portal_test_submissions newest
       WHERE newest.test_id=t.id ORDER BY newest.submitted_at DESC LIMIT 1)
-    WHERE t.test_date=?${classFilter}
+    WHERE t.test_date=? AND NOT EXISTS(SELECT 1 FROM sfa_portal_test_deletions d WHERE d.test_id=t.id AND d.student_id=s.id)${classFilter}
     ORDER BY t.class_name COLLATE NOCASE,p.name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 5001`,...params).all();
   if(rows.results.length>5000)academicFail("More than 5,000 student-subject rows match. Select one or more classes.",413);
   return {mode:"class",date,classes:eligible,subjects,availableLists,records:rows.results.map(row=>({...row,totalMarks:Number(row.totalMarks),
@@ -718,7 +731,7 @@ async function getTestReport(db, url, user) {
     LEFT JOIN sfa_portal_test_marks m ON m.test_id=t.id AND m.student_id=s.id
     LEFT JOIN sfa_portal_test_absences absent ON absent.test_id=t.id AND absent.student_id=s.id
     LEFT JOIN sfa_portal_test_blanks blank ON blank.test_id=t.id AND blank.student_id=s.id
-    WHERE ${filters.join(" AND ")}
+    WHERE NOT EXISTS(SELECT 1 FROM sfa_portal_test_deletions d WHERE d.test_id=t.id AND d.student_id=s.id) AND ${filters.join(" AND ")}
     ORDER BY t.test_date DESC,t.class_name COLLATE NOCASE,p.name COLLATE NOCASE,s.name COLLATE NOCASE LIMIT 10001`, ...values).all();
   if (result.results.length > 10000) academicFail("This report has more than 10,000 mark rows. Narrow the date range or select a class or student.", 413);
   const students = studentClassReport?[]:className&&(owner(user)||user.role==="teacher")
@@ -799,6 +812,57 @@ async function getTestReport(db, url, user) {
     classReportSummaries,classAttendanceSummary,subjects,passPercent,showEditors:false,classSummary};
 }
 
+async function deleteTestRecords(db,user,body){
+  if(!owner(user))academicFail("Only the owner can delete test records.",403);
+  if(!body||!["student","class"].includes(body.scope)||!["all","date","range"].includes(body.period))academicFail("Choose a valid deletion scope and period.");
+  let from="2000-01-01",to="2099-12-31";
+  if(body.period==="date"){from=validDate(body.from);to=from;}
+  if(body.period==="range"){from=validDate(body.from);to=validDate(body.to);if(from>to)academicFail("The end date must follow the start date.");}
+  const studentId=body.scope==="student"?String(body.studentId||""):"";
+  const className=body.scope==="class"?String(body.className||""):"";
+  if(studentId&&!(await academicBind(db,"SELECT id FROM sfa_students WHERE id=?",studentId).first()))academicFail("Student not found.",404);
+  if(body.scope==="student"&&!studentId)academicFail("Choose a student.");
+  if(body.scope==="class"&&(!className||!(await getPortalClasses(db,true)).some(item=>item.className===className)))academicFail("Choose an exact class or section.");
+  const subjectId=String(body.subjectId||"");
+  if(subjectId&&!(await academicBind(db,"SELECT id FROM sfa_portal_subjects WHERE id=?",subjectId).first()))academicFail("Choose an existing subject.");
+  const scope={scope:body.scope,studentId,className,subjectId,period:body.period,from,to};
+  const tests=(await academicBind(db,`SELECT t.*,p.name AS subject_name FROM sfa_portal_tests t
+    JOIN sfa_portal_subjects p ON p.id=t.subject_id WHERE t.test_date BETWEEN ? AND ?
+    ${className?"AND t.class_name=? COLLATE NOCASE":""} ${subjectId?"AND t.subject_id=?":""}
+    ${studentId?"AND (EXISTS(SELECT 1 FROM sfa_portal_test_marks m WHERE m.test_id=t.id AND m.student_id=?) OR EXISTS(SELECT 1 FROM sfa_portal_test_blanks b WHERE b.test_id=t.id AND b.student_id=?))":""}
+    ORDER BY t.test_date,t.id LIMIT 1001`,from,to,...(className?[className]:[]),...(subjectId?[subjectId]:[]),...(studentId?[studentId,studentId]:[])).all()).results;
+  if(tests.length>1000)academicFail("Too many test lists. Narrow the date range or subject.",413);
+  const ids=JSON.stringify(tests.map(test=>test.id)),related={};
+  for(const table of ["marks","absences","blanks","deletions",...(!studentId?["submissions","correction_requests"]:[])]){
+    const rows=(await academicBind(db,`SELECT * FROM sfa_portal_test_${table} WHERE test_id IN (SELECT value FROM json_each(?))
+      ${studentId?"AND student_id=?":""} ORDER BY test_id,${["submissions","correction_requests"].includes(table)?"id":"student_id"}`,ids,...(studentId?[studentId]:[])).all()).results;
+    related[table]=new Map();
+    for(const row of rows){if(!related[table].has(row.test_id))related[table].set(row.test_id,[]);related[table].get(row.test_id).push(row);}
+  }
+  const snapshots=tests.map(test=>({test,tables:Object.fromEntries(Object.entries(related).map(([key,groups])=>[key,groups.get(test.id)||[]]))}))
+    .filter(item=>!studentId||!item.tables.deletions.length);
+  const snapshot=JSON.stringify(snapshots);
+  if(snapshot.length>1500000)academicFail("This selection is too large. Narrow the date range.",413);
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(scope)+snapshot))),byte=>byte.toString(16).padStart(2,"0")).join("");
+  const summary={lists:snapshots.length,marks:snapshots.reduce((n,s)=>n+s.tables.marks.length,0),absences:snapshots.reduce((n,s)=>n+s.tables.absences.length,0),blanks:snapshots.reduce((n,s)=>n+s.tables.blanks.length,0)};
+  if(body.confirm!==true)return {preview:true,scope,summary,token:digest};
+  if(!snapshots.length)academicFail("No matching records to delete.");
+  if(body.token!==digest)academicFail("Records changed since the preview. Review the selection again.",409);
+  const now=new Date().toISOString(),statements=[academicBind(db,"INSERT INTO sfa_portal_test_deletion_audit(id,deleted_by,deleted_at,scope_json,snapshot_json) VALUES(?,?,?,?,?)","delete-"+crypto.randomUUID(),user.username||"owner",now,JSON.stringify(scope),snapshot)];
+  const selected=JSON.stringify(snapshots.map(item=>item.test.id));
+  if(studentId){
+    statements.push(academicBind(db,"INSERT OR IGNORE INTO sfa_portal_test_deletions(test_id,student_id) SELECT value,? FROM json_each(?)",studentId,selected));
+    for(const table of ["marks","absences","blanks"])statements.push(academicBind(db,`DELETE FROM sfa_portal_test_${table} WHERE test_id IN (SELECT value FROM json_each(?)) AND student_id=?`,selected,studentId));
+    statements.push(academicBind(db,"UPDATE sfa_portal_test_correction_requests SET status='stale',reviewed_by=?,reviewed_at=?,review_note='A result was deleted by the owner.' WHERE test_id IN (SELECT value FROM json_each(?)) AND status='pending'",user.username||"owner",now,selected));
+  }else{
+    for(const table of ["marks","absences","blanks","deletions","submissions","correction_requests"])
+      statements.push(academicBind(db,`DELETE FROM sfa_portal_test_${table} WHERE test_id IN (SELECT value FROM json_each(?))`,selected));
+    statements.push(academicBind(db,"DELETE FROM sfa_portal_tests WHERE id IN (SELECT value FROM json_each(?))",selected));
+  }
+  await db.batch(statements);
+  return {deleted:true,summary};
+}
+
 async function saveTest(db,user,body) {
   if (!(await permitted(db,user))) academicFail("The owner has not granted test-mark access to this teacher.",403);
   const testDate=validDate(body.date);
@@ -810,11 +874,16 @@ async function saveTest(db,user,body) {
   if(!subject) academicFail("Choose an active subject.");
   const total=Number(body.totalMarks);
   if(!Number.isFinite(total)||total<=0||total>100000) academicFail("Total marks must be greater than zero and no more than 100,000.");
-  const students=await testRoster(db,className,subject.id);
+  let students=await testRoster(db,className,subject.id);
   if(!students.length) academicFail("No active students in this class are enrolled in this subject.");
   if(!Array.isArray(body.marks)||body.marks.length>students.length) academicFail("The marks list is invalid. Reload and try again.");
   const previousTest=await academicBind(db,"SELECT id,created_by,total_marks,completed_at FROM sfa_portal_tests WHERE test_date=? AND class_name=? COLLATE NOCASE AND subject_id=?",testDate,className,subject.id).first();
   const testId=previousTest?.id||"test-"+crypto.randomUUID();
+  if(previousTest){
+    const removed=(await academicBind(db,"SELECT student_id FROM sfa_portal_test_deletions WHERE test_id=?",testId).all()).results;
+    const removedIds=new Set(removed.map(row=>row.student_id));
+    students=students.filter(student=>!removedIds.has(student.id));
+  }
   const oldRows=previousTest?await academicBind(db,`SELECT m.student_id,m.obtained,m.updated_by,m.updated_at,CASE WHEN a.student_id IS NULL THEN 0 ELSE 1 END AS absent,a.marked_by,a.updated_at AS absence_updated_at
     FROM sfa_portal_test_marks m LEFT JOIN sfa_portal_test_absences a ON a.test_id=m.test_id AND a.student_id=m.student_id WHERE m.test_id=?`,testId).all():{results:[]};
   const oldBlankRows=previousTest?await academicBind(db,"SELECT student_id FROM sfa_portal_test_blanks WHERE test_id=?",testId).all():{results:[]};
@@ -901,6 +970,7 @@ async function saveTest(db,user,body) {
   for(const student of students){
     if(lockedExisting.has(student.id))continue;
     const entry=finalMap.get(student.id);
+    if(entry&&map.has(student.id))statements.push(academicBind(db,"DELETE FROM sfa_portal_test_deletions WHERE test_id=? AND student_id=?",testId,student.id));
     if(!entry){
       const previous=oldMap.get(student.id);
       statements.push(academicBind(db,"INSERT INTO sfa_portal_test_blanks(test_id,student_id,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(test_id,student_id) DO NOTHING",testId,student.id,actor,now));
@@ -1224,7 +1294,7 @@ async function ownerSettings(db, method, body, user) {
 
 export async function handlePortalAcademics(request,env,user,body){
   const url=new URL(request.url);
-  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/tests/review"&&url.pathname!=="/portal/api/tests/requests"&&url.pathname!=="/portal/api/owner"&&url.pathname!=="/portal/api/tests/report"&&url.pathname!=="/portal/api/access") return null;
+  if(url.pathname!=="/portal/api/tests"&&url.pathname!=="/portal/api/tests/review"&&url.pathname!=="/portal/api/tests/requests"&&url.pathname!=="/portal/api/tests/delete"&&url.pathname!=="/portal/api/owner"&&url.pathname!=="/portal/api/tests/report"&&url.pathname!=="/portal/api/access") return null;
   try{
     await ensureSchema(env.DB);
     if(url.pathname==="/portal/api/access"){
@@ -1233,6 +1303,9 @@ export async function handlePortalAcademics(request,env,user,body){
         ["teacher_today_attendance_edit",true],["teacher_previous_attendance",false],["teacher_previous_tests",true],["teacher_edit_test_marks",true],["student_class_results",false]
       ].map(async([key,fallback])=>[key,key==="student_class_results"?await portalFeatureAllowed(env.DB,user,key):user.role==="teacher"?await teacherRuleEnabled(env.DB,user.teacherId,key,await policyEnabled(env.DB,key,fallback)):await policyEnabled(env.DB,key,fallback)])));
       return academicJson({features:owner(user)?{}:await roleAccess(env.DB,user),owner:owner(user),policies});
+    }else if(url.pathname==="/portal/api/tests/delete"){
+      if(request.method!=="PUT")return academicJson({error:"Method unavailable."},405);
+      return academicJson(await deleteTestRecords(env.DB,user,body));
     }else if(url.pathname==="/portal/api/tests/review"){
       if(request.method!=="GET")return academicJson({error:"Method unavailable."},405);
       return academicJson(await getOwnerTestReview(env.DB,url,user));

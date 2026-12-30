@@ -232,6 +232,7 @@
     dialog{background:white;color:var(--ink);border:1px solid var(--line);border-radius:13px;padding:1.2rem;width:min(calc(100% - 2rem),34rem);max-height:calc(100dvh - 2rem);overflow:auto;box-shadow:0 15px 65px #092a3560}
     dialog::backdrop{background:#1027299c}
     .fields{display:grid;gap:.74rem;grid-template-columns:repeat(2,minmax(0,1fr))}
+    [hidden]{display:none!important}
     .test-edit-dialog{width:min(calc(100% - 1rem),54rem)}.test-edit-modal-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.test-edit-modal-heading h2{margin:0}.test-edit-close{width:2.45rem;height:2.45rem;min-width:2.45rem;padding:0;font-size:1.55rem;line-height:1}.test-edit-roster{display:grid;gap:.5rem;max-height:min(58dvh,38rem);overflow:auto;padding:.1rem}.test-edit-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,.34fr) auto;align-items:center;gap:.65rem;padding:.65rem .75rem;border:1px solid var(--line);border-radius:10px;background:linear-gradient(145deg,#fff,#f7fafc)}.test-edit-row .field{margin:0}.test-edit-row .field-label{font-size:.78rem}.test-edit-row .check{margin:0;white-space:nowrap}
     .wide{grid-column:1 / -1}
     .spacer{height:.25rem}
@@ -1709,7 +1710,52 @@
       const exportActions=make("div",{class:"actions end"},csvButton,pdfButton);
       let model={mode:"class",records:[],lists:[],availableLists:[],subjects:[]},page=1,loadId=0,exportRows=[],printSections=[];
       const reviewDescription=teacherView?"Review your submitted test lists, including absent and blank entries.":helperView?"Review submitted test lists across the academy or filter by teacher and class.":"Review each teacher’s submitted list or see the current class results across all subjects.";
-      main.replaceChildren(header("Test marks review",reviewDescription),status,form,results);
+      const deleteButton=ownerView?button("Delete test records","danger",()=>openDeleteRecords()):null;
+      main.replaceChildren(header("Test marks review",reviewDescription,deleteButton),status,form,results);
+      function openDeleteRecords(){
+        const dialog=make("dialog",{class:"test-edit-dialog","aria-labelledby":"delete-test-title"});
+        const scope=dropdown("scope",[["student","Individual student"],["class","Whole class / section"]],"student");
+        const student=dropdown("studentId",[["","Choose student"],...state.roster.students.map(s=>[s.id,s.name+" · "+s.class_name])]);
+        const classChoice=dropdown("className",[["","Choose class / section"],...(state.roster.testClasses||[]).map(name=>[name,name])]);
+        const subject=dropdown("subjectId",[["","All subjects"],...(model.subjects||[]).map(s=>[s.id,s.name])]);
+        const period=dropdown("period",[["date","Single date"],["range","Date range"],["all","Complete history"]],"date");
+        const from=textInput("from",date.value||today(),{type:"date",max:today()}),to=textInput("to",date.value||today(),{type:"date",max:today()});
+        const studentField=field("Student",student),classField=field("Class / section",classChoice),fromField=field("From / test date",from),toField=field("Through",to);
+        const message=note(),preview=button("Preview deletion","primary",()=>void review()),confirm=button("Confirm deletion","danger",()=>void remove(),{disabled:true});
+        let token="",selection=null,revision=0;
+        function update(){
+          studentField.hidden=scope.value!=="student";classField.hidden=scope.value!=="class";
+          fromField.hidden=period.value==="all";toField.hidden=period.value!=="range";
+          student.required=scope.value==="student";classChoice.required=scope.value==="class";
+          from.required=period.value!=="all";to.required=period.value==="range";
+          revision++;token="";selection=null;confirm.disabled=true;showNote(message,"");
+        }
+        async function review(){
+          if(!form.reportValidity())return;
+          const data={scope:scope.value,studentId:scope.value==="student"?student.value:"",className:scope.value==="class"?classChoice.value:"",subjectId:subject.value,period:period.value,from:from.value,to:to.value};
+          const current=revision;confirm.disabled=true;token="";selection=null;
+          try{
+            const result=await request("/tests/delete","PUT",data);
+            if(current!==revision||!dialog.open)return;
+            selection=data;token=result.token;confirm.disabled=!result.summary.lists;
+            showNote(message,result.summary.lists+" test lists · "+result.summary.marks+" marks · "+result.summary.absences+" absences · "+result.summary.blanks+" blank entries. "+(result.summary.lists?"Review this scope before confirming.":"No matching records."),result.summary.lists?"warning":"");
+          }catch(error){showNote(message,error.message,"error");}
+        }
+        async function remove(){
+          if(!selection||!token)return;
+          confirm.disabled=true;
+          try{await request("/tests/delete","PUT",{...selection,confirm:true,token});dialog.close();await load();showNote(status,"Selected test records deleted. The owner audit retains a snapshot.","success");}
+          catch(error){showNote(message,error.message,"error");token="";selection=null;}
+        }
+        const form=make("form",{class:"stack"},make("div",{class:"test-edit-modal-heading"},make("h2",{id:"delete-test-title"},"Delete test records"),button("×","small",()=>dialog.close(),{"aria-label":"Close deletion dialog"})),
+          make("p",{class:"muted"},"Choose the records to remove from reports. This does not change attendance or student profiles. A private deletion snapshot is retained for the owner."),
+          field("Delete for",scope),studentField,classField,field("Subject",subject),field("Period",period),fromField,toField,message,
+          make("div",{class:"actions end"},button("Cancel","",()=>dialog.close()),preview,confirm));
+        form.addEventListener("submit",event=>{event.preventDefault();void review();});
+        form.addEventListener("change",update);update();
+        dialog.append(form);dialog.addEventListener("close",()=>{if(dialogRoot.contains(dialog))dialogRoot.replaceChildren();});
+        dialogRoot.replaceChildren(dialog);dialog.showModal();
+      }
       const actorName=value=>state.roster.teachers.find(item=>item.username===value||item.id===value)?.name||state.roster.helpers.find(item=>item.username===value)?.name||value||"—";
       const selectedClassNames=()=>classInputs.filter(item=>item.input.checked).map(item=>item.name);
       const selectedTeacherName=()=>teacherView?(ownTeacher?.name||state.user.name):teacher.options[teacher.selectedIndex]?.textContent||"All teachers";

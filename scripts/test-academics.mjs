@@ -1336,5 +1336,28 @@ const logoutAudit=await bundledPortal.fetch(new Request("https://portal.test/por
 }),env);
 assert.equal(logoutAudit.status,200);
 assert.equal((await bundledGet("session",activeStudentCookie)).data.user,null,"logout revokes the old session");
+// Owner deletion is scoped, previewed, audited and never available to staff.
+const deleteDate=teachingDay(-4),deleteSubject=db.prepare("SELECT id FROM sfa_portal_subjects WHERE active=1 LIMIT 1").first().id;
+db.prepare("INSERT INTO sfa_students(id,name,class_name,teacher_id,active) VALUES('delete-a','Delete A','Pre 9th','t1',1),('delete-b','Delete B','Pre 9th','t1',1)").run();
+db.prepare("INSERT INTO sfa_portal_student_subjects(student_id,subject_id) VALUES(?,?),(?,?)").bind("delete-a",deleteSubject,"delete-b",deleteSubject).run();
+const deletionOwner={role:"owner",username:"owner"};
+const deletionTest=await call("tests","PUT",deletionOwner,{date:deleteDate,className:"Pre 9th",subjectId:deleteSubject,totalMarks:10,marks:[["delete-a",7,false],["delete-b",4,false]]});
+assert.equal(deletionTest.status,200);
+const selection={scope:"student",studentId:"delete-a",period:"date",from:deleteDate,subjectId:deleteSubject};
+assert.equal((await call("tests/delete","PUT",teacher,selection)).status,403);
+const preview=await call("tests/delete","PUT",deletionOwner,selection);
+assert.equal(preview.data.summary.marks,1);
+assert.equal((await call("tests/delete","PUT",deletionOwner,{...selection,confirm:true,token:"invalid"})).status,409);
+assert.equal((await call("tests/delete","PUT",deletionOwner,{...selection,confirm:true,token:preview.data.token})).status,200);
+assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sfa_portal_test_marks WHERE test_id=? AND student_id='delete-b'").bind(deletionTest.data.testId).first().n,1);
+const reportDeleted=await call("tests/review?date="+deleteDate,"GET",deletionOwner);
+assert.ok(!reportDeleted.data.records.some(row=>row.testId===deletionTest.data.testId&&row.studentId==="delete-a"));
+assert.equal((await call("tests/delete","PUT",deletionOwner,{scope:"class",className:"Pre 9th",period:"range",from:deleteDate,to:"2000-01-01"})).status,400);
+const classScope={scope:"class",className:"Pre 9th",period:"range",from:deleteDate,to:deleteDate,subjectId:deleteSubject};
+const classPreview=await call("tests/delete","PUT",deletionOwner,classScope);
+assert.equal(classPreview.data.summary.lists,1);
+assert.equal((await call("tests/delete","PUT",deletionOwner,{...classScope,confirm:true,token:classPreview.data.token})).status,200);
+assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sfa_portal_tests WHERE id=?").bind(deletionTest.data.testId).first().n,0);
+assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sfa_portal_test_deletion_audit").first().n,2);
 db.sqlite.close();
 console.log("Academic portal checks passed: owner controls, multi-teacher grants, per-student subjects, mark edits, audit and server validation.");
