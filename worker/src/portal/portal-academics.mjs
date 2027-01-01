@@ -195,9 +195,10 @@ async function ensureSchema(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_catalog_seed (catalog TEXT PRIMARY KEY)").run();
   const existingTables=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('sfa_portal_classes','sfa_portal_subjects')").all()).results.map(row=>row.name));
   const seeded=new Set((await db.prepare("SELECT catalog FROM sfa_portal_catalog_seed").all()).results.map(row=>row.catalog));
-  for (const statement of schema.split(";").map(value=>value.trim()).filter(Boolean)) {
-    if(!statement.startsWith("INSERT OR IGNORE INTO sfa_portal_subjects"))await db.prepare(statement).run();
-  }
+  const schemaStatements=schema.split(";").map(value=>value.trim()).filter(Boolean)
+    .filter(statement=>!statement.startsWith("INSERT OR IGNORE INTO sfa_portal_subjects"));
+  for(let i=0;i<schemaStatements.length;i+=40)
+    await db.batch(schemaStatements.slice(i,i+40).map(statement=>db.prepare(statement)));
   const testColumns=(await db.prepare("PRAGMA table_info(sfa_portal_tests)").all()).results;
   if(!testColumns.some(column=>column.name==="completed_at")){
     await db.prepare("ALTER TABLE sfa_portal_tests ADD COLUMN completed_at TEXT").run();
@@ -357,7 +358,18 @@ async function teacherRuleEnabled(db,teacherId,key,fallback){
 const pakistanToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 async function roleAccess(db,user){
   const features=roleFeatures[user.role]||[];
-  return Object.fromEntries(await Promise.all(features.map(async feature=>[feature,await portalFeatureAllowed(db,user,feature)])));
+  if(!features.length)return {};
+  const key=user.role==="teacher"?user.teacherId:user.role==="student"?user.studentId:user.username;
+  const [groups,individuals]=await Promise.all([
+    academicBind(db,"SELECT tab_id,enabled FROM sfa_portal_tab_settings WHERE role=?",user.role).all(),
+    key?academicBind(db,"SELECT permission,enabled FROM sfa_portal_individual_permissions WHERE role=? AND user_key=?",user.role,String(key)).all():Promise.resolve({results:[]})
+  ]);
+  const group=new Map(groups.results.map(row=>[row.tab_id,Boolean(row.enabled)]));
+  const individual=new Map(individuals.results.map(row=>[row.permission,Boolean(row.enabled)]));
+  const result=Object.fromEntries(features.map(feature=>[feature,individual.has(feature)?individual.get(feature):group.has(feature)?group.get(feature):feature!=="student_class_results"]));
+  if(features.includes("student_class_results")&&!individual.has("student_class_results")&&!group.has("student_class_results"))
+    result.student_class_results=await policyEnabled(db,"student_class_results",false);
+  return result;
 }
 
 async function testRoster(db, className, subjectId) {
@@ -1299,10 +1311,17 @@ export async function handlePortalAcademics(request,env,user,body){
     await ensureSchema(env.DB);
     if(url.pathname==="/portal/api/access"){
       if(request.method!=="GET")return academicJson({error:"Method unavailable."},405);
-      const policies=Object.fromEntries(await Promise.all([
-        ["teacher_today_attendance_edit",true],["teacher_previous_attendance",false],["teacher_previous_tests",true],["teacher_edit_test_marks",true],["student_class_results",false]
-      ].map(async([key,fallback])=>[key,key==="student_class_results"?await portalFeatureAllowed(env.DB,user,key):user.role==="teacher"?await teacherRuleEnabled(env.DB,user.teacherId,key,await policyEnabled(env.DB,key,fallback)):await policyEnabled(env.DB,key,fallback)])));
-      return academicJson({features:owner(user)?{}:await roleAccess(env.DB,user),owner:owner(user),policies});
+      const defaults={teacher_today_attendance_edit:true,teacher_previous_attendance:false,teacher_previous_tests:true,teacher_edit_test_marks:true,student_class_results:false};
+      const [features,settings,rules]=await Promise.all([
+        owner(user)?Promise.resolve({}):roleAccess(env.DB,user),
+        env.DB.prepare("SELECT setting_key,setting_value FROM sfa_portal_policy_settings").all(),
+        user.role==="teacher"&&user.teacherId?academicBind(env.DB,"SELECT rule_key,enabled FROM sfa_portal_teacher_work_rules WHERE teacher_id=?",user.teacherId).all():Promise.resolve({results:[]})
+      ]);
+      const settingMap=new Map(settings.results.map(row=>[row.setting_key,row.setting_value==="1"]));
+      const ruleMap=new Map(rules.results.map(row=>[row.rule_key,Boolean(row.enabled)]));
+      const policies=Object.fromEntries(Object.entries(defaults).map(([key,fallback])=>[key,key==="student_class_results"?
+        (owner(user)||Boolean(features[key])):user.role==="teacher"&&ruleMap.has(key)?ruleMap.get(key):settingMap.has(key)?settingMap.get(key):fallback]));
+      return academicJson({features,owner:owner(user),policies});
     }else if(url.pathname==="/portal/api/tests/delete"){
       if(request.method!=="PUT")return academicJson({error:"Method unavailable."},405);
       return academicJson(await deleteTestRecords(env.DB,user,body));

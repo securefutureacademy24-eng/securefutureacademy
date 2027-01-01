@@ -614,11 +614,23 @@
       return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-GB", { timeZone: "Asia/Karachi" });
     }
 
-    const portalGetCache=new Map();
+    const portalGetCache=new Map(),portalGetPending=new Map();
+    let portalCacheVersion=0,rosterReady=false,rosterPending=null,navigationVersion=0;
     async function request(path, method = "GET", body) {
       const cacheKey=method==="GET"&&/^\/(?:roster|access|owner)$/.test(path)?path:"";
-      if(method!=="GET")portalGetCache.clear();
+      if(method!=="GET"){portalGetCache.clear();portalGetPending.clear();portalCacheVersion++;}
       if(cacheKey){const cached=portalGetCache.get(cacheKey);if(cached&&cached.expires>Date.now())return cached.value;}
+      if(cacheKey&&portalGetPending.has(cacheKey))return portalGetPending.get(cacheKey);
+      const version=portalCacheVersion;
+      const operation=fetchPortalRequest(path,method,body).then(result=>{
+        if(cacheKey&&version===portalCacheVersion)portalGetCache.set(cacheKey,{value:result,expires:Date.now()+15000});
+        return result;
+      });
+      if(cacheKey)portalGetPending.set(cacheKey,operation);
+      try{return await operation;}
+      finally{if(cacheKey&&portalGetPending.get(cacheKey)===operation)portalGetPending.delete(cacheKey);}
+    }
+    async function fetchPortalRequest(path,method,body){
       const options = {
         method, credentials: "same-origin", cache: "no-store",
         ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
@@ -649,9 +661,7 @@
         }
         throw error;
       }
-      const result=payload||{};
-      if(cacheKey)portalGetCache.set(cacheKey,{value:result,expires:Date.now()+15000});
-      return result;
+      return payload||{};
     }
 
     const iconPaths={
@@ -802,11 +812,23 @@
     }
 
     async function refreshRoster() {
+      const user=state.user;
       const data = await request("/roster");
+      if(state.user!==user)return;
       state.roster = {
         teachers: data.teachers || [], students: data.students || [], helpers: data.helpers || [],testClasses:data.testClasses||[],subjectClasses:data.subjectClasses||[],sectionParents:data.sectionParents||[]
       };
       if(Array.isArray(data.classes))academyClasses=data.classes;
+      rosterReady=true;
+    }
+    function ensureRoster(){
+      if(rosterReady)return Promise.resolve();
+      if(!rosterPending){
+        const pending=refreshRoster();
+        rosterPending=pending;
+        pending.finally(()=>{if(rosterPending===pending)rosterPending=null;}).catch(()=>{});
+      }
+      return rosterPending;
     }
 
     async function refreshAccess() {
@@ -816,16 +838,18 @@
     }
 
     async function loadUserContext(){
+      rosterReady=false;rosterPending=null;
       if(["teacher","student"].includes(state.user.role)){
         const [,profile]=await Promise.all([refreshAccess(),request("/profile")]);
         state.profileComplete=Boolean(profile.complete);state.profileMissing=profile.missing||[];
-        if(state.user.role==="teacher"&&state.profileComplete&&(state.access.attendance||state.access.students||state.access.student_documents))await refreshRoster();
       }else{
-        await Promise.all([refreshAccess(),state.user.role!=="student"?refreshRoster():Promise.resolve()]);
+        await refreshAccess();
       }
     }
 
     function showLogin(initialError = "") {
+      navigationVersion++;rosterReady=false;rosterPending=null;
+      portalGetCache.clear();portalGetPending.clear();portalCacheVersion++;
       if(location.pathname!=="/login_page")history.replaceState({view:"login_page"},"","/login_page");
       dialogRoot.replaceChildren();
       state.access={};
@@ -885,6 +909,7 @@
     }
 
     function navigate(view, updateHistory = true) {
+      const visit=++navigationVersion;
       const teacher = state.user?.role === "teacher";
       const helper = state.user?.role === "helper";
       const student = state.user?.role === "student";
@@ -922,10 +947,16 @@
         main.replaceChildren(header("No portal sections available","The owner has not enabled any section for this account. Contact the academy owner."));
         main.focus({preventScroll:true});return;
       }
-      ({ attendance: renderAttendance, attendance_insights:renderTeacherAttendanceInsights, teachers: renderTeachers, students: renderStudents,
+      const render=()=>({ attendance: renderAttendance, attendance_insights:renderTeacherAttendanceInsights, teachers: renderTeachers, students: renderStudents,
         helpers: renderHelpers, reports: renderReports, controls: renderControls, messaging: renderMessaging,
         tests: renderTests, test_results:renderOwnerTestReview, results: isOwner()?renderTestReports:teacher?renderAssignedTeacherReports:renderStudentResults, learning: renderLearning, student_documents:renderStudentDocuments, exam_reminders:renderExamReminders, profile:renderProfile, announcements:renderAnnouncements, conversation: renderStudentConversation,
         inbox: renderStudentInbox, owner: renderOwnerControls, finance: renderFinance, fees:renderStudentFees, activity:renderOwnerActivity,staff_attendance:renderTeacherAttendance }[state.view] || renderAttendance)();
+      if(!student&&state.view!=="profile"&&!rosterReady){
+        main.replaceChildren(make("div",{class:"card",role:"status"},"Loading portal records…"));
+        ensureRoster().then(()=>{if(visit===navigationVersion)render();}).catch(error=>{
+          if(visit===navigationVersion)main.replaceChildren(make("div",{class:"card stack",role:"alert"},make("p",{},error.message),button("Retry","primary",()=>navigate(state.view,false))));
+        });
+      }else render();
       main.focus({ preventScroll: true });
     }
 

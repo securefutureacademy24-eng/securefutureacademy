@@ -203,8 +203,10 @@ async function ensureProfileWorkflowSchema(db){
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_profile_audit(id INTEGER PRIMARY KEY,request_id TEXT NOT NULL,role TEXT NOT NULL,profile_id TEXT NOT NULL,action TEXT NOT NULL,old_json TEXT NOT NULL,new_json TEXT NOT NULL,changed_by TEXT NOT NULL,changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_extended_profiles(role TEXT NOT NULL CHECK(role IN ('teacher','student')),profile_id TEXT NOT NULL,details_json TEXT NOT NULL DEFAULT '{}',updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(role,profile_id))").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS sfa_portal_custom_profile_fields(role TEXT NOT NULL CHECK(role IN ('teacher','student')),field_key TEXT NOT NULL,label TEXT NOT NULL,input_type TEXT NOT NULL CHECK(input_type IN ('text','textarea','date','number','select')),options_json TEXT NOT NULL DEFAULT '[]',enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),required INTEGER NOT NULL CHECK(required IN (0,1)),created_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(role,field_key))").run();
+    const seeds=[];
     for(const [role,fields] of Object.entries(profileFieldCatalog))for(const key of Object.keys(fields))
-      await db.prepare("INSERT INTO sfa_portal_profile_fields(role,field_key,enabled,required,updated_by) VALUES(?,?,1,?,'system') ON CONFLICT(role,field_key) DO NOTHING").bind(role,key,Number(Boolean(profileDefaults[role]?.[key]))).run();
+      seeds.push(db.prepare("INSERT INTO sfa_portal_profile_fields(role,field_key,enabled,required,updated_by) VALUES(?,?,1,?,'system') ON CONFLICT(role,field_key) DO NOTHING").bind(role,key,Number(Boolean(profileDefaults[role]?.[key]))));
+    for(let i=0;i<seeds.length;i+=40)await db.batch(seeds.slice(i,i+40));
   profileWorkflowSchemaReady=true;
 }
 
