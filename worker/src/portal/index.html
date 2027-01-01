@@ -2485,11 +2485,19 @@
     async function renderTeacherAttendance(){
       if(!["owner","teacher"].includes(state.user?.role)){navigate("attendance");return;}
       const ownerView=isOwner(),status=note(),content=make("div",{class:"stack"}),filter=ownerView?dropdown("teacherId",[["","All teachers"],...teachersFor(true).map(item=>[item.id,item.name])]):null;
+      const historyFrom=textInput("historyFrom","",{type:"date"}),historyTo=textInput("historyTo","",{type:"date"});
+      const historyFilters=make("form",{class:"toolbar"},field("From date",historyFrom),field("To date",historyTo),
+        make("button",{type:"submit",class:"button primary"},"Apply dates"),button("Clear dates","small",()=>{historyFrom.value="";historyTo.value="";void load();}));
+      historyFilters.addEventListener("submit",event=>{event.preventDefault();if(historyFrom.value&&historyTo.value&&historyFrom.value>historyTo.value){showNote(status,"From date must be on or before To date.","error");return;}void load();});
+      let loadVersion=0;
       main.replaceChildren(header("Staff attendance","Record teacher absences and late arrivals. Counts restart on each teacher’s monthly reset day, and previous months remain available."),status,...(filter?[make("div",{class:"toolbar card"},field("Teacher",filter),button("Refresh","small",()=>void load()))]:[]),content);
       async function load(){
+        const version=++loadVersion;
         showNote(status,"Loading staff attendance…");
         try{
-          const query=ownerView&&filter.value?"?teacherId="+encodeURIComponent(filter.value):"",data=await request("/teacher-attendance"+query),rows=data.records||[];
+          const params=new URLSearchParams();if(ownerView&&filter.value)params.set("teacherId",filter.value);
+          if(historyFrom.value)params.set("from",historyFrom.value);if(historyTo.value)params.set("to",historyTo.value);
+          const data=await request("/teacher-attendance?"+params);if(version!==loadVersion)return;const rows=data.records||[];
           const countFor=(teacherId,kind)=>Number(data.counts?.[teacherId]?.[kind]||0);
           const cards=ownerView?(data.teachers||[]).filter(item=>!filter.value||item.id===filter.value).map(item=>make("article",{class:"card stack"},make("h3",{},item.name),make("div",{class:"summary-grid"},make("div",{class:"summary-card"},make("span",{},"Absences this cycle"),make("strong",{},String(countFor(item.id,"absence")))),make("div",{class:"summary-card"},make("span",{},"Late arrivals this cycle"),make("strong",{},String(countFor(item.id,"late"))))))):[
             make("div",{class:"summary-grid"},make("div",{class:"summary-card"},make("span",{},"Absences this cycle"),make("strong",{},String(countFor(state.user.teacherId,"absence")))),make("div",{class:"summary-card"},make("span",{},"Late arrivals this cycle"),make("strong",{},String(countFor(state.user.teacherId,"late")))))
@@ -2521,7 +2529,7 @@
           }
           cards.push(monthlyHistoryCard);
           const historyRows=rows.map(row=>[row.teacherName,row.kind==="absence"?"Absent":"Late arrival",displayDate(row.day),row.kind==="late"?row.time||"—":"—",row.note||"—",ownerView?make("div",{class:"actions"},button("Edit","small",()=>{editor.dataset.editId=row.id;editor.querySelector('[name="teacherId"]').value=row.teacherId;editor.querySelector('[name="kind"]').value=row.kind;editor.querySelector('[name="kind"]').dispatchEvent(new Event("change"));editor.querySelector('[name="day"]').value=row.day;editor.querySelector('[name="time"]').value=row.time||"";editor.querySelector('[name="note"]').value=row.note||"";editor.querySelector('button[type="submit"]').textContent="Save changes";editor.scrollIntoView({behavior:"smooth",block:"center"});}),button("Delete","danger small",async()=>{if(!window.confirm("Delete this teacher attendance record?"))return;try{await request("/teacher-attendance","PUT",{action:"delete",id:row.id});showNote(status,"Record deleted.","success");await load();}catch(error){showNote(status,error.message,"error");}})):""]);
-          cards.push(make("section",{class:"card stack"},make("h2",{},"Record history"),table(["Teacher","Type","Date","Time","Note",...(ownerView?["Manage"]:[])],historyRows,"No teacher absences or late arrivals have been recorded.")));
+          cards.push(make("section",{class:"card stack"},make("h2",{},"Record history"),historyFilters,table(["Teacher","Type","Date","Time","Note",...(ownerView?["Manage"]:[])],historyRows,"No teacher attendance records match these filters.")));
           content.replaceChildren(...cards);showNote(status,"");
         }catch(error){content.replaceChildren();showNote(status,error.message,"error");}
       }

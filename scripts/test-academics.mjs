@@ -1038,6 +1038,14 @@ const cycleStartBeforeToday=(resetDay,monthsBack)=>{
 };
 const previousCycleAbsence=await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"save",teacherId:"t1",kind:"absence",day:cycleStartBeforeToday(teacherOneResetDay,1)});
 const olderCycleLate=await profileCall("teacher-attendance","PUT",{role:"owner",username:"owner"},{action:"save",teacherId:"t1",kind:"late",day:cycleStartBeforeToday(teacherOneResetDay,2),time:"08:20"});
+const historyDay=cycleStartBeforeToday(teacherOneResetDay,2);
+const filteredStaff=await profileCall("teacher-attendance?"+new URLSearchParams({teacherId:"t1",from:historyDay,to:historyDay}),"GET",{role:"owner",username:"owner"});
+assert.equal(filteredStaff.status,200);
+assert.ok(filteredStaff.data.records.length>0&&filteredStaff.data.records.every(row=>row.teacherId==="t1"&&row.day===historyDay),"staff history filters inclusively by teacher and date");
+assert.equal((await profileCall("teacher-attendance?from=2026-02-30","GET",{role:"owner",username:"owner"})).status,400);
+assert.equal((await profileCall("teacher-attendance?from=2026-12-10&to=2026-12-01","GET",{role:"owner",username:"owner"})).status,400);
+const privateStaff=await profileCall("teacher-attendance?teacherId=t2&from=2000-01-01","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"});
+assert.ok(privateStaff.data.records.every(row=>row.teacherId==="t1"),"teachers cannot filter into another teacher's history");
 assert.equal(previousCycleAbsence.status,200);assert.equal(olderCycleLate.status,200);
 const afterStaffReset=await profileCall("teacher-attendance?teacherId=t1","GET",{role:"teacher",username:"teacher.one",teacherId:"t1"});
 assert.equal(afterStaffReset.data.counts.t1.absence,1,"current absence count includes records since the recurring reset day");assert.equal(afterStaffReset.data.counts.t1.late,1,"current late-arrival count shares the teacher's monthly reset day");

@@ -119,6 +119,12 @@ async function teacherAttendanceRecords(db,method,params,body,user){
     const teacherId=user.role==="teacher"?user.teacherId:(params.get("teacherId")||"");
     const clauses=["1=1"],values=[];
     if(teacherId){clauses.push("r.teacher_id=?");values.push(teacherId);}
+    const from=params.get("from")||"",to=params.get("to")||"";
+    if(from)validDay(from,"From date");
+    if(to)validDay(to,"To date");
+    if(from&&to&&from>to)fail("From date must be on or before To date.");
+    if(from){clauses.push("r.day>=?");values.push(from);}
+    if(to){clauses.push("r.day<=?");values.push(to);}
     const rows=(await bind(db,`SELECT r.id,r.teacher_id AS teacherId,t.name AS teacherName,r.kind,r.day,r.time,r.note,r.created_by AS createdBy,r.updated_by AS updatedBy,r.created_at AS createdAt,r.updated_at AS updatedAt
       FROM sfa_portal_teacher_attendance r JOIN sfa_teachers t ON t.id=r.teacher_id WHERE ${clauses.join(" AND ")}
       ORDER BY r.day DESC,COALESCE(r.time,'') DESC,t.name COLLATE NOCASE LIMIT 1000`,...values).all()).results;
