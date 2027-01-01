@@ -2485,12 +2485,13 @@
     async function renderTeacherAttendance(){
       if(!["owner","teacher"].includes(state.user?.role)){navigate("attendance");return;}
       const ownerView=isOwner(),status=note(),content=make("div",{class:"stack"}),filter=ownerView?dropdown("teacherId",[["","All teachers"],...teachersFor(true).map(item=>[item.id,item.name])]):null;
-      const historyFrom=textInput("historyFrom","",{type:"date"}),historyTo=textInput("historyTo","",{type:"date"});
-      const historyFilters=make("form",{class:"toolbar"},field("From date",historyFrom),field("To date",historyTo),
-        make("button",{type:"submit",class:"button primary"},"Apply dates"),button("Clear dates","small",()=>{historyFrom.value="";historyTo.value="";void load();}));
+      const monthStart=today().slice(0,8)+"01",monthEnd=new Date(Date.UTC(Number(monthStart.slice(0,4)),Number(monthStart.slice(5,7)),0)).toISOString().slice(0,10);
+      const historyFrom=textInput("historyFrom",monthStart,{type:"date",required:true}),historyTo=textInput("historyTo",monthEnd,{type:"date",required:true});
+      const historyFilters=make("form",{class:"toolbar"},filter?field("Teacher",filter):null,field("From date",historyFrom),field("To date",historyTo),
+        make("button",{type:"submit",class:"button primary"},"Apply filters"),button("Reset dates","small",()=>{historyFrom.value=monthStart;historyTo.value=monthEnd;void load();}));
       historyFilters.addEventListener("submit",event=>{event.preventDefault();if(historyFrom.value&&historyTo.value&&historyFrom.value>historyTo.value){showNote(status,"From date must be on or before To date.","error");return;}void load();});
       let loadVersion=0;
-      main.replaceChildren(header("Staff attendance","Record teacher absences and late arrivals. Counts restart on each teacher’s monthly reset day, and previous months remain available."),status,...(filter?[make("div",{class:"toolbar card"},field("Teacher",filter),button("Refresh","small",()=>void load()))]:[]),content);
+      main.replaceChildren(header("Staff attendance","Record teacher absences and late arrivals. Counts restart on each teacher’s monthly reset day, and previous months remain available."),status,content);
       async function load(){
         const version=++loadVersion;
         showNote(status,"Loading staff attendance…");
